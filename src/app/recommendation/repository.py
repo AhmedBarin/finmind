@@ -44,9 +44,7 @@ async def get_recommendation_history(
     if limit < 1 or limit > 500:
         raise ValueError("limit must be between 1 and 500")
 
-    statement = select(RecommendationLog).where(
-        RecommendationLog.user_id == user_id
-    )
+    statement = select(RecommendationLog).where(RecommendationLog.user_id == user_id)
     if ticker is not None:
         normalized_ticker = ticker.strip().upper()
         if not normalized_ticker:

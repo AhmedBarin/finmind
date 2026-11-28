@@ -11,4 +11,3 @@ class FamilyScore:
     indicator_scores: dict[str, float] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
     reliable: bool = True
-

@@ -17,9 +17,9 @@ LangMem store replace it later without touching callers.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-import re
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -101,14 +101,40 @@ class ProfileReviewStatus(BaseModel):
 
 
 _LIFE_EVENT_PATTERNS: tuple[tuple[LifeEventKind, tuple[str, ...]], ...] = (
-    (LifeEventKind.HOUSING_PURCHASE, ("اشتريت شقة", "شقة جديدة", "أشتري شقة", "اشتري شقة", "bought an apartment", "bought a house")),
+    (
+        LifeEventKind.HOUSING_PURCHASE,
+        (
+            "اشتريت شقة",
+            "شقة جديدة",
+            "أشتري شقة",
+            "اشتري شقة",
+            "bought an apartment",
+            "bought a house",
+        ),
+    ),
     (LifeEventKind.MARRIAGE, ("هتجوز", "سأتزوج", "زواجي", "فرحي", "getting married")),
     (LifeEventKind.NEW_CHILD, ("مولود", "طفل جديد", "new baby")),
-    (LifeEventKind.JOB_LOSS, ("فقدت عملي", "فقدت وظيفتي", "اتفصلت", "سبت الشغل", "lost my job")),
-    (LifeEventKind.EDUCATION_EXPENSES, ("مصاريف المدارس", "مصاريف الجامعة", "مصاريف الدراسة", "tuition")),
+    (
+        LifeEventKind.JOB_LOSS,
+        ("فقدت عملي", "فقدت وظيفتي", "اتفصلت", "سبت الشغل", "lost my job"),
+    ),
+    (
+        LifeEventKind.EDUCATION_EXPENSES,
+        ("مصاريف المدارس", "مصاريف الجامعة", "مصاريف الدراسة", "tuition"),
+    ),
     (LifeEventKind.MEDICAL_EXPENSES, ("عملية جراحية", "مصاريف علاج", "medical bills")),
     (LifeEventKind.RETIREMENT, ("تقاعدت", "على المعاش", "طلعت معاش", "retired")),
-    (LifeEventKind.LIQUIDITY_NEED, ("أحتاج للسيولة", "احتاج للسيولة", "محتاج سيولة", "محتاج الفلوس قريب", "need liquidity", "need the money soon")),
+    (
+        LifeEventKind.LIQUIDITY_NEED,
+        (
+            "أحتاج للسيولة",
+            "احتاج للسيولة",
+            "محتاج سيولة",
+            "محتاج الفلوس قريب",
+            "need liquidity",
+            "need the money soon",
+        ),
+    ),
 )
 
 # Events that shorten how long money can stay invested.
@@ -238,7 +264,10 @@ async def record_recommendation_feedback(
     count = int(previous.get("count", 0)) + 1
     tickers = list(previous.get("recent_tickers", []))
     if ticker:
-        tickers = ([ticker.strip().upper()] + [t for t in tickers if t != ticker.strip().upper()])[:10]
+        tickers = (
+            [ticker.strip().upper()]
+            + [t for t in tickers if t != ticker.strip().upper()]
+        )[:10]
     return await memory.remember(
         session,
         user_id,
@@ -284,7 +313,9 @@ def evaluate_review_triggers(
     triggers: list[ReviewTrigger] = []
 
     last_reviewed = profile.last_reviewed_at or profile.confirmed_at
-    if last_reviewed is not None and current - last_reviewed >= timedelta(days=STALE_PROFILE_DAYS):
+    if last_reviewed is not None and current - last_reviewed >= timedelta(
+        days=STALE_PROFILE_DAYS
+    ):
         triggers.append(
             ReviewTrigger(
                 kind=ReviewTriggerKind.STALE_PROFILE,
@@ -300,7 +331,8 @@ def evaluate_review_triggers(
     if (
         profile.risk_profile == RiskProfile.AGGRESSIVE.value
         and volatility is not None
-        and int(volatility.preference_value.get("count", 0)) >= VOLATILITY_DISMISSAL_THRESHOLD
+        and int(volatility.preference_value.get("count", 0))
+        >= VOLATILITY_DISMISSAL_THRESHOLD
     ):
         triggers.append(
             ReviewTrigger(
@@ -315,12 +347,17 @@ def evaluate_review_triggers(
         )
 
     for pref in preferences:
-        if not pref.preference_key.startswith(LIFE_EVENT_KEY_PREFIX) or pref.user_validated:
+        if (
+            not pref.preference_key.startswith(LIFE_EVENT_KEY_PREFIX)
+            or pref.user_validated
+        ):
             continue
         if profile.confirmed_at is not None and pref.updated_at < profile.confirmed_at:
             continue  # Already reflected in a later confirmed profile.
         try:
-            event = LifeEventKind(pref.preference_key.removeprefix(LIFE_EVENT_KEY_PREFIX))
+            event = LifeEventKind(
+                pref.preference_key.removeprefix(LIFE_EVENT_KEY_PREFIX)
+            )
         except ValueError:
             continue
         suggested: dict[str, str] = {}

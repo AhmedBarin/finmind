@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date
 import hashlib
 import json
 import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,9 +95,7 @@ async def rank_egx30_snapshots(
         snapshot = await get_snapshot_by_date(session, ticker, as_of_date)
         if snapshot is None or snapshot.data_quality_status != "valid":
             continue
-        traded_value = _finite_value(
-            snapshot.indicators.get("avg_traded_value_20d")
-        )
+        traded_value = _finite_value(snapshot.indicators.get("avg_traded_value_20d"))
         if traded_value is None or traded_value < 0:
             continue
         snapshots[ticker] = snapshot
@@ -106,17 +104,13 @@ async def rank_egx30_snapshots(
     ranks = rank_liquidity_values(values, universe_tickers=universe)
     ranked_tickers = tuple(sorted(ranks))
     unavailable = tuple(sorted(set(universe) - set(ranked_tickers)))
-    ranked_value_payload = {
-        ticker: values[ticker] for ticker in sorted(values)
-    }
+    ranked_value_payload = {ticker: values[ticker] for ticker in sorted(values)}
     source_input_hashes: dict[str, str] = {}
     for ticker, snapshot in snapshots.items():
         source_hash = (snapshot.input_data or {}).get("source_snapshot_input_hash")
         if source_hash is None:
             previous_rank_data = (snapshot.input_data or {}).get("liquidity_rank", {})
-            previous_hashes = previous_rank_data.get(
-                "ranked_snapshot_input_hashes", {}
-            )
+            previous_hashes = previous_rank_data.get("ranked_snapshot_input_hashes", {})
             source_hash = previous_hashes.get(ticker, snapshot.input_hash)
         source_input_hashes[ticker] = str(source_hash)
     rank_metadata = {
@@ -128,7 +122,8 @@ async def rank_egx30_snapshots(
         "percentile_scale": "0_to_100_higher_is_more_liquid",
         "ranked_traded_values": ranked_value_payload,
         "ranked_snapshot_input_hashes": {
-            ticker: source_input_hashes[ticker] for ticker in sorted(source_input_hashes)
+            ticker: source_input_hashes[ticker]
+            for ticker in sorted(source_input_hashes)
         },
         "unavailable_tickers": list(unavailable),
     }

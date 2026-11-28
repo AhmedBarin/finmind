@@ -21,12 +21,18 @@ def test_agent_request_is_bounded_and_language_is_explicit():
 
 def test_only_six_allowlisted_tools_exist():
     assert ALLOWED_NEWS_TOOLS == {
-        "search_news", "get_recent_news", "get_company_news",
-        "get_annual_report_evidence", "retrieve_similar_news",
+        "search_news",
+        "get_recent_news",
+        "get_company_news",
+        "get_annual_report_evidence",
+        "retrieve_similar_news",
         "structured_news_analysis",
     }
     assert inspect.iscoroutinefunction(LangChainNewsAgent.ask)
-    assert "max_tool_calls" not in inspect.signature(LangChainNewsAgent.__init__).parameters
+    assert (
+        "max_tool_calls"
+        not in inspect.signature(LangChainNewsAgent.__init__).parameters
+    )
 
 
 def test_missing_langchain_is_reported_at_tool_construction_boundary():
@@ -37,6 +43,7 @@ def test_missing_langchain_is_reported_at_tool_construction_boundary():
 
 def test_dependency_builds_real_persistent_retrieval_tools(monkeypatch):
     """The agent dependency must not silently fall back when Chroma is available."""
+
     class FakeCollection:
         pass
 
@@ -47,7 +54,9 @@ def test_dependency_builds_real_persistent_retrieval_tools(monkeypatch):
         def get_or_create_collection(self, *, name):
             return FakeCollection()
 
-    monkeypatch.setitem(sys.modules, "chromadb", SimpleNamespace(PersistentClient=FakeClient))
+    monkeypatch.setitem(
+        sys.modules, "chromadb", SimpleNamespace(PersistentClient=FakeClient)
+    )
 
     from app.agents.news_agent.retrieval_tools import NewsRetrievalTools
     from app.core import dependencies
@@ -76,10 +85,12 @@ def test_agent_collects_article_citations_from_tool_evidence():
     citations, coverage, warnings = LangChainNewsAgent._collect_tool_evidence([message])
     assert coverage == "available"
     assert warnings == []
-    assert citations == [{
-        "article_id": "article-1",
-        "title": "CIB update",
-        "source_name": "Daily News Egypt",
-        "source_url": "https://example.test/1",
-        "published_at": "2026-11-10T00:00:00Z",
-    }]
+    assert citations == [
+        {
+            "article_id": "article-1",
+            "title": "CIB update",
+            "source_name": "Daily News Egypt",
+            "source_url": "https://example.test/1",
+            "published_at": "2026-11-10T00:00:00Z",
+        }
+    ]

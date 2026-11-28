@@ -280,9 +280,7 @@ def state_to_response(
     """Format persisted graph state values as the public interview response."""
     summary_raw = values.get("summary_card_ar")
     summary_card = (
-        HITLSummaryCard.model_validate(summary_raw)
-        if summary_raw is not None
-        else None
+        HITLSummaryCard.model_validate(summary_raw) if summary_raw is not None else None
     )
     return InterviewMessageResponse(
         session_id=session_id,

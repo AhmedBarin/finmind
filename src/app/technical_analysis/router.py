@@ -25,7 +25,6 @@ from app.technical_analysis.schemas import (
     TechnicalSnapshotRead,
 )
 
-
 router = APIRouter(
     prefix="/api/v1/technical",
     tags=["technical"],
@@ -98,7 +97,9 @@ async def read_snapshot_comparison(
         config_version=config_version,
     )
     if first is None and second is None:
-        raise HTTPException(status_code=404, detail="No snapshots found for either date")
+        raise HTTPException(
+            status_code=404, detail="No snapshots found for either date"
+        )
     return TechnicalSnapshotComparisonRead(
         ticker=ticker.strip().upper(),
         first=first,

@@ -10,8 +10,8 @@ from app.technical_analysis.indicators import (
     daily_return,
     macd,
     obv,
-    rsi,
     rolling_percentile_rank,
+    rsi,
     sma,
     true_range,
     volume_ratio,
@@ -34,7 +34,12 @@ def test_rsi_handles_flat_prices_as_neutral() -> None:
 
 def test_macd_returns_previous_histogram() -> None:
     result = macd(pd.Series(np.arange(1.0, 80.0)))
-    assert result.columns.tolist() == ["macd", "macd_signal", "macd_hist", "macd_hist_prev"]
+    assert result.columns.tolist() == [
+        "macd",
+        "macd_signal",
+        "macd_hist",
+        "macd_hist_prev",
+    ]
     assert result["macd_hist_prev"].iloc[-1] == result["macd_hist"].iloc[-2]
 
 
@@ -97,4 +102,3 @@ def test_support_resistance_uses_fallbacks_when_no_pivots() -> None:
     assert result.support == low.min()
     assert result.resistance == high.max()
     assert result.support_touches == result.resistance_touches == 0
-

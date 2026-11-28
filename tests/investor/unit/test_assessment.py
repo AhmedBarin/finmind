@@ -21,12 +21,27 @@ from app.investor.schemas import (
 @pytest.mark.parametrize(
     ("capacity", "willingness", "expected", "capped"),
     [
-        (RiskCapacity.LOW, RiskWillingness.CONSERVATIVE, RiskProfile.CONSERVATIVE, False),
+        (
+            RiskCapacity.LOW,
+            RiskWillingness.CONSERVATIVE,
+            RiskProfile.CONSERVATIVE,
+            False,
+        ),
         (RiskCapacity.LOW, RiskWillingness.MODERATE, RiskProfile.CONSERVATIVE, False),
         (RiskCapacity.LOW, RiskWillingness.AGGRESSIVE, RiskProfile.MODERATE, True),
-        (RiskCapacity.MEDIUM, RiskWillingness.CONSERVATIVE, RiskProfile.CONSERVATIVE, False),
+        (
+            RiskCapacity.MEDIUM,
+            RiskWillingness.CONSERVATIVE,
+            RiskProfile.CONSERVATIVE,
+            False,
+        ),
         (RiskCapacity.MEDIUM, RiskWillingness.MODERATE, RiskProfile.MODERATE, False),
-        (RiskCapacity.MEDIUM, RiskWillingness.AGGRESSIVE, RiskProfile.AGGRESSIVE, False),
+        (
+            RiskCapacity.MEDIUM,
+            RiskWillingness.AGGRESSIVE,
+            RiskProfile.AGGRESSIVE,
+            False,
+        ),
         (RiskCapacity.HIGH, RiskWillingness.CONSERVATIVE, RiskProfile.MODERATE, False),
         (RiskCapacity.HIGH, RiskWillingness.MODERATE, RiskProfile.AGGRESSIVE, False),
         (RiskCapacity.HIGH, RiskWillingness.AGGRESSIVE, RiskProfile.AGGRESSIVE, False),
@@ -63,7 +78,9 @@ def test_validate_coherence_detects_zero_risk_high_return_contradiction() -> Non
     assert result.is_complete is False
 
 
-def test_validate_coherence_detects_goal_willingness_and_speculation_conflicts() -> None:
+def test_validate_coherence_detects_goal_willingness_and_speculation_conflicts() -> (
+    None
+):
     result = validate_coherence(
         investment_goal=InvestmentGoal.CAPITAL_PRESERVATION,
         investment_horizon=InvestmentHorizon.LONG,
@@ -93,7 +110,12 @@ def test_compute_missing_dimensions_follows_interview_order() -> None:
         investment_horizon=None,
         derived_risk_profile=None,
         investment_experience=None,
-    ) == ("investment_goal", "investment_horizon", "risk_profile", "investment_experience")
+    ) == (
+        "investment_goal",
+        "investment_horizon",
+        "risk_profile",
+        "investment_experience",
+    )
 
     assert compute_missing_dimensions(
         investment_goal=InvestmentGoal.INCOME,
@@ -106,7 +128,9 @@ def test_compute_missing_dimensions_follows_interview_order() -> None:
 def test_off_topic_stock_query_detection() -> None:
     assert is_off_topic_stock_query("هل أشتري سهم التجاري الدولي دلوقتي؟") is True
     assert is_off_topic_stock_query("Should I buy COMI right now?") is True
-    assert is_off_topic_stock_query("أفضل الاستثمار على مدى عام لحماية المدخرات") is False
+    assert (
+        is_off_topic_stock_query("أفضل الاستثمار على مدى عام لحماية المدخرات") is False
+    )
 
 
 @pytest.mark.parametrize(
@@ -132,4 +156,3 @@ def test_off_topic_ignores_past_tense_and_partial_words(message: str) -> None:
 )
 def test_off_topic_detects_triggers_with_arabic_proclitics(message: str) -> None:
     assert is_off_topic_stock_query(message) is True
-

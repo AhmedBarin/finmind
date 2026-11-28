@@ -1,10 +1,7 @@
 from datetime import datetime
-from typing import Optional
+from typing import Any
 from uuid import UUID, uuid4
-from typing import Any, Optional
-from app.companies.models import Company as _Company  # Registers the company FK target
-from sqlalchemy import text
-from sqlalchemy.dialects.postgresql import JSONB
+
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -17,7 +14,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -83,20 +82,18 @@ class NewsArticle(Base):
         ForeignKey("news_sources.id"),
         nullable=False,
     )
-    external_article_id: Mapped[Optional[str]] = mapped_column(String(200))
+    external_article_id: Mapped[str | None] = mapped_column(String(200))
     source_url: Mapped[str] = mapped_column(String(2000), nullable=False)
-    canonical_url: Mapped[Optional[str]] = mapped_column(String(2000))
+    canonical_url: Mapped[str | None] = mapped_column(String(2000))
     title_original: Mapped[str] = mapped_column(Text, nullable=False)
     title_normalized: Mapped[str] = mapped_column(Text, nullable=False)
-    body_excerpt: Mapped[Optional[str]] = mapped_column(Text)
+    body_excerpt: Mapped[str | None] = mapped_column(Text)
     language: Mapped[str] = mapped_column(
         String(10),
         default="unknown",
         nullable=False,
     )
-    published_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True)
-    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retrieved_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -112,20 +109,18 @@ class NewsArticle(Base):
         default="pending",
         nullable=False,
     )
-    body_original: Mapped[Optional[str]] = mapped_column(Text)
-    body_cleaned: Mapped[Optional[str]] = mapped_column(Text)
+    body_original: Mapped[str | None] = mapped_column(Text)
+    body_cleaned: Mapped[str | None] = mapped_column(Text)
 
-    author: Mapped[Optional[str]] = mapped_column(String(300))
-    updated_at_source: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True)
-    )
+    author: Mapped[str | None] = mapped_column(String(300))
+    updated_at_source: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     raw_metadata: Mapped[dict[str, Any]] = mapped_column(
         JSONB,
         default=dict,
         server_default=text("'{}'::jsonb"),
         nullable=False,
     )
-    content_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    content_hash: Mapped[str | None] = mapped_column(String(64))
     pipeline_version: Mapped[str] = mapped_column(
         String(50),
         default="news-v1",
@@ -143,6 +138,7 @@ class NewsArticle(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
 
 class NewsIngestionRun(Base):
     __tablename__ = "ingestion_runs"
@@ -178,9 +174,7 @@ class NewsIngestionRun(Base):
         server_default=func.now(),
         nullable=False,
     )
-    finished_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True)
-    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(
         String(20),
         default="running",
@@ -206,15 +200,16 @@ class NewsIngestionRun(Base):
         default=0,
         nullable=False,
     )
-    error_code: Mapped[Optional[str]] = mapped_column(String(100))
-    error_summary: Mapped[Optional[str]] = mapped_column(Text)
-    cursor_before: Mapped[Optional[str]] = mapped_column(Text)
-    cursor_after: Mapped[Optional[str]] = mapped_column(Text)
+    error_code: Mapped[str | None] = mapped_column(String(100))
+    error_summary: Mapped[str | None] = mapped_column(Text)
+    cursor_before: Mapped[str | None] = mapped_column(Text)
+    cursor_after: Mapped[str | None] = mapped_column(Text)
     run_config_version: Mapped[str] = mapped_column(
         String(50),
         default="v1",
         nullable=False,
     )
+
 
 class ArticleCompanyLink(Base):
     """Links one article to a company, preserving match status and evidence."""
@@ -271,8 +266,8 @@ class ArticleCompanyLink(Base):
         String(20),
         nullable=False,
     )
-    relevance_score: Mapped[Optional[float]] = mapped_column(Float)
-    link_confidence: Mapped[Optional[float]] = mapped_column(Float)
+    relevance_score: Mapped[float | None] = mapped_column(Float)
+    link_confidence: Mapped[float | None] = mapped_column(Float)
     link_method: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -375,14 +370,14 @@ class NewsAnalysis(Base):
         ForeignKey("news_articles.id", ondelete="CASCADE"),
         nullable=False,
     )
-    company_id: Mapped[Optional[UUID]] = mapped_column(
+    company_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("companies.id", ondelete="SET NULL"),
     )
     analysis_version: Mapped[str] = mapped_column(String(50), nullable=False)
     schema_version: Mapped[str] = mapped_column(String(50), nullable=False)
-    model_provider: Mapped[Optional[str]] = mapped_column(String(100))
-    model_name: Mapped[Optional[str]] = mapped_column(String(200))
+    model_provider: Mapped[str | None] = mapped_column(String(100))
+    model_name: Mapped[str | None] = mapped_column(String(200))
     prompt_version: Mapped[str] = mapped_column(String(50), nullable=False)
     taxonomy_version: Mapped[str] = mapped_column(String(50), nullable=False)
     pipeline_version: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -390,13 +385,13 @@ class NewsAnalysis(Base):
     direction: Mapped[str] = mapped_column(String(20), nullable=False)
     relevance_score: Mapped[float] = mapped_column(Float, nullable=False)
     novelty_score: Mapped[float] = mapped_column(Float, nullable=False)
-    source_reliability: Mapped[Optional[float]] = mapped_column(Float)
+    source_reliability: Mapped[float | None] = mapped_column(Float)
     classification_confidence: Mapped[dict[str, float]] = mapped_column(
         JSONB,
         nullable=False,
     )
-    summary_ar: Mapped[Optional[str]] = mapped_column(Text)
-    summary_en: Mapped[Optional[str]] = mapped_column(Text)
+    summary_ar: Mapped[str | None] = mapped_column(Text)
+    summary_en: Mapped[str | None] = mapped_column(Text)
     key_facts: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB,
         default=list,
@@ -504,15 +499,13 @@ class NewsSignal(Base):
         DateTime(timezone=True), nullable=False
     )
     signal_version: Mapped[str] = mapped_column(String(50), nullable=False)
-    aggregation_config_version: Mapped[str] = mapped_column(
-        String(50), nullable=False
-    )
+    aggregation_config_version: Mapped[str] = mapped_column(String(50), nullable=False)
     input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     direction: Mapped[str] = mapped_column(String(20), nullable=False)
     article_count: Mapped[int] = mapped_column(Integer, nullable=False)
     eligible_article_count: Mapped[int] = mapped_column(Integer, nullable=False)
     coverage_status: Mapped[str] = mapped_column(String(30), nullable=False)
-    freshness_seconds: Mapped[Optional[int]] = mapped_column(Integer)
+    freshness_seconds: Mapped[int | None] = mapped_column(Integer)
     top_event_types: Mapped[dict[str, int]] = mapped_column(
         JSONB,
         default=dict,

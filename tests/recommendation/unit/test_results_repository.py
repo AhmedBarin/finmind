@@ -14,7 +14,11 @@ from app.investor.schemas import (
     RiskProfile,
 )
 from app.recommendation.config import RECOMMENDATION_CONFIG_VERSION
-from app.recommendation.decision import DecisionEvaluation, FamilyGate, evaluate_decision
+from app.recommendation.decision import (
+    DecisionEvaluation,
+    FamilyGate,
+    evaluate_decision,
+)
 from app.recommendation.models import RecommendationLog
 from app.recommendation.repository import (
     get_recommendation_by_id,
@@ -167,9 +171,7 @@ def test_confidence_is_low_when_required_inputs_are_missing() -> None:
 
 
 def test_stale_latest_snapshot_status_is_explained_in_result() -> None:
-    inputs = _inputs().model_copy(
-        update={"snapshot": None, "snapshot_status": "stale"}
-    )
+    inputs = _inputs().model_copy(update={"snapshot": None, "snapshot_status": "stale"})
 
     result = build_recommendation_result(inputs, evaluate_decision(inputs))
 
@@ -290,7 +292,6 @@ async def test_get_recommendation_by_id_scopes_by_user_and_id() -> None:
         async def scalar(self, statement):
             nonlocal statement_seen
             statement_seen = statement
-            return None
 
     result = await get_recommendation_by_id(
         FakeSession(),

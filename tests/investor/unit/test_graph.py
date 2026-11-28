@@ -74,7 +74,9 @@ async def test_multi_turn_interview_persists_state_and_emits_hitl_card() -> None
 
 
 @pytest.mark.asyncio
-async def test_contradiction_triggers_clarification_before_safety_capped_completion() -> None:
+async def test_contradiction_triggers_clarification_before_safety_capped_completion() -> (
+    None
+):
     graph = build_interview_graph(checkpointer=create_memory_checkpointer())
     user_id = uuid4()
     session_id = uuid4()
@@ -117,4 +119,3 @@ async def test_off_topic_stock_query_redirects_without_recommendation() -> None:
     assert turn.state.is_complete is False
     assert turn.summary_card is None
     assert "لا يمكنني ترشيح أسهم" in turn.agent_message_ar
-

@@ -5,9 +5,9 @@ Revises: c7d9a4b1e203
 Create Date: 2026-11-07
 """
 
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision = "d54a6c912fb3"
 down_revision = "c7d9a4b1e203"

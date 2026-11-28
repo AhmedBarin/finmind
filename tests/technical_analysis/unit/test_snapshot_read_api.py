@@ -50,16 +50,16 @@ def _client() -> TestClient:
 
 
 def test_snapshot_response_schema_includes_version_and_provenance() -> None:
-    payload = TechnicalSnapshotRead.model_validate(_snapshot()).model_dump(
-        mode="json"
-    )
+    payload = TechnicalSnapshotRead.model_validate(_snapshot()).model_dump(mode="json")
 
     assert payload["schema_version"] == "technical-snapshot.v1"
     assert payload["provenance"]["source_table"] == "technical_snapshots"
     assert payload["provenance"]["input_hash"] == "a" * 64
 
 
-def test_latest_snapshot_returns_quality_and_reproducibility_fields(monkeypatch) -> None:
+def test_latest_snapshot_returns_quality_and_reproducibility_fields(
+    monkeypatch,
+) -> None:
     async def fake_latest(_session, ticker):
         assert ticker == "comi.ca"
         return _snapshot(data_quality_status="flagged", quality_flags=["stale"])
@@ -208,7 +208,7 @@ def test_price_history_keeps_provider_source_and_adjusted_values(monkeypatch) ->
 def test_read_routes_require_identity_header() -> None:
     response = _client().get("/api/v1/technical/COMI.CA/snapshots/latest")
 
-    assert response.status_code == 422
+    assert response.status_code == 401
 
 
 def test_main_app_registers_technical_read_routes() -> None:

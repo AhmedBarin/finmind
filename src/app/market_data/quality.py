@@ -1,8 +1,8 @@
 """Market-data quality diagnostics and overall data-quality status."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Sequence
 
 import pandas as pd
 
@@ -102,9 +102,14 @@ def inspect_price_history(
             sorted_dates.max() if len(sorted_dates) else None,
         )
     else:
-        expected = pd.DatetimeIndex(
-            pd.to_datetime(list(expected_trading_sessions), errors="raise")
-        ).normalize().unique().sort_values()
+        expected = (
+            pd.DatetimeIndex(
+                pd.to_datetime(list(expected_trading_sessions), errors="raise")
+            )
+            .normalize()
+            .unique()
+            .sort_values()
+        )
     if len(sorted_dates):
         within_history = expected[
             (expected >= sorted_dates.min()) & (expected <= sorted_dates.max())
@@ -115,12 +120,14 @@ def inspect_price_history(
 
     required_price_columns = ["Open", "High", "Low", "Close", "Adj Close"]
     missing_price_mask = sorted_prices.loc[:, required_price_columns].isna().any(axis=1)
-    missing_price_dates = tuple(sorted(set(sorted_dates[missing_price_mask.to_numpy()])))
+    missing_price_dates = tuple(
+        sorted(set(sorted_dates[missing_price_mask.to_numpy()]))
+    )
 
     volume = pd.to_numeric(sorted_prices["Volume"], errors="raise")
     recent = volume.tail(zero_volume_lookback)
     zero_volume_dates = (
-        tuple(sorted(set(sorted_dates[-len(recent):][recent.eq(0).to_numpy()])))
+        tuple(sorted(set(sorted_dates[-len(recent) :][recent.eq(0).to_numpy()])))
         if len(recent)
         else ()
     )
@@ -148,8 +155,12 @@ def inspect_price_history(
         else:
             latest = sorted_dates.max()
             if as_of < latest:
-                raise ValueError("as_of_date cannot be earlier than the latest price date")
-            sessions_after_latest = _calendar_sessions(latest + pd.Timedelta(days=1), as_of)
+                raise ValueError(
+                    "as_of_date cannot be earlier than the latest price date"
+                )
+            sessions_after_latest = _calendar_sessions(
+                latest + pd.Timedelta(days=1), as_of
+            )
             stale = len(sessions_after_latest) > 1
 
     insufficient_history = session_count < minimum_history
@@ -237,6 +248,7 @@ def _calendar_sessions(
     dates = pd.date_range(start.normalize(), end.normalize(), freq="D")
     holidays = {pd.Timestamp(day) for day in EGX_HOLIDAYS}
     return pd.DatetimeIndex(
-        day for day in dates
+        day
+        for day in dates
         if day.weekday() in EGX_TRADING_WEEKDAYS and day not in holidays
     )

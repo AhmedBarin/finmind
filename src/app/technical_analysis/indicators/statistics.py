@@ -16,4 +16,3 @@ def rolling_percentile_rank(values: pd.Series, period: int = 252) -> pd.Series:
         lambda window: 100.0 * (window <= window[-1]).sum() / len(window),
         raw=True,
     )
-

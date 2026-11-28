@@ -5,11 +5,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     database_url: str
     groq_api_key: SecretStr | None = None
+    groq_default_model: str = "openai/gpt-oss-120b"
     news_analysis_model: str | None = None
     news_agent_api_token: SecretStr | None = None
     news_agent_rate_limit_per_minute: int = 30
     news_vector_store_path: str = "./data/chroma"
     news_vector_collection: str = "finmind_news"
+
+    # JWT Authentication
+    jwt_secret_key: str = "finmind-dev-secret-change-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 60
 
     # Investor Agent LLM extraction (optional). When ``ollama_base_url`` is unset
     # the interview uses the deterministic keyword extractor only.
@@ -29,3 +35,9 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+import os
+
+if settings.groq_api_key and not os.environ.get("GROQ_API_KEY"):
+    os.environ["GROQ_API_KEY"] = settings.groq_api_key.get_secret_value()
+

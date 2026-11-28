@@ -1,6 +1,6 @@
 """Persistence operations for versioned structured news analyses."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -83,7 +83,7 @@ class NewsAnalysisRepository:
                 "pending" if analysis.requires_human_review else "not_required"
             ),
             "limitations": analysis.limitations,
-            "analyzed_at": datetime.now(timezone.utc),
+            "analyzed_at": datetime.now(UTC),
         }
 
         statement = pg_insert(NewsAnalysis).values(**values)
@@ -108,9 +108,7 @@ class NewsAnalysisRepository:
             )
 
         saved = await session.scalar(
-            statement.returning(NewsAnalysis).execution_options(
-                populate_existing=True
-            )
+            statement.returning(NewsAnalysis).execution_options(populate_existing=True)
         )
         if saved is None:
             raise RuntimeError("News analysis upsert did not return a record")
@@ -125,9 +123,7 @@ class NewsAnalysisRepository:
     ) -> NewsAnalysis | None:
         """Return the latest analysis for an article or a specific company link."""
 
-        statement = select(NewsAnalysis).where(
-            NewsAnalysis.article_id == article_id
-        )
+        statement = select(NewsAnalysis).where(NewsAnalysis.article_id == article_id)
         if company_id is None:
             statement = statement.where(NewsAnalysis.company_id.is_(None))
         else:

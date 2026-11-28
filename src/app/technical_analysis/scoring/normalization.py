@@ -55,4 +55,3 @@ def require_finite(**values: float) -> dict[str, float]:
     if not all(math.isfinite(value) for value in converted.values()):
         raise ValueError("scoring inputs must be finite numbers")
     return converted
-

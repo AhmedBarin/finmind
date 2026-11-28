@@ -5,10 +5,10 @@ Revises: b16e162cf1ba
 Create Date: 2026-11-07
 """
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
 
 revision = "c7d9a4b1e203"
 down_revision = "b16e162cf1ba"
@@ -53,9 +53,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint(
-            "ticker", "date", name="uq_stock_prices_ticker_date"
-        ),
+        sa.UniqueConstraint("ticker", "date", name="uq_stock_prices_ticker_date"),
     )
 
     op.create_table(
@@ -78,10 +76,16 @@ def upgrade() -> None:
         sa.Column("regime", sa.String(length=20), nullable=True),
         sa.Column("risk_label", sa.String(length=20), nullable=True),
         sa.Column("data_quality_status", sa.String(length=30), nullable=False),
-        sa.Column("input_data", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("indicators", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column(
+            "input_data", postgresql.JSONB(astext_type=sa.Text()), nullable=False
+        ),
+        sa.Column(
+            "indicators", postgresql.JSONB(astext_type=sa.Text()), nullable=False
+        ),
         sa.Column("scores", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("quality_flags", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column(
+            "quality_flags", postgresql.JSONB(astext_type=sa.Text()), nullable=False
+        ),
         sa.CheckConstraint(
             "data_quality_status IN "
             "('valid', 'stale', 'insufficient_history', 'flagged')",

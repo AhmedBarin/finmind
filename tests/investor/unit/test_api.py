@@ -16,7 +16,8 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from app.investor import repository, router as investor_router
+from app.investor import repository
+from app.investor import router as investor_router
 from app.investor.checkpointer import create_memory_checkpointer
 from app.investor.graph import build_interview_graph
 from app.investor.models import InvestorProfile
@@ -44,7 +45,9 @@ class FakeProfileStore:
     def __init__(self) -> None:
         self.profiles: dict[UUID, InvestorProfile] = {}
 
-    async def get_active_profile(self, session: Any, user_id: UUID) -> InvestorProfile | None:
+    async def get_active_profile(
+        self, session: Any, user_id: UUID
+    ) -> InvestorProfile | None:
         return self.profiles.get(user_id)
 
     async def get_active_profile_payload(self, session: Any, user_id: UUID):
@@ -52,7 +55,11 @@ class FakeProfileStore:
         return InvestorProfilePayload.model_validate(profile) if profile else None
 
     async def confirm_and_activate_profile(
-        self, session: Any, user_id: UUID, confirmation: InvestorProfileConfirmRequest, **_: Any
+        self,
+        session: Any,
+        user_id: UUID,
+        confirmation: InvestorProfileConfirmRequest,
+        **_: Any,
     ) -> InvestorProfile:
         previous = self.profiles.get(user_id)
         liquidity, atr = compute_gating_parameters(confirmation.risk_profile)
@@ -101,7 +108,9 @@ class FakeMemory:
         self.remembered.append((user_id, preference))
         return preference
 
-    async def recall(self, session: Any, user_id: UUID, *, validated_only: bool = False) -> list[Any]:
+    async def recall(
+        self, session: Any, user_id: UUID, *, validated_only: bool = False
+    ) -> list[Any]:
         return []
 
 
@@ -145,7 +154,9 @@ def _headers(user_id: UUID) -> dict[str, str]:
     return {"X-User-ID": str(user_id)}
 
 
-async def _run_interview(client: httpx.AsyncClient, user_id: UUID, session_id: UUID) -> dict:
+async def _run_interview(
+    client: httpx.AsyncClient, user_id: UUID, session_id: UUID
+) -> dict:
     data: dict = {}
     for message in INTERVIEW:
         resp = await client.post(
@@ -175,7 +186,10 @@ async def test_full_interview_confirm_flow_activates_profile(client, store) -> N
 
     resp = await client.post(
         "/profile/confirm",
-        json={"session_id": str(session_id), "user_overrides": {"excluded_tickers": ["comi"]}},
+        json={
+            "session_id": str(session_id),
+            "user_overrides": {"excluded_tickers": ["comi"]},
+        },
         headers=_headers(user_id),
     )
     assert resp.status_code == 200, resp.text
@@ -197,11 +211,15 @@ async def test_full_interview_confirm_flow_activates_profile(client, store) -> N
     )
     assert resp.status_code == 409
     resp = await client.post(
-        "/profile/confirm", json={"session_id": str(session_id)}, headers=_headers(user_id)
+        "/profile/confirm",
+        json={"session_id": str(session_id)},
+        headers=_headers(user_id),
     )
     assert resp.status_code == 409
 
-    resp = await client.get(f"/interview/sessions/{session_id}", headers=_headers(user_id))
+    resp = await client.get(
+        f"/interview/sessions/{session_id}", headers=_headers(user_id)
+    )
     assert resp.json()["state"]["is_confirmed"] is True
 
 
@@ -214,7 +232,9 @@ async def test_confirm_incomplete_interview_is_rejected(client, store) -> None:
         headers=_headers(user_id),
     )
     resp = await client.post(
-        "/profile/confirm", json={"session_id": str(session_id)}, headers=_headers(user_id)
+        "/profile/confirm",
+        json={"session_id": str(session_id)},
+        headers=_headers(user_id),
     )
     assert resp.status_code == 409
     assert resp.json()["detail"]["code"] == "interview_incomplete"
@@ -226,8 +246,13 @@ async def test_raising_risk_requires_disclaimer(client, store) -> None:
     user_id, session_id = uuid4(), uuid4()
     await _run_interview(client, user_id, session_id)
 
-    payload = {"session_id": str(session_id), "user_overrides": {"risk_profile": "aggressive"}}
-    resp = await client.post("/profile/confirm", json=payload, headers=_headers(user_id))
+    payload = {
+        "session_id": str(session_id),
+        "user_overrides": {"risk_profile": "aggressive"},
+    }
+    resp = await client.post(
+        "/profile/confirm", json=payload, headers=_headers(user_id)
+    )
     assert resp.status_code == 422
     assert resp.json()["detail"]["code"] == "risk_disclaimer_required"
     assert store.profiles == {}
@@ -247,7 +272,10 @@ async def test_lowering_risk_needs_no_disclaimer(client) -> None:
     await _run_interview(client, user_id, session_id)
     resp = await client.post(
         "/profile/confirm",
-        json={"session_id": str(session_id), "user_overrides": {"risk_profile": "conservative"}},
+        json={
+            "session_id": str(session_id),
+            "user_overrides": {"risk_profile": "conservative"},
+        },
         headers=_headers(user_id),
     )
     assert resp.status_code == 200
@@ -260,7 +288,10 @@ async def test_invalid_override_is_rejected(client) -> None:
     await _run_interview(client, user_id, session_id)
     resp = await client.post(
         "/profile/confirm",
-        json={"session_id": str(session_id), "user_overrides": {"risk_profile": "yolo"}},
+        json={
+            "session_id": str(session_id),
+            "user_overrides": {"risk_profile": "yolo"},
+        },
         headers=_headers(user_id),
     )
     assert resp.status_code == 422
@@ -271,7 +302,9 @@ async def test_other_users_cannot_access_a_session(client, store) -> None:
     owner, intruder, session_id = uuid4(), uuid4(), uuid4()
     await _run_interview(client, owner, session_id)
 
-    resp = await client.get(f"/interview/sessions/{session_id}", headers=_headers(intruder))
+    resp = await client.get(
+        f"/interview/sessions/{session_id}", headers=_headers(intruder)
+    )
     assert resp.status_code == 404
     resp = await client.post(
         "/interview/message",
@@ -280,7 +313,9 @@ async def test_other_users_cannot_access_a_session(client, store) -> None:
     )
     assert resp.status_code == 404
     resp = await client.post(
-        "/profile/confirm", json={"session_id": str(session_id)}, headers=_headers(intruder)
+        "/profile/confirm",
+        json={"session_id": str(session_id)},
+        headers=_headers(intruder),
     )
     assert resp.status_code == 404
     assert store.profiles == {}
@@ -294,7 +329,9 @@ async def test_resume_returns_last_agent_turn(client) -> None:
         json={"session_id": str(session_id), "message": INTERVIEW[0]},
         headers=_headers(user_id),
     )
-    resp = await client.get(f"/interview/sessions/{session_id}", headers=_headers(user_id))
+    resp = await client.get(
+        f"/interview/sessions/{session_id}", headers=_headers(user_id)
+    )
     assert resp.status_code == 200
     assert resp.json()["agent_message_ar"] == first.json()["agent_message_ar"]
     assert resp.json()["state"]["current_step"] == "investment_horizon"
@@ -306,23 +343,29 @@ async def test_resume_returns_last_agent_turn(client) -> None:
 @pytest.mark.asyncio
 async def test_missing_user_header_is_rejected(client) -> None:
     resp = await client.get("/profile/active")
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 @pytest.mark.asyncio
 async def test_constraints_patch_requires_active_profile(client) -> None:
     user_id, session_id = uuid4(), uuid4()
     resp = await client.patch(
-        "/profile/constraints", json={"excluded_tickers": ["etel"]}, headers=_headers(user_id)
+        "/profile/constraints",
+        json={"excluded_tickers": ["etel"]},
+        headers=_headers(user_id),
     )
     assert resp.status_code == 404
 
     await _run_interview(client, user_id, session_id)
     await client.post(
-        "/profile/confirm", json={"session_id": str(session_id)}, headers=_headers(user_id)
+        "/profile/confirm",
+        json={"session_id": str(session_id)},
+        headers=_headers(user_id),
     )
     resp = await client.patch(
-        "/profile/constraints", json={"excluded_tickers": ["etel"]}, headers=_headers(user_id)
+        "/profile/constraints",
+        json={"excluded_tickers": ["etel"]},
+        headers=_headers(user_id),
     )
     assert resp.status_code == 200
     assert resp.json()["excluded_tickers"] == ["ETEL"]
@@ -330,7 +373,9 @@ async def test_constraints_patch_requires_active_profile(client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_life_event_is_remembered_only_with_active_profile(client, memory) -> None:
+async def test_life_event_is_remembered_only_with_active_profile(
+    client, memory
+) -> None:
     user_id = uuid4()
     msg = "لقد اشتريت شقة جديدة وأحتاج للسيولة قريباً"
 
@@ -344,7 +389,9 @@ async def test_life_event_is_remembered_only_with_active_profile(client, memory)
     session_id = uuid4()
     await _run_interview(client, user_id, session_id)
     await client.post(
-        "/profile/confirm", json={"session_id": str(session_id)}, headers=_headers(user_id)
+        "/profile/confirm",
+        json={"session_id": str(session_id)},
+        headers=_headers(user_id),
     )
     await client.post(
         "/interview/message",

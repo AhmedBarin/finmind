@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 from app.recommendation.config import (
     EXTREME_ATR_PERCENTILE,
@@ -125,11 +125,7 @@ def evaluate_decision(
         reliable=True,
     )
 
-    blockers = [
-        name
-        for name, gate in gates.items()
-        if gate.passed is False
-    ]
+    blockers = [name for name, gate in gates.items() if gate.passed is False]
     breakdown = bool(indicators.get("breakdown", False))
     trend_score = gates["trend"].score
     momentum_score = gates["momentum"].score

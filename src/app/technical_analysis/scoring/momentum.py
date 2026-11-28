@@ -69,4 +69,3 @@ def _interpolate(value: float, anchors: Sequence[tuple[float, float]]) -> float:
             portion = (value - x0) / (x1 - x0)
             return clip_score(y0 + portion * (y1 - y0))
     raise RuntimeError("RSI interpolation failed for an in-range value")
-

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-import app.market_data.ingestion as ingestion
+from app.market_data import ingestion
 from app.market_data.fetcher import FetchedPriceHistory
 from app.market_data.ingestion import build_price_payloads, ingest_price_history
 

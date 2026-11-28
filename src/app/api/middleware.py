@@ -31,7 +31,9 @@ class NewsAgentRateLimiter:
         while timestamps and now - timestamps[0] >= self.window_seconds:
             timestamps.popleft()
         if len(timestamps) >= self.limit:
-            raise HTTPException(status_code=429, detail="News Agent rate limit exceeded")
+            raise HTTPException(
+                status_code=429, detail="News Agent rate limit exceeded"
+            )
         timestamps.append(now)
 
 
@@ -50,5 +52,7 @@ def validate_agent_message(message: str) -> str:
     if not value:
         raise HTTPException(status_code=400, detail="Message must not be blank")
     if len(value) > 4000:
-        raise HTTPException(status_code=400, detail="Message exceeds the maximum length")
+        raise HTTPException(
+            status_code=400, detail="Message exceeds the maximum length"
+        )
     return value

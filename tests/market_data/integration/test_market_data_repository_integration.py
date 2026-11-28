@@ -60,7 +60,9 @@ async def test_stock_price_upsert_and_reads(db_session) -> None:
     assert updated.id == first.id
     assert updated.raw_close == Decimal("11.000000")
     assert updated.volume == 1200
-    assert (await get_stock_price_by_date(db_session, ticker, price_date)).id == first.id
+    assert (
+        await get_stock_price_by_date(db_session, ticker, price_date)
+    ).id == first.id
     assert (await get_latest_stock_price(db_session, ticker)).id == first.id
     history = await get_stock_price_history(db_session, ticker)
     assert [row.date for row in history] == [price_date]

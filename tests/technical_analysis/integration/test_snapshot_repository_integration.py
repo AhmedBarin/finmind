@@ -85,9 +85,7 @@ async def test_snapshot_save_reads_history_and_comparison(db_session) -> None:
     latest = await get_latest_snapshot(db_session, ticker)
     latest_valid = await get_latest_valid_snapshot(db_session, ticker)
     history = await get_snapshot_history(db_session, ticker)
-    older, newer = await compare_snapshots(
-        db_session, ticker, first_date, second_date
-    )
+    older, newer = await compare_snapshots(db_session, ticker, first_date, second_date)
 
     assert same_inputs.id == first.id
     assert corrected_inputs.id != first.id

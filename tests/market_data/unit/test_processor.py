@@ -35,12 +35,19 @@ def test_normalize_ohlcv_adds_adjusted_prices_and_preserves_raw_data() -> None:
     pdt.assert_frame_equal(result.loc[:, original.columns], original)
 
 
-def test_indicator_inputs_exclude_actions_and_preserve_raw_close_for_liquidity() -> None:
+def test_indicator_inputs_exclude_actions_and_preserve_raw_close_for_liquidity() -> (
+    None
+):
     processed = normalize_ohlcv(_raw_frame())
     inputs = prepare_indicator_inputs(processed)
 
     assert inputs.columns.tolist() == [
-        "open", "high", "low", "close", "raw_close", "volume"
+        "open",
+        "high",
+        "low",
+        "close",
+        "raw_close",
+        "volume",
     ]
     assert inputs["close"].tolist() == [5.0, 10.0]
     assert inputs["raw_close"].tolist() == [10.0, 20.0]
@@ -71,4 +78,3 @@ def test_zero_close_does_not_create_infinite_adjustments() -> None:
 def test_missing_required_columns_are_reported() -> None:
     with pytest.raises(ValueError, match="required columns"):
         normalize_ohlcv(_raw_frame().drop(columns="Adj Close"))
-

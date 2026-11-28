@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-import logging
-import os
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -15,7 +15,6 @@ import httpx
 import pandas as pd
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 _REQUIRED_COLUMNS = {
     "Open",
@@ -87,9 +86,7 @@ class YahooFinanceFetcher:
                     "Yahoo Finance fetching requires the yfinance dependency."
                 ) from exc
 
-            history_call = lambda ticker, **kwargs: yf.Ticker(ticker).history(
-                **kwargs
-            )
+            history_call = lambda ticker, **kwargs: yf.Ticker(ticker).history(**kwargs)
 
         return history_call(
             symbol,
@@ -173,9 +170,12 @@ class EodhdFetcher:
         symbol_map: dict[str, str] | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._token = token or _EodhdSettings().api_token or os.getenv(
-            "EODHD_API_TOKEN"
-        ) or os.getenv("EODHD_TOKEN")
+        self._token = (
+            token
+            or _EodhdSettings().api_token
+            or os.getenv("EODHD_API_TOKEN")
+            or os.getenv("EODHD_TOKEN")
+        )
         self._symbol_map = {
             key.strip().upper(): value.strip().upper()
             for key, value in (symbol_map or {}).items()
@@ -190,7 +190,7 @@ class EodhdFetcher:
             return self._symbol_map[normalized]
         if normalized.endswith(".EGX"):
             return normalized
-        code = normalized[:-3] if normalized.endswith(".CA") else normalized
+        code = normalized.removesuffix(".CA")
         return f"{code}.EGX"
 
     async def _request_json(
@@ -372,7 +372,9 @@ class FallbackPriceFetcher:
             if not primary_result.prices.empty:
                 return primary_result
             primary_failure = "empty response"
-            logger.info("Primary provider returned no rows for %s; trying fallback.", ticker)
+            logger.info(
+                "Primary provider returned no rows for %s; trying fallback.", ticker
+            )
 
         try:
             fallback_result = await self._fallback.fetch(ticker, period=period)

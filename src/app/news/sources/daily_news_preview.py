@@ -7,11 +7,11 @@ start scheduling. It is the verification step before full ingestion wiring.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
-from urllib.parse import quote_plus, urljoin, urlparse
+from datetime import UTC, datetime, timedelta, timezone
+from urllib.parse import quote_plus, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -20,7 +20,6 @@ from app.companies.catalog import EGX_COMPANIES
 from app.news.schemas import FetchedArticle
 from app.news.sources.base import NewsSourceAdapter
 
-
 SOURCE_KEY = "daily_news_egypt"
 BASE_URL = "https://www.dailynewsegypt.com"
 CAIRO = timezone(timedelta(hours=2))
@@ -28,7 +27,9 @@ MAX_AGE_DAYS = int(os.getenv("DAILY_NEWS_MAX_AGE_DAYS", "30"))
 PER_TICKER = int(os.getenv("DAILY_NEWS_PREVIEW_PER_TICKER", "3"))
 TICKERS = tuple(
     ticker.strip().upper()
-    for ticker in os.getenv("DAILY_NEWS_PREVIEW_TICKERS", "COMI,SWDY,ETEL,TMGH").split(",")
+    for ticker in os.getenv("DAILY_NEWS_PREVIEW_TICKERS", "COMI,SWDY,ETEL,TMGH").split(
+        ","
+    )
     if ticker.strip()
 )
 
@@ -82,7 +83,9 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         This is used only as a fallback when page metadata and the WordPress
         API do not provide a usable publication timestamp.
         """
-        match = re.search(r"/(20\d{2})/(0[1-9]|1[0-2])/(0[1-9]|[12]\d|3[01])(?:/|$)", url)
+        match = re.search(
+            r"/(20\d{2})/(0[1-9]|1[0-2])/(0[1-9]|[12]\d|3[01])(?:/|$)", url
+        )
         if not match:
             return None
         try:
@@ -138,10 +141,10 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
 
         if published_at.tzinfo is None:
             published_at = published_at.replace(tzinfo=CAIRO)
-        published_at = published_at.astimezone(timezone.utc)
-        reference = now or datetime.now(timezone.utc)
+        published_at = published_at.astimezone(UTC)
+        reference = now or datetime.now(UTC)
         if reference.tzinfo is None:
-            reference = reference.replace(tzinfo=timezone.utc)
+            reference = reference.replace(tzinfo=UTC)
         if published_at > reference + timedelta(days=1):
             return None, "future_date"
         return published_at, source
@@ -152,7 +155,9 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         for tag in soup.find_all("time"):
             candidates.extend([tag.get("datetime", ""), tag.get_text(" ", strip=True)])
         for tag in soup.find_all("meta"):
-            key = (tag.get("property") or tag.get("name") or tag.get("itemprop") or "").lower()
+            key = (
+                tag.get("property") or tag.get("name") or tag.get("itemprop") or ""
+            ).lower()
             if key in {"article:published_time", "datepublished", "date", "pubdate"}:
                 candidates.append(tag.get("content", ""))
         for script in soup.find_all("script", type="application/ld+json"):
@@ -163,7 +168,9 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
             objects = value if isinstance(value, list) else [value]
             for item in objects:
                 if isinstance(item, dict):
-                    candidates.extend([item.get("datePublished", ""), item.get("dateCreated", "")])
+                    candidates.extend(
+                        [item.get("datePublished", ""), item.get("dateCreated", "")]
+                    )
         for candidate in candidates:
             parsed = cls.parse_date(candidate)
             if parsed:
@@ -183,8 +190,11 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
 
         candidates: list[str] = []
         for selector in (
-            "article", "[class*='entry-content']", "[class*='article-content']",
-            "[class*='article-body']", "main",
+            "article",
+            "[class*='entry-content']",
+            "[class*='article-content']",
+            "[class*='article-body']",
+            "main",
         ):
             for element in soup.select(selector):
                 text = cls.clean_text(element.get_text(" ", strip=True))
@@ -213,13 +223,17 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         body = article.body_original or ""
         pattern = rf"(?<![A-Za-z]){re.escape(alias)}(?![A-Za-z])"
         ticker_pattern = rf"(?<![A-Za-z]){re.escape(ticker)}(?![A-Za-z])"
-        if re.search(pattern, title, re.IGNORECASE) or re.search(ticker_pattern, title, re.IGNORECASE):
+        if re.search(pattern, title, re.IGNORECASE) or re.search(
+            ticker_pattern, title, re.IGNORECASE
+        ):
             return True
         body_hits = len(re.findall(pattern, body, re.IGNORECASE))
         body_hits += len(re.findall(ticker_pattern, body, re.IGNORECASE))
         return body_hits >= 2
 
-    async def _search(self, client: httpx.AsyncClient, query: str) -> list[tuple[str, str | None]]:
+    async def _search(
+        self, client: httpx.AsyncClient, query: str
+    ) -> list[tuple[str, str | None]]:
         endpoint = (
             f"{BASE_URL}/wp-json/wp/v2/posts?search={quote_plus(query)}"
             "&per_page=20&orderby=date&order=desc&_fields=link,date,title"
@@ -227,18 +241,29 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         response = await client.get(endpoint)
         response.raise_for_status()
         rows = response.json()
-        return [(row.get("link", ""), row.get("date")) for row in rows if row.get("link")]
+        return [
+            (row.get("link", ""), row.get("date")) for row in rows if row.get("link")
+        ]
 
-    async def fetch_articles(self, *, since: datetime | None = None) -> list[FetchedArticle]:
-        cutoff = since or (datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS))
+    async def fetch_articles(
+        self, *, since: datetime | None = None
+    ) -> list[FetchedArticle]:
+        cutoff = since or (datetime.now(UTC) - timedelta(days=MAX_AGE_DAYS))
         if cutoff.tzinfo is None:
             raise ValueError("since must be timezone-aware")
-        headers = {"User-Agent": "FinMindNewsResearchBot/1.0", "Accept-Language": "ar,en;q=0.8"}
+        headers = {
+            "User-Agent": "FinMindNewsResearchBot/1.0",
+            "Accept-Language": "ar,en;q=0.8",
+        }
         results: list[FetchedArticle] = []
         seen: set[str] = set()
-        async with httpx.AsyncClient(headers=headers, timeout=self.timeout_seconds, follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            headers=headers, timeout=self.timeout_seconds, follow_redirects=True
+        ) as client:
             for ticker in self.tickers:
-                print(f"Searching Daily News Egypt for {ticker} ({EGX_COMPANIES[ticker]})...")
+                print(
+                    f"Searching Daily News Egypt for {ticker} ({EGX_COMPANIES[ticker]})..."
+                )
                 candidates: dict[str, str | None] = {}
                 for query in (ticker, EGX_COMPANIES[ticker]):
                     try:
@@ -265,7 +290,9 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                         url=url,
                     )
                     if published_at is None:
-                        print(f"Skipping article without a reliable publication date: {url}")
+                        print(
+                            f"Skipping article without a reliable publication date: {url}"
+                        )
                         continue
                     article = article.model_copy(
                         update={
@@ -279,11 +306,27 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                     if article.published_at < cutoff:
                         continue
                     article.raw_metadata["daily_news_listing_tickers"] = [ticker]
-                    article.raw_metadata["discovered_via"] = "daily_news_wordpress_search"
+                    article.raw_metadata["discovered_via"] = (
+                        "daily_news_wordpress_search"
+                    )
                     seen.add(url)
                     results.append(article)
-                    print(json.dumps(article.model_dump(mode="json"), ensure_ascii=False, indent=2))
-                    if sum(1 for item in results if ticker in item.raw_metadata.get("daily_news_listing_tickers", [])) >= self.per_ticker:
+                    print(
+                        json.dumps(
+                            article.model_dump(mode="json"),
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                    )
+                    if (
+                        sum(
+                            1
+                            for item in results
+                            if ticker
+                            in item.raw_metadata.get("daily_news_listing_tickers", [])
+                        )
+                        >= self.per_ticker
+                    ):
                         break
         print(f"Daily News Egypt preview complete: {len(results)} articles")
         return results

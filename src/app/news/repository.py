@@ -1,11 +1,12 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.companies.models import Company, CompanyAlias as CompanyAliasModel
+from app.companies.models import Company
+from app.companies.models import CompanyAlias as CompanyAliasModel
 from app.news.linking import CompanyAlias, CompanyMatch
 from app.news.models import (
     ArticleCompanyLink,
@@ -30,9 +31,7 @@ class NewsRepository:
             )
 
         if article.canonical_url:
-            conditions.append(
-                NewsArticle.canonical_url == article.canonical_url
-            )
+            conditions.append(NewsArticle.canonical_url == article.canonical_url)
 
         if content_hash:
             conditions.append(NewsArticle.content_hash == content_hash)
@@ -127,9 +126,7 @@ class NewsRepository:
         statement = (
             pg_insert(NewsArticle)
             .values(**values)
-            .on_conflict_do_nothing(
-                constraint="uq_article_source_external_id"
-            )
+            .on_conflict_do_nothing(constraint="uq_article_source_external_id")
             .returning(NewsArticle.id)
         )
 
@@ -165,7 +162,7 @@ class NewsRepository:
         *,
         as_of: date | None = None,
     ) -> list[CompanyAlias]:
-        today = as_of or datetime.now(timezone.utc).date()
+        today = as_of or datetime.now(UTC).date()
 
         statement = (
             select(
@@ -229,9 +226,7 @@ class NewsRepository:
                 "link_confidence": 1.0 if is_confirmed else None,
                 "link_method": link_method,
                 "link_status": match.status,
-                "evidence_spans": [
-                    {"matched_alias": match.matched_alias}
-                ],
+                "evidence_spans": [{"matched_alias": match.matched_alias}],
             }
 
             statement = (
@@ -273,8 +268,7 @@ class NewsRepository:
             statement = statement.where(NewsArticle.published_at >= since)
 
         statement = (
-            statement
-            .order_by(
+            statement.order_by(
                 NewsArticle.published_at.desc().nullslast(),
                 NewsArticle.retrieved_at.desc(),
             )
@@ -314,7 +308,7 @@ class NewsRepository:
             raise LookupError(f"Ingestion run not found: {run_id}")
 
         run.status = status
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = datetime.now(UTC)
         run.items_seen = items_seen
         run.items_new = items_new
         run.items_duplicate = items_duplicate

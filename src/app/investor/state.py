@@ -47,4 +47,3 @@ class InvestorAgentState(TypedDict, total=False):
     agent_message_ar: str
     clarification_prompt_ar: str | None
     summary_card_ar: dict[str, Any] | None
-

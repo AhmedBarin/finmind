@@ -10,7 +10,6 @@ from app.core.config import Settings, settings
 from app.news.analysis_prompt import SYSTEM_PROMPT
 from app.news.analysis_schemas import StructuredNewsAnalysis
 
-
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
@@ -111,7 +110,13 @@ class GroqAnalysisClient:
                         raise ValueError("Groq returned an empty message")
                     content = raw_content
                     return StructuredNewsAnalysis.model_validate_json(content)
-                except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+                except (
+                    KeyError,
+                    IndexError,
+                    TypeError,
+                    ValueError,
+                    ValidationError,
+                ) as exc:
                     if attempt == 1:
                         raise GroqAnalysisError(
                             "Groq returned invalid structured analysis after one retry"

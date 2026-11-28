@@ -14,7 +14,9 @@ def support_resistance_score(
     breakdown: bool,
 ) -> FamilyScore:
     """Apply the spec's support/resistance adjustments and clip to 0–100."""
-    values = require_finite(close=close, support=support, resistance=resistance, atr14=atr14)
+    values = require_finite(
+        close=close, support=support, resistance=resistance, atr14=atr14
+    )
     if values["atr14"] <= 0:
         raise ValueError("ATR14 must be positive")
     ds = (values["close"] - values["support"]) / values["atr14"]
@@ -41,6 +43,8 @@ def support_resistance_score(
         score=final_score,
         indicator_scores={"support_resistance": final_score},
         reasons={
-            "support_resistance": ", ".join(adjustments) if adjustments else "No adjustment; neutral baseline."
+            "support_resistance": ", ".join(adjustments)
+            if adjustments
+            else "No adjustment; neutral baseline."
         },
     )

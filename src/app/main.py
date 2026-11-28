@@ -1,28 +1,35 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.api.error_handlers import safe_unhandled_error
 from app.api.middleware import TraceIdMiddleware
+from app.auth.router import router as auth_router
 from app.core.config import settings
 from app.db.session import engine
+from app.explanation.router import router as explanation_router
+from app.explanation.service import ExplanationService
+from app.explanation.tools import build_default_tools
 from app.investor.checkpointer import open_postgres_checkpointer
 from app.investor.graph import build_interview_graph
 from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
 from app.monitoring.routers import monitoring_router
-from app.news.router import router as news_router
-from app.recommendation.router import router as recommendation_router
 from app.monitoring.scheduler import (
     start_monitoring_scheduler,
     stop_monitoring_scheduler,
 )
+from app.news.router import router as news_router
 from app.news.scheduler import start_scheduler, stop_scheduler
-from app.explanation.router import router as explanation_router
+from app.recommendation.router import router as recommendation_router
 from app.technical_analysis.router import router as technical_router
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -34,6 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.investor_graph = build_interview_graph(
             checkpointer=checkpointer,
             extractor=build_default_extractor(
+                groq_api_key=settings.groq_api_key,
+                groq_model=settings.groq_default_model,
                 ollama_base_url=settings.ollama_base_url,
                 model=settings.investor_llm_model,
                 timeout_seconds=settings.investor_llm_timeout_seconds,
@@ -41,6 +50,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 num_ctx=settings.investor_llm_num_ctx,
             ),
         )
+
+        # Explanation Agent: wire up LLM + read-only tools
+        try:
+            from app.core.groq_client import GroqLLMClient
+
+            groq_llm = GroqLLMClient.from_settings(settings)
+            tools = build_default_tools()
+            app.state.explanation_service = ExplanationService(
+                llm=groq_llm,
+                tools=tools,
+            )
+            logger.info("Explanation service initialised with Groq LLM")
+        except Exception:
+            logger.warning(
+                "Explanation service not available (GROQ_API_KEY not set?)",
+                exc_info=True,
+            )
+
         start_scheduler()
         start_monitoring_scheduler()
         try:
@@ -55,9 +82,25 @@ app = FastAPI(
     title="FinMind API",
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(TraceIdMiddleware)
 app.add_exception_handler(Exception, safe_unhandled_error)
 
+app.include_router(auth_router)
 app.include_router(news_router)
 app.include_router(
     monitoring_router,

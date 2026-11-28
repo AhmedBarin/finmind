@@ -15,7 +15,7 @@ from app.news.analysis_schemas import (
     StructuredNewsAnalysis,
 )
 from app.news.groq_client import GroqAnalysisClient
-from app.news.models import ArticleCompanyLink, NewsArticle, NewsAnalysis
+from app.news.models import ArticleCompanyLink, NewsAnalysis, NewsArticle
 
 
 class NewsAnalysisModel(Protocol):

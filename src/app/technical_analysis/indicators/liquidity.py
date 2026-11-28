@@ -17,4 +17,3 @@ def average_traded_value(
         raise ValueError("period must be a positive integer")
     traded_value = raw_close.astype("float64") * volume.astype("float64")
     return traded_value.rolling(period, min_periods=period).mean()
-

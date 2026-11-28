@@ -111,7 +111,9 @@ def test_evidence_quote_must_match_article_source_and_offsets():
         body_excerpt="Revenue increased by 12%.",
     )
 
-    with pytest.raises(ValueError, match="does not match the referenced article offsets"):
+    with pytest.raises(
+        ValueError, match="does not match the referenced article offsets"
+    ):
         validate_evidence_against_article(
             analysis,
             title_original="Quarterly results",
@@ -132,7 +134,9 @@ def test_evidence_without_offsets_must_be_an_exact_quote():
         ]
     )
 
-    with pytest.raises(ValueError, match="does not occur in the referenced article field"):
+    with pytest.raises(
+        ValueError, match="does not occur in the referenced article field"
+    ):
         validate_evidence_against_article(
             analysis,
             title_original="Quarterly results",

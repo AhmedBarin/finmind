@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import pandas as pd
 import httpx
+import pandas as pd
 import pytest
 
 from app.market_data.fetcher import (
@@ -83,9 +83,9 @@ async def test_fetcher_rejects_duplicate_dates() -> None:
     duplicated.loc[duplicated.index[1], "Close"] = 12.0
 
     with pytest.raises(ValueError, match="duplicate dates"):
-        await YahooFinanceFetcher(
-            lambda *_args, **_kwargs: duplicated
-        ).fetch("COMI.CA", period="max")
+        await YahooFinanceFetcher(lambda *_args, **_kwargs: duplicated).fetch(
+            "COMI.CA", period="max"
+        )
 
 
 @pytest.mark.asyncio
@@ -93,9 +93,9 @@ async def test_fetcher_rejects_missing_required_columns() -> None:
     incomplete = _history().drop(columns=["Adj Close"])
 
     with pytest.raises(ValueError, match="Adj Close"):
-        await YahooFinanceFetcher(
-            lambda *_args, **_kwargs: incomplete
-        ).fetch("COMI.CA", period="max")
+        await YahooFinanceFetcher(lambda *_args, **_kwargs: incomplete).fetch(
+            "COMI.CA", period="max"
+        )
 
 
 @pytest.mark.asyncio

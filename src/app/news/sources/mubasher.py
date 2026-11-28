@@ -1,16 +1,16 @@
 import asyncio
 import json
 import re
-from app.companies.catalog import EGX_COMPANIES
 from datetime import datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
+
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
 
+from app.companies.catalog import EGX_COMPANIES
 from app.news.schemas import FetchedArticle
 from app.news.sources.base import NewsSourceAdapter
-
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
@@ -78,7 +78,6 @@ class MubasherSource(NewsSourceAdapter):
 
         return ""
 
-
     @classmethod
     def extract_author(cls, soup: BeautifulSoup) -> str | None:
         for selector in (
@@ -103,10 +102,7 @@ class MubasherSource(NewsSourceAdapter):
 
         for meta in soup.find_all("meta"):
             key = (
-                meta.get("property")
-                or meta.get("name")
-                or meta.get("itemprop")
-                or ""
+                meta.get("property") or meta.get("name") or meta.get("itemprop") or ""
             ).lower()
 
             if key in {"article:modified_time", "datemodified"}:
@@ -141,22 +137,17 @@ class MubasherSource(NewsSourceAdapter):
 
         for meta in soup.find_all("meta"):
             key = (
-                meta.get("property")
-                or meta.get("name")
-                or meta.get("itemprop")
-                or ""
-            ).strip().lower()
+                (meta.get("property") or meta.get("name") or meta.get("itemprop") or "")
+                .strip()
+                .lower()
+            )
             value = meta.get("content")
 
-            if (
-                value
-                and (key.startswith("og:") or key.startswith("article:"))
-            ):
+            if value and (key.startswith("og:") or key.startswith("article:")):
                 metadata[key] = cls.clean_text(value)
 
         return metadata
 
-    
     @classmethod
     def extract_published_at(cls, soup: BeautifulSoup) -> datetime | None:
         candidates: list[str] = []
@@ -175,10 +166,7 @@ class MubasherSource(NewsSourceAdapter):
 
         for meta in soup.find_all("meta"):
             meta_name = (
-                meta.get("property")
-                or meta.get("name")
-                or meta.get("itemprop")
-                or ""
+                meta.get("property") or meta.get("name") or meta.get("itemprop") or ""
             ).lower()
 
             if meta_name in publication_meta_names:
@@ -209,8 +197,7 @@ class MubasherSource(NewsSourceAdapter):
                 continue
 
         for element in soup.select(
-            '[class*="publish"], [class*="Publish"], '
-            '[class*="date"], [class*="Date"]'
+            '[class*="publish"], [class*="Publish"], [class*="date"], [class*="Date"]'
         ):
             text = element.get_text(" ", strip=True)
             if text and len(text) < 100:
@@ -256,9 +243,7 @@ class MubasherSource(NewsSourceAdapter):
                 continue
 
             value = cls.clean_text(candidate)
-            value = value.translate(
-                str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-            )
+            value = value.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
 
             try:
                 parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -338,10 +323,11 @@ class MubasherSource(NewsSourceAdapter):
 
         return max(candidates, key=len, default="")
 
-    async def collect_page_links(self, page, ticker: str, page_number: int) -> list[str]:
+    async def collect_page_links(
+        self, page, ticker: str, page_number: int
+    ) -> list[str]:
         listing_url = (
-            f"{self.base_url}/markets/EGX/stocks/{ticker}/news"
-            f"?page={page_number}"
+            f"{self.base_url}/markets/EGX/stocks/{ticker}/news?page={page_number}"
         )
 
         try:
@@ -377,7 +363,13 @@ class MubasherSource(NewsSourceAdapter):
 
         return links
 
-    async def scrape_article(self, page, url: str, *, listing_ticker: str | None = None,) -> FetchedArticle | None:            
+    async def scrape_article(
+        self,
+        page,
+        url: str,
+        *,
+        listing_ticker: str | None = None,
+    ) -> FetchedArticle | None:
         try:
             response = await page.goto(
                 url,
@@ -412,7 +404,7 @@ class MubasherSource(NewsSourceAdapter):
 
         raw_metadata = self.extract_raw_metadata(soup)
         if listing_ticker:
-            raw_metadata["mubasher_listing_tickers"] = [listing_ticker]        
+            raw_metadata["mubasher_listing_tickers"] = [listing_ticker]
         return FetchedArticle(
             external_article_id=self.article_id_from_url(url),
             source_url=url,
@@ -473,7 +465,9 @@ class MubasherSource(NewsSourceAdapter):
                             if not article_id or article_id in seen_ids:
                                 continue
 
-                            article = await self.scrape_article(page, url, listing_ticker=ticker)
+                            article = await self.scrape_article(
+                                page, url, listing_ticker=ticker
+                            )
                             if article is None:
                                 continue
 
@@ -483,9 +477,7 @@ class MubasherSource(NewsSourceAdapter):
 
                             published_at = article.published_at
                             if published_at.tzinfo is None:
-                                published_at = published_at.replace(
-                                    tzinfo=CAIRO_TZ
-                                )
+                                published_at = published_at.replace(tzinfo=CAIRO_TZ)
                             published_at = published_at.astimezone(CAIRO_TZ)
 
                             if published_at.date() > today:

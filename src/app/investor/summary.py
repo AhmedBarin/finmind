@@ -77,7 +77,9 @@ def build_hitl_summary_card(
             f"تفضيل القطاعات التالية: {', '.join(extracted.preferred_sectors)}"
         )
     if not constraints_summary:
-        constraints_summary.append("لا توجد قيود أو استثناءات مضافة على القطاعات أو الأسهم.")
+        constraints_summary.append(
+            "لا توجد قيود أو استثناءات مضافة على القطاعات أو الأسهم."
+        )
 
     impact_text = (
         f"سيتم ترشيح الأسهم ضمن أعلى {int(liquidity_floor)}% سيولة في السوق، "
@@ -97,4 +99,3 @@ def build_hitl_summary_card(
         extracted_parameters=extracted,
         requires_user_confirmation=True,
     )
-

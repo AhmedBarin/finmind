@@ -1,11 +1,11 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 
+from app.companies.models import Company
 from app.news.analysis_schemas import NewsDirection, StructuredNewsAnalysis
 from app.news.analysis_service import NewsAnalysisService
-from app.companies.models import Company
 
 
 class FakeAnalysisModel:
@@ -65,7 +65,7 @@ def make_article(**overrides):
         "body_excerpt": "Revenue increased by 12%.",
         "content_rights": "excerpt",
         "language": "en",
-        "published_at": datetime(2026, 11, 1, tzinfo=timezone.utc),
+        "published_at": datetime(2026, 11, 1, tzinfo=UTC),
     }
     values.update(overrides)
     return type("ArticleStub", (), values)()
@@ -118,9 +118,7 @@ async def test_metadata_only_policy_does_not_send_any_article_body():
 
     await service.analyze_article(SessionStub(article), article_id=article.id)
 
-    assert model.calls[0]["article_fields"] == {
-        "title_original": "Quarterly results"
-    }
+    assert model.calls[0]["article_fields"] == {"title_original": "Quarterly results"}
 
 
 @pytest.mark.asyncio

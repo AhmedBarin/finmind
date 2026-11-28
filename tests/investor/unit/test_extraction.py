@@ -16,11 +16,11 @@ from app.investor.extraction import (
 )
 from app.investor.graph import build_interview_graph, run_interview_turn
 from app.investor.llm_extraction import (
+    GroqArabicExtractor,
     OllamaArabicExtractor,
     build_default_extractor,
 )
 from app.investor.schemas import InvestmentGoal, InvestmentHorizon, RiskWillingness
-
 
 # --- Keyword constraints ----------------------------------------------------
 
@@ -84,7 +84,9 @@ def test_normal_answers_are_not_flagged_as_injection() -> None:
 async def test_injection_resets_to_current_dimension_without_extraction() -> None:
     graph = build_interview_graph(checkpointer=create_memory_checkpointer())
     user_id, session_id = uuid4(), uuid4()
-    await run_interview_turn(graph, user_id=user_id, session_id=session_id, message="هدفي تنمية رأس المال")
+    await run_interview_turn(
+        graph, user_id=user_id, session_id=session_id, message="هدفي تنمية رأس المال"
+    )
 
     turn = await run_interview_turn(
         graph,
@@ -117,7 +119,9 @@ async def test_off_topic_after_summary_re_presents_card_instead_of_crashing() ->
         "الأموال فائضة وأتحمل تقلبات معقولة",
         "خبرتي متوسطة",
     ]:
-        await run_interview_turn(graph, user_id=user_id, session_id=session_id, message=message)
+        await run_interview_turn(
+            graph, user_id=user_id, session_id=session_id, message=message
+        )
 
     turn = await run_interview_turn(
         graph, user_id=user_id, session_id=session_id, message="should I buy CIB now?"
@@ -135,7 +139,9 @@ def _ollama_client(handler) -> httpx.Client:
 
 
 def _ollama_reply(payload: dict) -> httpx.Response:
-    return httpx.Response(200, json={"message": {"role": "assistant", "content": json.dumps(payload)}})
+    return httpx.Response(
+        200, json={"message": {"role": "assistant", "content": json.dumps(payload)}}
+    )
 
 
 def test_ollama_extractor_sends_structured_request_and_merges_rules() -> None:
@@ -156,7 +162,9 @@ def test_ollama_extractor_sends_structured_request_and_merges_rules() -> None:
         )
 
     extractor = OllamaArabicExtractor(
-        base_url="http://ollama:11434/", model="qwen2.5:7b", client=_ollama_client(handler)
+        base_url="http://ollama:11434/",
+        model="qwen2.5:7b",
+        client=_ollama_client(handler),
     )
     patch = extractor.extract("عايز أنمي فلوسي على المدى الطويل وبعيد عن التبغ", {})
 
@@ -181,13 +189,17 @@ def test_ollama_extractor_sends_structured_request_and_merges_rules() -> None:
     [
         httpx.Response(500, json={"error": "model not loaded"}),
         httpx.Response(200, json={"message": {"content": "not json"}}),
-        httpx.Response(200, json={"message": {"content": json.dumps({"investment_goal": "lambo"})}}),
+        httpx.Response(
+            200, json={"message": {"content": json.dumps({"investment_goal": "lambo"})}}
+        ),
         httpx.Response(200, json={"unexpected": True}),
     ],
 )
 def test_ollama_failures_fall_back_to_rules(response: httpx.Response) -> None:
     extractor = OllamaArabicExtractor(
-        base_url="http://ollama:11434", model="m", client=_ollama_client(lambda _: response)
+        base_url="http://ollama:11434",
+        model="m",
+        client=_ollama_client(lambda _: response),
     )
     patch = extractor.extract("هدفي تنمية رأس المال", {})
     assert patch.investment_goal is InvestmentGoal.GROWTH
@@ -200,7 +212,10 @@ def test_ollama_connection_error_falls_back_to_rules() -> None:
     extractor = OllamaArabicExtractor(
         base_url="http://ollama:11434", model="m", client=_ollama_client(handler)
     )
-    assert extractor.extract("متوسط الأجل", {}).investment_horizon is InvestmentHorizon.MEDIUM
+    assert (
+        extractor.extract("متوسط الأجل", {}).investment_horizon
+        is InvestmentHorizon.MEDIUM
+    )
 
 
 def test_default_extractor_uses_rules_without_ollama_url() -> None:
@@ -209,7 +224,9 @@ def test_default_extractor_uses_rules_without_ollama_url() -> None:
         RuleBasedArabicExtractor,
     )
     assert isinstance(
-        build_default_extractor(ollama_base_url="http://x:11434", model="m", timeout_seconds=1),
+        build_default_extractor(
+            ollama_base_url="http://x:11434", model="m", timeout_seconds=1
+        ),
         OllamaArabicExtractor,
     )
 
@@ -217,10 +234,20 @@ def test_default_extractor_uses_rules_without_ollama_url() -> None:
 def test_llm_contradiction_flag_requires_a_return_mention() -> None:
     reply = {"risk_capacity": "low", "zero_loss_high_return_claim": True}
     extractor = OllamaArabicExtractor(
-        base_url="http://ollama:11434", model="m", client=_ollama_client(lambda _: _ollama_reply(reply))
+        base_url="http://ollama:11434",
+        model="m",
+        client=_ollama_client(lambda _: _ollama_reply(reply)),
     )
-    assert extractor.extract("الفلوس دي من تحويشة الطوارئ", {}).zero_loss_high_return_claim is False
-    assert extractor.extract("عايز أرباح عالية من غير خسارة", {}).zero_loss_high_return_claim is True
+    assert (
+        extractor.extract("الفلوس دي من تحويشة الطوارئ", {}).zero_loss_high_return_claim
+        is False
+    )
+    assert (
+        extractor.extract(
+            "عايز أرباح عالية من غير خسارة", {}
+        ).zero_loss_high_return_claim
+        is True
+    )
 
 
 def test_thinking_can_be_turned_off() -> None:
@@ -231,6 +258,64 @@ def test_thinking_can_be_turned_off() -> None:
         return _ollama_reply({})
 
     OllamaArabicExtractor(
-        base_url="http://ollama:11434", model="m", think=False, client=_ollama_client(handler)
+        base_url="http://ollama:11434",
+        model="m",
+        think=False,
+        client=_ollama_client(handler),
     ).extract("هدفي تنمية رأس المال", {})
     assert captured["think"] is False
+
+
+# --- Groq extractor ----------------------------------------------------------
+
+
+def test_groq_extractor_sends_structured_request_and_merges_rules() -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "investment_goal": "growth",
+                                    "investment_horizon": None,
+                                    "risk_willingness": "moderate",
+                                    "excluded_sectors": ["Tobacco"],
+                                    "excluded_tickers": ["etel"],
+                                    "preferred_sectors": [],
+                                    "zero_loss_high_return_claim": False,
+                                }
+                            ),
+                        }
+                    }
+                ]
+            },
+        )
+
+    extractor = GroqArabicExtractor(
+        api_key="mock_key",
+        model="gpt-oss-120b",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    patch = extractor.extract("عايز أنمي فلوسي على المدى الطويل وبعيد عن التبغ", {})
+
+    assert captured["model"] == "gpt-oss-120b"
+    assert captured["response_format"]["type"] == "json_object"
+    assert patch.investment_goal is InvestmentGoal.GROWTH
+    assert patch.investment_horizon is InvestmentHorizon.LONG
+    assert patch.risk_willingness is RiskWillingness.MODERATE
+    assert patch.excluded_sectors == ["Tobacco"]
+    assert patch.excluded_tickers == ["ETEL"]
+
+
+def test_default_extractor_uses_groq_when_key_set() -> None:
+    assert isinstance(
+        build_default_extractor(groq_api_key="gsk_test123"),
+        GroqArabicExtractor,
+    )
