@@ -34,4 +34,3 @@ def ema(values: pd.Series, period: int) -> pd.Series:
 def _validate_period(period: int) -> None:
     if isinstance(period, bool) or not isinstance(period, int) or period < 1:
         raise ValueError("period must be a positive integer")
-

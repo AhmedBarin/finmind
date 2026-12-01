@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
-from typing import Any, Mapping
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -40,9 +41,7 @@ def _snapshot_payload(values: Mapping[str, Any]) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"unknown or managed snapshot fields: {sorted(unknown)}")
     payload["ticker"] = _ticker_key(str(payload["ticker"]))
-    if not isinstance(payload["date"], date) or isinstance(
-        payload["date"], datetime
-    ):
+    if not isinstance(payload["date"], date) or isinstance(payload["date"], datetime):
         raise ValueError("date must be a datetime.date value")
     return payload
 
@@ -129,9 +128,7 @@ async def get_snapshot_by_date(
         TechnicalSnapshot.date == snapshot_date,
     )
     if config_version is not None:
-        statement = statement.where(
-            TechnicalSnapshot.config_version == config_version
-        )
+        statement = statement.where(TechnicalSnapshot.config_version == config_version)
     statement = statement.order_by(TechnicalSnapshot.calculated_at.desc()).limit(1)
     return await session.scalar(statement)
 

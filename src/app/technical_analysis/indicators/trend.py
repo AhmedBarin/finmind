@@ -21,11 +21,17 @@ def adx(
     minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0.0)
     tr = true_range(h, l, close.astype("float64"))
     smoothed_tr = _wilder_mean(tr, period)
-    plus_di = 100.0 * _wilder_mean(plus_dm, period).div(smoothed_tr.where(smoothed_tr != 0))
-    minus_di = 100.0 * _wilder_mean(minus_dm, period).div(smoothed_tr.where(smoothed_tr != 0))
+    plus_di = 100.0 * _wilder_mean(plus_dm, period).div(
+        smoothed_tr.where(smoothed_tr != 0)
+    )
+    minus_di = 100.0 * _wilder_mean(minus_dm, period).div(
+        smoothed_tr.where(smoothed_tr != 0)
+    )
     denominator = (plus_di + minus_di).where((plus_di + minus_di) != 0)
     dx = 100.0 * (plus_di - minus_di).abs().div(denominator)
     dx = dx.mask((plus_di == 0) & (minus_di == 0), 0.0)
     adx_values = _wilder_mean(dx, period)
-    return pd.DataFrame({"plus_di": plus_di, "minus_di": minus_di, "dx": dx, "adx": adx_values}, index=h.index)
-
+    return pd.DataFrame(
+        {"plus_di": plus_di, "minus_di": minus_di, "dx": dx, "adx": adx_values},
+        index=h.index,
+    )

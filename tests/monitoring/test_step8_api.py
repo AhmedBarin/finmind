@@ -186,7 +186,7 @@ class TestRulesRouter:
             transport=httpx.ASGITransport(app=app), base_url=BASE
         ) as client:
             resp = await client.get("/rules")
-            assert resp.status_code == 422
+            assert resp.status_code == 401
 
 
 # ═══════════════════════════════════════════════════════════════════════

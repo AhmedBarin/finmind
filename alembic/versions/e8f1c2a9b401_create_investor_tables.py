@@ -5,17 +5,17 @@ Revises: e84b2cf61d39
 Create Date: 2026-11-10
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
 
 revision: str = "e8f1c2a9b401"
-down_revision: Union[str, Sequence[str], None] = "e84b2cf61d39"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "e84b2cf61d39"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -28,7 +28,9 @@ def upgrade() -> None:
         sa.Column("investment_horizon", sa.String(length=20), nullable=False),
         sa.Column("investment_goal", sa.String(length=30), nullable=False),
         sa.Column("investment_experience", sa.String(length=20), nullable=False),
-        sa.Column("liquidity_floor_pct", sa.Numeric(precision=5, scale=2), nullable=False),
+        sa.Column(
+            "liquidity_floor_pct", sa.Numeric(precision=5, scale=2), nullable=False
+        ),
         sa.Column("max_atr_pctl_cap", sa.Numeric(precision=5, scale=2), nullable=False),
         sa.Column(
             "excluded_sectors",
@@ -134,7 +136,9 @@ def upgrade() -> None:
         sa.Column("profile_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("change_type", sa.String(length=50), nullable=False),
-        sa.Column("previous_state", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column(
+            "previous_state", postgresql.JSONB(astext_type=sa.Text()), nullable=True
+        ),
         sa.Column("new_state", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("reason", sa.Text(), nullable=True),
         sa.Column("changed_by", sa.String(length=50), nullable=False),
@@ -221,10 +225,11 @@ def downgrade() -> None:
     """Drop learned_preferences, profile_audit_logs, and investor_profiles."""
     op.drop_index("ix_learned_preferences_user_id", table_name="learned_preferences")
     op.drop_table("learned_preferences")
-    op.drop_index("ix_profile_audit_logs_profile_created", table_name="profile_audit_logs")
+    op.drop_index(
+        "ix_profile_audit_logs_profile_created", table_name="profile_audit_logs"
+    )
     op.drop_index("ix_profile_audit_logs_user_id", table_name="profile_audit_logs")
     op.drop_table("profile_audit_logs")
     op.drop_index("uq_user_active_profile", table_name="investor_profiles")
     op.drop_index("ix_investor_profiles_user_id", table_name="investor_profiles")
     op.drop_table("investor_profiles")
-

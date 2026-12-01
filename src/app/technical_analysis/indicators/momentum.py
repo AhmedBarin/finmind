@@ -37,7 +37,12 @@ def macd(
     signal = ema(line, signal_period)
     histogram = line - signal
     return pd.DataFrame(
-        {"macd": line, "macd_signal": signal, "macd_hist": histogram, "macd_hist_prev": histogram.shift(1)},
+        {
+            "macd": line,
+            "macd_signal": signal,
+            "macd_hist": histogram,
+            "macd_hist_prev": histogram.shift(1),
+        },
         index=prices.index,
     )
 
@@ -63,4 +68,3 @@ def _wilder_mean(values: pd.Series, period: int) -> pd.Series:
 def _validate_period(period: int) -> None:
     if isinstance(period, bool) or not isinstance(period, int) or period < 1:
         raise ValueError("period must be a positive integer")
-

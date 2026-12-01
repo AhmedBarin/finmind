@@ -82,7 +82,9 @@ async def get_profile_history(
     stmt = (
         select(InvestorProfile)
         .where(InvestorProfile.user_id == user_id)
-        .order_by(InvestorProfile.profile_version.desc(), InvestorProfile.created_at.desc())
+        .order_by(
+            InvestorProfile.profile_version.desc(), InvestorProfile.created_at.desc()
+        )
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())
@@ -254,4 +256,3 @@ async def list_learned_preferences(
     stmt = stmt.order_by(LearnedPreference.updated_at.desc())
     result = await session.execute(stmt)
     return list(result.scalars().all())
-

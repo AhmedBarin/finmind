@@ -27,9 +27,33 @@ def _families(
 @pytest.mark.parametrize(
     ("regime", "expected_weights"),
     [
-        (Regime.TRENDING, {"trend": 0.45, "momentum": 0.25, "volume": 0.15, "support_resistance": 0.15}),
-        (Regime.TRANSITION, {"trend": 0.35, "momentum": 0.25, "volume": 0.20, "support_resistance": 0.20}),
-        (Regime.RANGING, {"trend": 0.15, "momentum": 0.35, "volume": 0.15, "support_resistance": 0.35}),
+        (
+            Regime.TRENDING,
+            {
+                "trend": 0.45,
+                "momentum": 0.25,
+                "volume": 0.15,
+                "support_resistance": 0.15,
+            },
+        ),
+        (
+            Regime.TRANSITION,
+            {
+                "trend": 0.35,
+                "momentum": 0.25,
+                "volume": 0.20,
+                "support_resistance": 0.20,
+            },
+        ),
+        (
+            Regime.RANGING,
+            {
+                "trend": 0.15,
+                "momentum": 0.35,
+                "volume": 0.15,
+                "support_resistance": 0.35,
+            },
+        ),
     ],
 )
 def test_setup_score_uses_configured_regime_weights(regime, expected_weights) -> None:
@@ -71,14 +95,18 @@ def test_unreliable_flag_excludes_a_family_even_if_it_has_a_score() -> None:
 
 
 def test_all_unreliable_families_return_no_setup_score() -> None:
-    families = {name: FamilyScore(score=None, reliable=False) for name in (
-        "trend", "momentum", "volume", "support_resistance"
-    )}
+    families = {
+        name: FamilyScore(score=None, reliable=False)
+        for name in ("trend", "momentum", "volume", "support_resistance")
+    }
     result = calculate_setup_score(families, Regime.RANGING)
     assert result.score is None
     assert result.applied_weights == {}
     assert result.unreliable_families == (
-        "trend", "momentum", "volume", "support_resistance"
+        "trend",
+        "momentum",
+        "volume",
+        "support_resistance",
     )
 
 
@@ -87,4 +115,3 @@ def test_invalid_or_incomplete_family_scores_are_rejected() -> None:
         calculate_setup_score({"trend": FamilyScore(50)}, Regime.TRENDING)
     with pytest.raises(ValueError, match="between 0 and 100"):
         calculate_setup_score(_families(trend=101), Regime.TRENDING)
-

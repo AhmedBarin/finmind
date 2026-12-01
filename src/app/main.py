@@ -1,31 +1,45 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.api.error_handlers import safe_unhandled_error
 from app.api.middleware import TraceIdMiddleware
+from app.auth.router import router as auth_router
 from app.core.config import settings
+from app.core.dependencies import get_news_retrieval_tools
+from app.core.security import jwt_secret_problem
 from app.db.session import engine
+from app.explanation.evidence import NewsToolsEvidenceBackend
+from app.explanation.llm import GroqStructuredLLMClient
+from app.explanation.router import router as explanation_router
+from app.explanation.service import PreparedExplanationService
 from app.investor.checkpointer import open_postgres_checkpointer
 from app.investor.graph import build_interview_graph
 from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
 from app.monitoring.routers import monitoring_router
-from app.news.router import router as news_router
-from app.recommendation.router import router as recommendation_router
 from app.monitoring.scheduler import (
     start_monitoring_scheduler,
     stop_monitoring_scheduler,
 )
+from app.news.router import router as news_router
 from app.news.scheduler import start_scheduler, stop_scheduler
+from app.recommendation.router import router as recommendation_router
 from app.technical_analysis.router import router as technical_router
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    jwt_problem = jwt_secret_problem()
+    if jwt_problem is not None:
+        raise RuntimeError(f"Refusing to start: {jwt_problem}")
     async with AsyncExitStack() as stack:
         checkpointer = await stack.enter_async_context(
             open_postgres_checkpointer(settings.database_url, setup=True)
@@ -33,6 +47,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.investor_graph = build_interview_graph(
             checkpointer=checkpointer,
             extractor=build_default_extractor(
+                groq_api_key=settings.groq_api_key,
+                groq_model=settings.groq_default_model,
                 ollama_base_url=settings.ollama_base_url,
                 model=settings.investor_llm_model,
                 timeout_seconds=settings.investor_llm_timeout_seconds,
@@ -40,6 +56,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 num_ctx=settings.investor_llm_num_ctx,
             ),
         )
+        if (
+            settings.groq_api_key is not None
+            and settings.groq_api_key.get_secret_value().strip()
+        ):
+            app.state.explanation_core_service = PreparedExplanationService(
+                llm=GroqStructuredLLMClient.from_settings(settings),
+                evidence_retriever=NewsToolsEvidenceBackend(get_news_retrieval_tools()),
+                checkpointer=checkpointer,
+            )
+        else:
+            logger.warning("Explanation service disabled: GROQ_API_KEY is not set")
+            app.state.explanation_core_service = None
         start_scheduler()
         start_monitoring_scheduler()
         try:
@@ -54,9 +82,25 @@ app = FastAPI(
     title="FinMind API",
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(TraceIdMiddleware)
 app.add_exception_handler(Exception, safe_unhandled_error)
 
+app.include_router(auth_router)
 app.include_router(news_router)
 app.include_router(
     monitoring_router,
@@ -66,6 +110,7 @@ app.include_router(
 app.include_router(technical_router)
 app.include_router(investor_router)
 app.include_router(recommendation_router)
+app.include_router(explanation_router)
 
 
 _INVESTOR_CHAT_PAGE = Path(__file__).parent / "investor" / "static" / "chat.html"

@@ -4,16 +4,16 @@ from functools import lru_cache
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.news_agent.agent import LangChainNewsAgent
+from app.agents.news_agent.analysis_tools import NewsAnalysisTools
+from app.agents.news_agent.retrieval_tools import NewsRetrievalTools
+from app.agents.news_agent.tools import NewsAgentTools
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.news.analysis_service import NewsAnalysisService
-from app.news.service import NewsService
 from app.news.retrieval import build_persistent_news_indexer
+from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
-from app.agents.news_agent.tools import NewsAgentTools
-from app.agents.news_agent.analysis_tools import NewsAnalysisTools
-from app.agents.news_agent.agent import LangChainNewsAgent
-from app.agents.news_agent.retrieval_tools import NewsRetrievalTools
 
 
 async def get_db_session() -> AsyncIterator[AsyncSession]:
@@ -52,7 +52,11 @@ def get_news_analysis_tools() -> NewsAnalysisTools:
 def get_news_retrieval_tools() -> object:
     try:
         from app.news.retrieval import PersistentChromaNewsVectorIndex
-        index = PersistentChromaNewsVectorIndex(path=settings.news_vector_store_path, collection_name=settings.news_vector_collection)
+
+        index = PersistentChromaNewsVectorIndex(
+            path=settings.news_vector_store_path,
+            collection_name=settings.news_vector_collection,
+        )
         return NewsRetrievalTools(index)
     except (ImportError, RuntimeError) as exc:
         error_message = str(exc)
@@ -75,4 +79,16 @@ def get_news_agent(
 ) -> LangChainNewsAgent:
     if not settings.news_analysis_model:
         raise RuntimeError("NEWS_ANALYSIS_MODEL is not configured")
-    return LangChainNewsAgent(session=session, news_tools=news_tools, retrieval_tools=retrieval_tools, analysis_tools=analysis_tools, model_name=settings.news_analysis_model)
+    api_key = (
+        settings.groq_api_key.get_secret_value()
+        if settings.groq_api_key
+        else None
+    )
+    return LangChainNewsAgent(
+        session=session,
+        news_tools=news_tools,
+        retrieval_tools=retrieval_tools,
+        analysis_tools=analysis_tools,
+        model_name=settings.news_analysis_model,
+        api_key=api_key,
+    )

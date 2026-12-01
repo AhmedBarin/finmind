@@ -1,14 +1,13 @@
 """Regime-weighted setup score for ranking and display only."""
 
-from dataclasses import dataclass
 import math
-from typing import Mapping
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 from app.technical_analysis.config import SETUP_SCORE_WEIGHTS
 from app.technical_analysis.regime import Regime
 from app.technical_analysis.scoring.normalization import clip_score
 from app.technical_analysis.scoring.types import FamilyScore
-
 
 FAMILY_NAMES = ("trend", "momentum", "volume", "support_resistance")
 
@@ -68,7 +67,9 @@ def calculate_setup_score(
     applied_weights = {
         name: base_weights[name] / original_reliable_weight for name in reliable_scores
     }
-    combined = sum(reliable_scores[name] * applied_weights[name] for name in reliable_scores)
+    combined = sum(
+        reliable_scores[name] * applied_weights[name] for name in reliable_scores
+    )
     return SetupScoreResult(
         score=clip_score(combined),
         regime=current_regime,

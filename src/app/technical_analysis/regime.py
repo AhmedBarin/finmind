@@ -1,7 +1,7 @@
 """Market-regime classification from ADX with hysteresis."""
 
-from enum import Enum
 import math
+from enum import Enum
 
 from app.technical_analysis.config import RegimeThresholds
 
@@ -44,4 +44,3 @@ def classify_regime(
     if value <= thresholds.ranging_enter:
         return Regime.RANGING
     return Regime.TRANSITION
-

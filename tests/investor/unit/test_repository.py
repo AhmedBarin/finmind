@@ -214,4 +214,3 @@ async def test_get_active_profile_payload_validates_orm_model() -> None:
     assert payload.risk_profile == RiskProfile.CONSERVATIVE
     assert payload.liquidity_floor_pct == 50.0
     assert payload.max_atr_pctl_cap == 60.0
-

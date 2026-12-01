@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import select
@@ -44,9 +45,7 @@ async def get_recommendation_history(
     if limit < 1 or limit > 500:
         raise ValueError("limit must be between 1 and 500")
 
-    statement = select(RecommendationLog).where(
-        RecommendationLog.user_id == user_id
-    )
+    statement = select(RecommendationLog).where(RecommendationLog.user_id == user_id)
     if ticker is not None:
         normalized_ticker = ticker.strip().upper()
         if not normalized_ticker:
@@ -55,6 +54,35 @@ async def get_recommendation_history(
     statement = statement.order_by(
         RecommendationLog.created_at.desc(), RecommendationLog.id.desc()
     ).limit(limit)
+    result = await session.scalars(statement)
+    return list(result.all())
+
+
+async def find_matching_recommendation_logs(
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    ticker: str,
+    trading_date: date | None,
+    snapshot_id: UUID | None,
+    config_version: str,
+    decision: str,
+    confidence: str,
+) -> list[RecommendationLog]:
+    """Find a user's log rows with exactly these recorded fields, at any age."""
+    statement = select(RecommendationLog).where(
+        RecommendationLog.user_id == user_id,
+        RecommendationLog.ticker == ticker.strip().upper(),
+        RecommendationLog.trading_date.is_(None)
+        if trading_date is None
+        else RecommendationLog.trading_date == trading_date,
+        RecommendationLog.snapshot_id.is_(None)
+        if snapshot_id is None
+        else RecommendationLog.snapshot_id == snapshot_id,
+        RecommendationLog.config_version == config_version,
+        RecommendationLog.decision == decision,
+        RecommendationLog.confidence == confidence,
+    )
     result = await session.scalars(statement)
     return list(result.all())
 

@@ -1,6 +1,6 @@
 from app.news.sources.base import NewsSourceAdapter
-from app.news.sources.mubasher import MubasherSource
 from app.news.sources.daily_news import DailyNewsSource
+from app.news.sources.mubasher import MubasherSource
 
 
 class SourceRegistry:

@@ -94,13 +94,12 @@ class StructuredNewsAnalysis(BaseModel):
 
     @model_validator(mode="after")
     def enforce_evidence_and_review_rules(self) -> "StructuredNewsAnalysis":
-        if (
-            self.direction == NewsDirection.UNKNOWN
-            and not self.requires_human_review
-        ):
+        if self.direction == NewsDirection.UNKNOWN and not self.requires_human_review:
             raise ValueError("unknown direction must be flagged for human review")
         if self.direction != NewsDirection.UNKNOWN and not self.evidence_spans:
-            raise ValueError("a classified direction requires at least one evidence span")
+            raise ValueError(
+                "a classified direction requires at least one evidence span"
+            )
         return self
 
 
@@ -134,4 +133,6 @@ def validate_evidence_against_article(
                     "evidence quote does not occur in the referenced article field"
                 )
         elif source_text[span.start_char : span.end_char] != span.quote:
-            raise ValueError("evidence quote does not match the referenced article offsets")
+            raise ValueError(
+                "evidence quote does not match the referenced article offsets"
+            )

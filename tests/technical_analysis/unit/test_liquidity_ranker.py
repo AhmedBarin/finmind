@@ -6,9 +6,12 @@ from uuid import uuid4
 
 import pytest
 
-import app.technical_analysis.liquidity_ranker as liquidity_ranker
+from app.technical_analysis import liquidity_ranker
 from app.technical_analysis.config import EGX30_TICKERS
-from app.technical_analysis.liquidity_ranker import rank_egx30_snapshots, rank_liquidity_values
+from app.technical_analysis.liquidity_ranker import (
+    rank_egx30_snapshots,
+    rank_liquidity_values,
+)
 
 
 def test_configured_egx30_universe_has_30_unique_tickers() -> None:
@@ -97,12 +100,8 @@ async def test_rank_pass_saves_reproducible_immutable_snapshot_variants(
         snapshots[str(payload["ticker"])] = saved
         return saved
 
-    monkeypatch.setattr(
-        liquidity_ranker, "get_snapshot_by_date", fake_get_snapshot
-    )
-    monkeypatch.setattr(
-        liquidity_ranker, "save_technical_snapshot", fake_save_snapshot
-    )
+    monkeypatch.setattr(liquidity_ranker, "get_snapshot_by_date", fake_get_snapshot)
+    monkeypatch.setattr(liquidity_ranker, "save_technical_snapshot", fake_save_snapshot)
 
     report = await rank_egx30_snapshots(
         object(),
@@ -127,18 +126,25 @@ async def test_rank_pass_saves_reproducible_immutable_snapshot_variants(
     assert report.ranked_tickers == ("A.CA", "B.CA")
     assert report.unavailable_tickers == ("C.CA",)
     assert len(saved_payloads) == 4
-    saved_by_ticker = {
-        str(row["ticker"]): row for row in saved_payloads[:2]
-    }
+    saved_by_ticker = {str(row["ticker"]): row for row in saved_payloads[:2]}
     assert saved_by_ticker["A.CA"]["indicators"]["liquidity_rank_pct"] == 50
     assert saved_by_ticker["B.CA"]["indicators"]["liquidity_rank_pct"] == 100
-    assert saved_by_ticker["A.CA"]["input_hash"] != saved_by_ticker["B.CA"]["input_hash"]
-    assert saved_by_ticker["A.CA"]["input_data"]["liquidity_rank"]["universe_version"] == "test-v1"
-    assert saved_by_ticker["A.CA"]["input_data"]["liquidity_rank"]["unavailable_tickers"] == ["C.CA"]
-    assert saved_by_ticker["A.CA"]["input_data"]["source_snapshot_input_hash"] == "A.CA:base"
+    assert (
+        saved_by_ticker["A.CA"]["input_hash"] != saved_by_ticker["B.CA"]["input_hash"]
+    )
+    assert (
+        saved_by_ticker["A.CA"]["input_data"]["liquidity_rank"]["universe_version"]
+        == "test-v1"
+    )
+    assert saved_by_ticker["A.CA"]["input_data"]["liquidity_rank"][
+        "unavailable_tickers"
+    ] == ["C.CA"]
+    assert (
+        saved_by_ticker["A.CA"]["input_data"]["source_snapshot_input_hash"]
+        == "A.CA:base"
+    )
     second_hashes = {
-        str(row["ticker"]): str(row["input_hash"])
-        for row in saved_payloads[2:]
+        str(row["ticker"]): str(row["input_hash"]) for row in saved_payloads[2:]
     }
     assert second_hashes == first_hashes
 

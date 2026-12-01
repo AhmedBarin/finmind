@@ -1,6 +1,6 @@
 """Unit tests for Investor Agent schemas and gating logic."""
 
-from datetime import UTC, datetime
+from datetime import UTC
 from uuid import uuid4
 
 import pytest
@@ -93,7 +93,9 @@ def test_invalid_enum_raises_validation_error() -> None:
         )
 
 
-def test_constraints_update_requires_at_least_one_field_and_normalizes_tickers() -> None:
+def test_constraints_update_requires_at_least_one_field_and_normalizes_tickers() -> (
+    None
+):
     with pytest.raises(ValidationError):
         ConstraintsUpdateRequest()
 

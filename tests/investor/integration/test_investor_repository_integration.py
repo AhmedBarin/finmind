@@ -34,7 +34,9 @@ async def db_session():
             pass
     except (OSError, SQLAlchemyError) as exc:
         await engine.dispose()
-        pytest.skip(f"PostgreSQL not reachable for integration tests: {type(exc).__name__}")
+        pytest.skip(
+            f"PostgreSQL not reachable for integration tests: {type(exc).__name__}"
+        )
 
     try:
         async with SessionLocal() as session:
@@ -119,4 +121,3 @@ async def test_profile_lifecycle_audit_and_learned_preferences(db_session) -> No
     assert pref.preference_key == "dividend_focused"
     prefs = await list_learned_preferences(db_session, user_id)
     assert len(prefs) == 1
-

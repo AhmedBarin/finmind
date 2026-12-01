@@ -9,10 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.companies.models import Company
 from app.investor.repository import get_active_profile_payload
+from app.recommendation.schemas import RecommendationInputs
 from app.technical_analysis.repository import get_latest_snapshot
 from app.technical_analysis.schemas import TechnicalSnapshotRead
-
-from app.recommendation.schemas import RecommendationInputs
 
 
 async def load_recommendation_inputs(

@@ -33,7 +33,9 @@ def support_resistance(
     uses the current ATR as its distance scale. If no pivot exists on a side,
     the level falls back to the most recent configured rolling low/high.
     """
-    _validate_inputs(high, low, close, atr, volume_ratio, pivot_bars, lookback, cluster_atr)
+    _validate_inputs(
+        high, low, close, atr, volume_ratio, pivot_bars, lookback, cluster_atr
+    )
     if not fallback_periods or any(p < 1 for p in fallback_periods):
         raise ValueError("fallback_periods must contain positive periods")
 
@@ -47,7 +49,9 @@ def support_resistance(
     window = 2 * pivot_bars + 1
     swing_high = h.eq(h.rolling(window, center=True, min_periods=window).max())
     swing_low = l.eq(l.rolling(window, center=True, min_periods=window).min())
-    high_levels = h.iloc[latest_start:][swing_high.iloc[latest_start:]].dropna().tolist()
+    high_levels = (
+        h.iloc[latest_start:][swing_high.iloc[latest_start:]].dropna().tolist()
+    )
     low_levels = l.iloc[latest_start:][swing_low.iloc[latest_start:]].dropna().tolist()
     distance = atr * cluster_atr
     high_clusters = _cluster(high_levels, distance)
@@ -55,10 +59,22 @@ def support_resistance(
 
     supports = [cluster for cluster in low_clusters if cluster[0] < current_close]
     resistances = [cluster for cluster in high_clusters if cluster[0] > current_close]
-    fallback_low = min(float(l.tail(period).min()) for period in fallback_periods if len(l.tail(period)))
-    fallback_high = max(float(h.tail(period).max()) for period in fallback_periods if len(h.tail(period)))
-    support_cluster = max(supports, key=lambda cluster: cluster[0], default=(fallback_low, 0))
-    resistance_cluster = min(resistances, key=lambda cluster: cluster[0], default=(fallback_high, 0))
+    fallback_low = min(
+        float(l.tail(period).min())
+        for period in fallback_periods
+        if len(l.tail(period))
+    )
+    fallback_high = max(
+        float(h.tail(period).max())
+        for period in fallback_periods
+        if len(h.tail(period))
+    )
+    support_cluster = max(
+        supports, key=lambda cluster: cluster[0], default=(fallback_low, 0)
+    )
+    resistance_cluster = min(
+        resistances, key=lambda cluster: cluster[0], default=(fallback_high, 0)
+    )
     support, support_touches = support_cluster
     resistance, resistance_touches = resistance_cluster
 
@@ -103,10 +119,13 @@ def _validate_inputs(
         raise ValueError("atr must be positive")
     if volume_ratio < 0:
         raise ValueError("volume_ratio cannot be negative")
-    if isinstance(pivot_bars, bool) or not isinstance(pivot_bars, int) or pivot_bars < 1:
+    if (
+        isinstance(pivot_bars, bool)
+        or not isinstance(pivot_bars, int)
+        or pivot_bars < 1
+    ):
         raise ValueError("pivot_bars must be a positive integer")
     if isinstance(lookback, bool) or not isinstance(lookback, int) or lookback < 1:
         raise ValueError("lookback must be a positive integer")
     if cluster_atr <= 0:
         raise ValueError("cluster_atr must be positive")
-

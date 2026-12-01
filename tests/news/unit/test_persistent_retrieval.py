@@ -17,7 +17,9 @@ def test_persistent_chroma_adapter_uses_one_named_collection(monkeypatch, tmp_pa
             calls["name"] = name
             return object()
 
-    monkeypatch.setitem(sys.modules, "chromadb", types.SimpleNamespace(PersistentClient=Client))
+    monkeypatch.setitem(
+        sys.modules, "chromadb", types.SimpleNamespace(PersistentClient=Client)
+    )
     PersistentChromaNewsVectorIndex(path=str(tmp_path), collection_name="test_news")
     assert calls == {"path": str(tmp_path), "name": "test_news"}
 

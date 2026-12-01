@@ -124,9 +124,7 @@ def test_missing_profile_or_snapshot_produces_no_recommendation() -> None:
 
 
 def test_newest_stale_snapshot_produces_no_recommendation_with_stale_reason() -> None:
-    inputs = _inputs().model_copy(
-        update={"snapshot": None, "snapshot_status": "stale"}
-    )
+    inputs = _inputs().model_copy(update={"snapshot": None, "snapshot_status": "stale"})
 
     outcome = evaluate_decision(inputs)
 
@@ -212,7 +210,10 @@ def test_profile_ticker_and_sector_restrictions_exclude_stock() -> None:
     assert ticker.reasons == ("ticker_excluded",)
     assert sector.reasons == ("sector_restricted",)
     assert preference.reasons == ("sector_restricted",)
-    assert all(item.decision == RecommendationDecision.EXCLUDED for item in (ticker, sector, preference))
+    assert all(
+        item.decision == RecommendationDecision.EXCLUDED
+        for item in (ticker, sector, preference)
+    )
 
 
 def test_missing_sector_fails_closed_when_profile_has_sector_constraints() -> None:

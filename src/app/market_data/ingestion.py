@@ -14,7 +14,6 @@ from app.market_data.fetcher import FetchedPriceHistory
 from app.market_data.processor import normalize_ohlcv
 from app.market_data.repository import get_stock_price_history, upsert_stock_price
 
-
 _PRICE_FIELDS = (
     "raw_open",
     "raw_high",
@@ -90,9 +89,7 @@ def build_price_payloads(history: FetchedPriceHistory) -> list[dict[str, Any]]:
             "adj_low": _decimal_or_none(row["adj_low"], "adj_low"),
             "adj_close": _decimal_or_none(row["adj_close"], "adj_close"),
             "volume": int(volume_decimal) if volume_decimal is not None else None,
-            "dividends": _decimal_or_none(
-                row.get("Dividends", 0), "Dividends"
-            ),
+            "dividends": _decimal_or_none(row.get("Dividends", 0), "Dividends"),
             "stock_splits": _decimal_or_none(
                 row.get("Stock Splits", 0), "Stock Splits"
             ),

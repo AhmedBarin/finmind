@@ -1,11 +1,10 @@
 """News Agent tools. They delegate to NewsService and never access the DB directly."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.news.service import NewsService
 from app.agents.news_agent.schemas import (
     CompanyNewsRequest,
     RecentNewsRequest,
@@ -13,21 +12,30 @@ from app.agents.news_agent.schemas import (
     ToolResponse,
     ToolStatus,
 )
+from app.news.service import NewsService
 
 
 class NewsAgentTools:
     def __init__(self, service: NewsService) -> None:
         self.service = service
 
-    async def search_news(self, session: AsyncSession, request: SearchNewsRequest) -> ToolResponse:
+    async def search_news(
+        self, session: AsyncSession, request: SearchNewsRequest
+    ) -> ToolResponse:
         data = await self.service.search_news(session, request)
-        return self._response(data, warnings=["Results are limited to permitted article evidence."])
+        return self._response(
+            data, warnings=["Results are limited to permitted article evidence."]
+        )
 
-    async def get_recent_news(self, session: AsyncSession, request: RecentNewsRequest) -> ToolResponse:
+    async def get_recent_news(
+        self, session: AsyncSession, request: RecentNewsRequest
+    ) -> ToolResponse:
         data = await self.service.get_recent_news(session, request)
         return self._response(data)
 
-    async def get_company_news(self, session: AsyncSession, request: CompanyNewsRequest) -> ToolResponse:
+    async def get_company_news(
+        self, session: AsyncSession, request: CompanyNewsRequest
+    ) -> ToolResponse:
         data = await self.service.get_company_news(session, request)
         return self._response(data)
 
@@ -39,11 +47,14 @@ class NewsAgentTools:
             "partial": ToolStatus.PARTIAL,
             "stale": ToolStatus.PARTIAL,
             "unavailable": ToolStatus.UNAVAILABLE,
-        }.get(data.coverage_status, ToolStatus.OK if data.articles else ToolStatus.NOT_FOUND)
+        }.get(
+            data.coverage_status,
+            ToolStatus.OK if data.articles else ToolStatus.NOT_FOUND,
+        )
         return ToolResponse(
             status=status,
             data=data,
             warnings=warnings or [],
             trace_id=uuid4(),
-            generated_at=datetime.now(timezone.utc),
+            generated_at=datetime.now(UTC),
         )

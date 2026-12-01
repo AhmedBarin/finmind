@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -17,7 +17,6 @@ from app.news.models import (
 )
 from app.news.signal_service import NewsSignalService
 
-
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 
@@ -28,10 +27,12 @@ async def dispose_engine_after_module():
     await engine.dispose()
 
 
-AS_OF = datetime(2026, 11, 13, 12, tzinfo=timezone.utc)
+AS_OF = datetime(2026, 11, 13, 12, tzinfo=UTC)
 
 
-async def add_article_analysis(session, *, source, company, token, direction, content_hash):
+async def add_article_analysis(
+    session, *, source, company, token, direction, content_hash
+):
     article = NewsArticle(
         source_id=source.id,
         source_url=f"https://example.test/{token}",
@@ -180,7 +181,9 @@ async def test_conflicts_duplicates_and_idempotent_signal_persistence():
             assert len(first.contributing_article_ids) == 2
             assert len(first.contributing_analysis_ids) == 2
             retained_first = str(first_article.id) in first.contributing_article_ids
-            retained_duplicate = str(duplicate_article.id) in first.contributing_article_ids
+            retained_duplicate = (
+                str(duplicate_article.id) in first.contributing_article_ids
+            )
             assert retained_first != retained_duplicate
             assert str(negative_article.id) in first.contributing_article_ids
         finally:

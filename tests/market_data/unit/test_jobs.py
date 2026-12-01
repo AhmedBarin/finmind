@@ -6,13 +6,15 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-import app.market_data.jobs as jobs
+from app.market_data import jobs
 from app.market_data.fetcher import FetchedPriceHistory
 from app.market_data.ingestion import IngestionReport
 
 
 @pytest.mark.asyncio
-async def test_recalculate_updates_existing_snapshots_from_first_change(monkeypatch) -> None:
+async def test_recalculate_updates_existing_snapshots_from_first_change(
+    monkeypatch,
+) -> None:
     recalculated: list[tuple[str, date, date]] = []
 
     async def fake_latest(_session, ticker):

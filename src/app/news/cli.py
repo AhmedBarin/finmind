@@ -1,13 +1,12 @@
-import asyncio
 import argparse
-from datetime import datetime
-from zoneinfo import ZoneInfo
+import asyncio
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from app.core.dependencies import get_news_retrieval_indexer
 from app.db.session import SessionLocal, engine
 from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
-from app.core.dependencies import get_news_retrieval_indexer
-
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
@@ -37,7 +36,7 @@ async def main(source_key: str | None = None) -> None:
             print(f"Duplicates: {summary.duplicates}")
             print(f"Failed: {summary.failed}")
             print(f"Run ID: {summary.run_id}")
-        
+
     finally:
         await engine.dispose()
 

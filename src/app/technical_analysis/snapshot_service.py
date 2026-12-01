@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from datetime import date, datetime, timedelta
-from decimal import Decimal
 import hashlib
 import json
 import math
+from collections.abc import Sequence
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -27,8 +27,17 @@ from app.technical_analysis.indicators.moving_average import sma
 from app.technical_analysis.indicators.statistics import rolling_percentile_rank
 from app.technical_analysis.indicators.support_resistance import support_resistance
 from app.technical_analysis.indicators.trend import adx
-from app.technical_analysis.indicators.volatility import atr, atr_percent, bollinger_bands
-from app.technical_analysis.indicators.volume import daily_return, obv, volume_ratio, volume_sma
+from app.technical_analysis.indicators.volatility import (
+    atr,
+    atr_percent,
+    bollinger_bands,
+)
+from app.technical_analysis.indicators.volume import (
+    daily_return,
+    obv,
+    volume_ratio,
+    volume_sma,
+)
 from app.technical_analysis.models import TechnicalSnapshot
 from app.technical_analysis.regime import Regime, classify_regime
 from app.technical_analysis.repository import (
@@ -48,7 +57,6 @@ from app.technical_analysis.scoring.volume import (
     volume_family_score,
     volume_is_reliable,
 )
-
 
 _RAW_COLUMNS = [
     "Date",
@@ -82,9 +90,7 @@ async def calculate_and_persist_snapshot(
     if not config_version.strip():
         raise ValueError("config_version must not be empty")
 
-    rows = await get_stock_price_history(
-        session, ticker, end_date=as_of_date
-    )
+    rows = await get_stock_price_history(session, ticker, end_date=as_of_date)
     all_prices = _prices_frame(rows)
     diagnostics = inspect_price_history(
         all_prices,
@@ -102,9 +108,7 @@ async def calculate_and_persist_snapshot(
         indicators, families, regime, risk_label, setup = _calculate_outputs(
             inputs,
             diagnostics,
-            previous_regime=await _previous_regime(
-                session, ticker, snapshot_date
-            ),
+            previous_regime=await _previous_regime(session, ticker, snapshot_date),
         )
         input_data = {
             "as_of_date": as_of_date,
@@ -254,10 +258,13 @@ def _calculate_outputs(
     families = _unavailable_families("Required indicator inputs are unavailable.")
     if regime is not None:
         try:
-            if all(
-                current[key] is not None
-                for key in ("close", "sma20", "sma50", "sma200", "atr14")
-            ) and current["atr14"] > 0:
+            if (
+                all(
+                    current[key] is not None
+                    for key in ("close", "sma20", "sma50", "sma200", "atr14")
+                )
+                and current["atr14"] > 0
+            ):
                 families["trend"] = trend_family_score(
                     current["close"],
                     current["sma20"],
@@ -370,7 +377,7 @@ def _prices_frame(rows: list[Any]) -> pd.DataFrame:
     return pd.DataFrame.from_records(records, columns=_RAW_COLUMNS)
 
 
-def _float_or_none(value: Decimal | float | int | None) -> float | None:
+def _float_or_none(value: Decimal | float | None) -> float | None:
     return float(value) if value is not None else None
 
 

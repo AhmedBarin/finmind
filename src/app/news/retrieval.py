@@ -7,12 +7,11 @@ executes or interprets text found in an article.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from hashlib import sha256
-import re
 from typing import Any, Protocol
 from uuid import UUID
-
 
 PERMITTED_POLICIES = frozenset({"full_text", "full_text_permitted", "excerpt"})
 PIPELINE_VERSION = "news-retrieval-v1"
@@ -61,8 +60,11 @@ class ChromaNewsVectorIndex:
         )
 
     def query(self, text: str, *, limit: int = 5) -> list[tuple[NewsChunk, float]]:
+        if getattr(self.collection, "count", None) and self.collection.count() == 0:
+            return []
         result = self.collection.query(
-            query_texts=[text], n_results=limit,
+            query_texts=[text],
+            n_results=limit,
             include=["documents", "metadatas", "distances"],
         )
         documents = (result.get("documents") or [[]])[0]
@@ -71,8 +73,10 @@ class ChromaNewsVectorIndex:
         chunks = []
         for document, metadata, distance in zip(documents, metadatas, distances):
             article_id = UUID(str(metadata["article_id"]))
-            chunk_id = sha256(f"{article_id}|{document}".encode("utf-8")).hexdigest()
-            chunks.append((NewsChunk(chunk_id, article_id, document, metadata), float(distance)))
+            chunk_id = sha256(f"{article_id}|{document}".encode()).hexdigest()
+            chunks.append(
+                (NewsChunk(chunk_id, article_id, document, metadata), float(distance))
+            )
         return chunks
 
 
@@ -128,10 +132,17 @@ class InMemoryNewsVectorIndex:
             score = len(terms & words)
             if score:
                 ranked.append((score, chunk))
-        return [(chunk, float(score)) for score, chunk in sorted(ranked, key=lambda item: (-item[0], item[1].chunk_id))[:limit]]
+        return [
+            (chunk, float(score))
+            for score, chunk in sorted(
+                ranked, key=lambda item: (-item[0], item[1].chunk_id)
+            )[:limit]
+        ]
 
     def article_chunks(self, article_id: UUID) -> list[NewsChunk]:
-        return [chunk for chunk in self.chunks.values() if chunk.article_id == article_id]
+        return [
+            chunk for chunk in self.chunks.values() if chunk.article_id == article_id
+        ]
 
 
 class NewsChunker:
@@ -158,7 +169,9 @@ class NewsChunker:
         if policy in {"full_text", "full_text_permitted"}:
             body = article.body_cleaned or article.body_original
             if body:
-                fields.append(("body_cleaned" if article.body_cleaned else "body_original", body))
+                fields.append(
+                    ("body_cleaned" if article.body_cleaned else "body_original", body)
+                )
         elif article.body_excerpt:
             fields.append(("body_excerpt", article.body_excerpt))
 
@@ -170,7 +183,9 @@ class NewsChunker:
                     "article_id": str(article.id),
                     "source_url": article.source_url,
                     "source_name": source_name,
-                    "published_at": article.published_at.isoformat() if article.published_at else None,
+                    "published_at": article.published_at.isoformat()
+                    if article.published_at
+                    else None,
                     "ticker_links": list(ticker_links),
                     "chunk_index": local_index,
                     "source_field": source_field,
@@ -178,13 +193,24 @@ class NewsChunker:
                     "content_hash": article.content_hash,
                     "pipeline_version": PIPELINE_VERSION,
                     "document_type": getattr(article, "document_type", None),
-                    "document_title": getattr(article, "document_title", article.title_original),
+                    "document_title": getattr(
+                        article, "document_title", article.title_original
+                    ),
                     "fiscal_year": getattr(article, "fiscal_year", None),
                     "page": getattr(article, "page", None),
                     "section": getattr(article, "section", None),
-                    "company_ids": [str(value) for value in getattr(article, "company_ids", ())],
+                    "company_ids": [
+                        str(value) for value in getattr(article, "company_ids", ())
+                    ],
                 }
-                chunks.append(NewsChunk(chunk_id=chunk_id, article_id=article.id, text=piece, metadata=metadata))
+                chunks.append(
+                    NewsChunk(
+                        chunk_id=chunk_id,
+                        article_id=article.id,
+                        text=piece,
+                        metadata=metadata,
+                    )
+                )
         return chunks
 
     def _split(self, text: str) -> list[str]:
@@ -215,7 +241,9 @@ class NewsChunker:
 
 
 class NewsRetrievalIndexer:
-    def __init__(self, index: VectorIndex, *, chunker: NewsChunker | None = None) -> None:
+    def __init__(
+        self, index: VectorIndex, *, chunker: NewsChunker | None = None
+    ) -> None:
         self.index = index
         self.chunker = chunker or NewsChunker()
 
@@ -230,13 +258,23 @@ class NewsRetrievalIndexer:
             article=article, source_name=source_name, ticker_links=ticker_links
         )
         if not chunks:
-            reason = "content_not_permitted" if article.content_rights not in PERMITTED_POLICIES else "empty_content"
-            return IndexingResult(status="not_found", article_id=article.id, skipped_reason=reason)
+            reason = (
+                "content_not_permitted"
+                if article.content_rights not in PERMITTED_POLICIES
+                else "empty_content"
+            )
+            return IndexingResult(
+                status="not_found", article_id=article.id, skipped_reason=reason
+            )
         try:
             self.index.upsert(chunks=chunks)
         except Exception as exc:
-            return IndexingResult(status="unavailable", article_id=article.id, error=str(exc)[:300])
-        return IndexingResult(status="ok", article_id=article.id, indexed_chunks=len(chunks))
+            return IndexingResult(
+                status="unavailable", article_id=article.id, error=str(exc)[:300]
+            )
+        return IndexingResult(
+            status="ok", article_id=article.id, indexed_chunks=len(chunks)
+        )
 
     def index_articles(
         self,

@@ -33,4 +33,3 @@ def test_postgres_conninfo_rejects_empty_or_non_postgres_urls() -> None:
 def test_create_memory_checkpointer() -> None:
     saver = create_memory_checkpointer()
     assert saver is not None
-

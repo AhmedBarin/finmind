@@ -18,7 +18,6 @@ from app.market_data.fetcher import (
 )
 from app.market_data.jobs import run_daily_market_data_ingestion
 
-
 logger = logging.getLogger(__name__)
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 scheduler = AsyncIOScheduler(timezone=CAIRO_TZ)

@@ -51,4 +51,3 @@ def test_thresholds_are_validated_and_overridable() -> None:
     assert classify_regime(27.0, Regime.TRANSITION, thresholds) is Regime.TRANSITION
     with pytest.raises(ValueError):
         RiskThresholds(low_max=70.0, medium_max=66.0)
-

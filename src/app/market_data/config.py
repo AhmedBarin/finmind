@@ -2,7 +2,6 @@
 
 from datetime import date
 
-
 # Python weekday numbers: Monday=0 ... Sunday=6. EGX currently trades Sunday–Thursday.
 EGX_TRADING_WEEKDAYS = frozenset({6, 0, 1, 2, 3})
 EGX_HOLIDAYS: frozenset[date] = frozenset()
