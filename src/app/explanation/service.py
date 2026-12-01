@@ -56,10 +56,26 @@ class PreparedExplanationService:
         user_id: UUID,
         session: AsyncSession,
     ) -> ExplanationResponse:
-        await self._verify_owned_recommendation(
+        verified, refreshed = await self._verify_owned_recommendation(
             request.recommendation, user_id=user_id, session=session
         )
+        request = request.model_copy(update={"recommendation": verified})
         adapted = adapt_recommendation(request)
+        if refreshed:
+            adapted = AdaptedInput(
+                mode=adapted.mode,
+                ticker=adapted.ticker,
+                as_of=adapted.as_of,
+                payload=adapted.payload,
+                status=adapted.status,
+                limitations=(
+                    *adapted.limitations,
+                    "أُعيد حساب اللقطة الفنية بعد التوصية؛ استُخدمت القيم المخزنة حالياً."
+                    if request.language is ExplanationLanguage.ARABIC
+                    else "The technical snapshot was recomputed after this recommendation; "
+                    "its currently stored values are used.",
+                ),
+            )
         adapted = self._ignore_client_evidence(adapted, bool(request.news_evidence), request.language)
         return await self.graph.ainvoke(
             adapted=adapted,
@@ -164,44 +180,55 @@ class PreparedExplanationService:
         *,
         user_id: UUID,
         session: AsyncSession,
-    ) -> None:
-        rows = await recommendation_repository.get_recommendation_history(
+    ) -> tuple[RecommendationResult, bool]:
+        """Confirm the user's logged recommendation and return trusted values.
+
+        The log row is matched in SQL on its recorded fields (no recency window).
+        Market values come from the stored snapshot, never from the client; if
+        that snapshot was recomputed since, its current values are used and the
+        second item of the result is True.
+        """
+        rows = await recommendation_repository.find_matching_recommendation_logs(
             session,
             user_id=user_id,
             ticker=recommendation.ticker,
-            limit=500,
+            trading_date=recommendation.trading_date,
+            snapshot_id=recommendation.snapshot_id,
+            config_version=recommendation.config_version,
+            decision=recommendation.decision.value,
+            confidence=recommendation.confidence.value,
         )
-        matching = next(
-            (
-                row
-                for row in rows
-                if row.trading_date == recommendation.trading_date
-                and row.snapshot_id == recommendation.snapshot_id
-                and row.config_version == recommendation.config_version
-                and row.decision == recommendation.decision.value
-                and row.confidence == recommendation.confidence.value
-                and list(row.blockers or []) == recommendation.reasons
-            ),
-            None,
-        )
-        if matching is None:
+        if not any(list(row.blockers or []) == recommendation.reasons for row in rows):
             raise HTTPException(status_code=404, detail="Recommendation not found")
         if recommendation.snapshot_id is None:
-            return
+            return recommendation, False
         snapshot = await session.get(TechnicalSnapshot, recommendation.snapshot_id)
         if (
             snapshot is None
             or snapshot.ticker != recommendation.ticker
             or snapshot.date != recommendation.trading_date
-            or snapshot.data_quality_status != recommendation.data_quality.price_status
-            or snapshot.setup_score != recommendation.setup_score
-            or snapshot.regime != recommendation.regime
-            or any(
-                value != (snapshot.indicators or {}).get(name)
-                for name, value in recommendation.indicators.items()
-            )
         ):
             raise HTTPException(status_code=404, detail="Recommendation not found")
+        stored_indicators = snapshot.indicators or {}
+        trusted = recommendation.model_copy(
+            update={
+                "setup_score": snapshot.setup_score,
+                "regime": snapshot.regime,
+                "indicators": {
+                    name: stored_indicators.get(name) for name in recommendation.indicators
+                },
+                "data_quality": recommendation.data_quality.model_copy(
+                    update={"price_status": snapshot.data_quality_status}
+                ),
+            }
+        )
+        refreshed = (
+            trusted.setup_score != recommendation.setup_score
+            or trusted.regime != recommendation.regime
+            or trusted.indicators != recommendation.indicators
+            or trusted.data_quality.price_status != recommendation.data_quality.price_status
+        )
+        return trusted, refreshed
 
     @staticmethod
     async def _load_owned_subject(

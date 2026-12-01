@@ -64,7 +64,13 @@ class TechnicalSnapshot(Base):
     data_quality_status: Mapped[str] = mapped_column(String(30), nullable=False)
 
     # Keep full calculation inputs/results for reproducibility and explanations.
-    input_data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
-    indicators: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    input_data: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, nullable=False
+    )
+    indicators: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, nullable=False
+    )
     scores: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
-    quality_flags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    quality_flags: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, nullable=False
+    )

@@ -54,4 +54,3 @@ async def open_postgres_checkpointer(
         if setup:
             await checkpointer.setup()
         yield checkpointer
-

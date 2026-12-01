@@ -1,7 +1,7 @@
 """store official EGX holidays and explicit calendar coverage
 
 Revision ID: a61b9f74c205
-Revises: f41c8a2d9b07
+Revises: 323f18c57f14
 Create Date: 2026-11-24
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "a61b9f74c205"
-down_revision: Union[str, Sequence[str], None] = "f41c8a2d9b07"
+down_revision: Union[str, Sequence[str], None] = "323f18c57f14"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

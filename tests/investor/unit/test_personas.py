@@ -13,7 +13,9 @@ async def _converse(messages: list[str]) -> list[InterviewMessageResponse]:
     graph = build_interview_graph(checkpointer=create_memory_checkpointer())
     user_id, session_id = uuid4(), uuid4()
     return [
-        await run_interview_turn(graph, user_id=user_id, session_id=session_id, message=m)
+        await run_interview_turn(
+            graph, user_id=user_id, session_id=session_id, message=m
+        )
         for m in messages
     ]
 
@@ -75,7 +77,9 @@ async def test_persona_3_moderate_employee_is_moderate_medium_growth() -> None:
 
 
 @pytest.mark.asyncio
-async def test_persona_4_conflicted_novice_triggers_resolution_then_moderate_cap() -> None:
+async def test_persona_4_conflicted_novice_triggers_resolution_then_moderate_cap() -> (
+    None
+):
     turns = await _converse(
         [
             "أريد تحقيق أرباح 30% خلال أسبوعين بدون أي مخاطرة",

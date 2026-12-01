@@ -205,7 +205,7 @@ async def test_all_prepared_modes_run_through_api_service_graph_and_shared_contr
     async def get_recommendation_by_id(*args, **kwargs):
         return audit
 
-    monkeypatch.setattr(recommendation_repository, "get_recommendation_history", get_history)
+    monkeypatch.setattr(recommendation_repository, "find_matching_recommendation_logs", get_history)
     monkeypatch.setattr(recommendation_repository, "get_recommendation_by_id", get_recommendation_by_id)
     alert = AlertResponse(
         id=uuid4(),

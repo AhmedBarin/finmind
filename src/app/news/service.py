@@ -5,13 +5,6 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.news.linking import match_companies
-from app.news.models import NewsArticle, NewsSource
-from app.news.processor import NewsProcessor
-from app.news.repository import NewsRepository
-from app.news.sources.registry import SourceRegistry
-from app.news.tool_repository import NewsToolRepository, ToolArticleRow
-from app.news.retrieval import NewsRetrievalIndexer
 from app.agents.news_agent.schemas import (
     CompanyNewsRequest,
     NewsToolArticle,
@@ -19,7 +12,13 @@ from app.agents.news_agent.schemas import (
     RecentNewsRequest,
     SearchNewsRequest,
 )
-
+from app.news.linking import match_companies
+from app.news.models import NewsArticle, NewsSource
+from app.news.processor import NewsProcessor
+from app.news.repository import NewsRepository
+from app.news.retrieval import NewsRetrievalIndexer
+from app.news.sources.registry import SourceRegistry
+from app.news.tool_repository import NewsToolRepository, ToolArticleRow
 
 logger = logging.getLogger(__name__)
 
@@ -56,22 +55,21 @@ class NewsService:
     ) -> IngestionSummary:
         adapter = self.registry.get(source_key)
 
-        async with self.session_factory() as session:
-            async with session.begin():
-                source = await self.repository.get_or_create_source(
-                    session,
-                    source_key=adapter.source_key,
-                    name=adapter.name,
-                    source_type=adapter.source_type,
-                    base_url=adapter.base_url,
-                    content_policy=adapter.content_policy,
-                )
-                run = await self.repository.create_ingestion_run(
-                    session,
-                    source_id=source.id,
-                )
-                run_id = run.id
-                source_id = source.id
+        async with self.session_factory() as session, session.begin():
+            source = await self.repository.get_or_create_source(
+                session,
+                source_key=adapter.source_key,
+                name=adapter.name,
+                source_type=adapter.source_type,
+                base_url=adapter.base_url,
+                content_policy=adapter.content_policy,
+            )
+            run = await self.repository.create_ingestion_run(
+                session,
+                source_id=source.id,
+            )
+            run_id = run.id
+            source_id = source.id
 
         saved = 0
         duplicates = 0
@@ -94,9 +92,7 @@ class NewsService:
                     )
 
                     for article in articles:
-                        body_cleaned = self.processor.clean_body(
-                            article.body_original
-                        )
+                        body_cleaned = self.processor.clean_body(article.body_original)
                         title_normalized = self.processor.normalize_title(
                             article.title_original
                         )
@@ -127,30 +123,34 @@ class NewsService:
                                     )
 
                                 text_parts = [article.title_original]
-                                if source.content_policy == "full_text" and body_cleaned:
+                                if (
+                                    source.content_policy == "full_text"
+                                    and body_cleaned
+                                ):
                                     text_parts.append(body_cleaned)
                                 elif (
-                                    source.content_policy == "excerpt"
-                                    and body_excerpt
+                                    source.content_policy == "excerpt" and body_excerpt
                                 ):
                                     text_parts.append(body_excerpt)
 
-                                context_tickers = list(dict.fromkeys(
-                                    [
-                                        *article.raw_metadata.get(
-                                            "mubasher_listing_tickers", []
-                                        ),
-                                        *article.raw_metadata.get(
-                                            "daily_news_listing_tickers", []
-                                        ),
-                                    ]
-                                ))
+                                context_tickers = list(
+                                    dict.fromkeys(
+                                        [
+                                            *article.raw_metadata.get(
+                                                "mubasher_listing_tickers", []
+                                            ),
+                                            *article.raw_metadata.get(
+                                                "daily_news_listing_tickers", []
+                                            ),
+                                        ]
+                                    )
+                                )
 
                                 matches = match_companies(
-                                        "\n".join(text_parts),
-                                        aliases,
-                                        context_tickers=context_tickers,
-                                    )
+                                    "\n".join(text_parts),
+                                    aliases,
+                                    context_tickers=context_tickers,
+                                )
 
                                 await self.repository.upsert_article_company_links(
                                     session,
@@ -159,23 +159,28 @@ class NewsService:
                                 )
 
                                 if self.retrieval_indexer is not None:
-                                    stored_article = await session.get(NewsArticle, article_id)
+                                    stored_article = await session.get(
+                                        NewsArticle, article_id
+                                    )
                                     confirmed_tickers = [
                                         match.ticker
                                         for match in matches
                                         if match.status == "confirmed"
                                     ]
                                     if stored_article is not None:
-                                        index_result = self.retrieval_indexer.index_article(
-                                            article=stored_article,
-                                            source_name=source.name,
-                                            ticker_links=confirmed_tickers,
+                                        index_result = (
+                                            self.retrieval_indexer.index_article(
+                                                article=stored_article,
+                                                source_name=source.name,
+                                                ticker_links=confirmed_tickers,
+                                            )
                                         )
                                         if index_result.status != "ok":
                                             logger.warning(
                                                 "News article %s was not indexed: %s",
                                                 article_id,
-                                                index_result.error or index_result.skipped_reason,
+                                                index_result.error
+                                                or index_result.skipped_reason,
                                             )
 
                         except Exception:
@@ -203,19 +208,18 @@ class NewsService:
                     )
 
         except Exception as exc:
-            async with self.session_factory() as session:
-                async with session.begin():
-                    await self.repository.finish_ingestion_run(
-                        session,
-                        run_id=run_id,
-                        status="failed",
-                        items_seen=len(articles),
-                        items_new=saved,
-                        items_duplicate=duplicates,
-                        items_failed=failed,
-                        error_code=type(exc).__name__,
-                        error_summary=str(exc)[:1000],
-                    )
+            async with self.session_factory() as session, session.begin():
+                await self.repository.finish_ingestion_run(
+                    session,
+                    run_id=run_id,
+                    status="failed",
+                    items_seen=len(articles),
+                    items_new=saved,
+                    items_duplicate=duplicates,
+                    items_failed=failed,
+                    error_code=type(exc).__name__,
+                    error_summary=str(exc)[:1000],
+                )
             raise
 
         return IngestionSummary(
@@ -244,37 +248,59 @@ class NewsService:
                 since=since,
             )
 
-    async def search_news(self, session: AsyncSession, request: SearchNewsRequest) -> NewsToolData:
+    async def search_news(
+        self, session: AsyncSession, request: SearchNewsRequest
+    ) -> NewsToolData:
         rows = await self.tool_repository.list_articles(
-            session, query=request.query, company_id=request.company_id,
+            session,
+            query=request.query,
+            company_id=request.company_id,
             tickers=request.tickers,
-            start_at=request.start_at, end_at=request.end_at,
-            event_types=request.event_types, directions=request.directions,
-            source_types=request.source_types, language=request.language,
+            start_at=request.start_at,
+            end_at=request.end_at,
+            event_types=request.event_types,
+            directions=request.directions,
+            source_types=request.source_types,
+            language=request.language,
             limit=request.limit,
         )
         return self._tool_data(rows)
 
-    async def get_recent_news(self, session: AsyncSession, request: RecentNewsRequest) -> NewsToolData:
+    async def get_recent_news(
+        self, session: AsyncSession, request: RecentNewsRequest
+    ) -> NewsToolData:
         rows = await self.tool_repository.list_articles(
-            session, company_id=request.company_id, tickers=request.tickers, start_at=request.start_at,
-            end_at=request.end_at, event_types=request.event_types,
-            directions=request.directions, source_types=request.source_types,
-            language=request.language, limit=request.limit,
+            session,
+            company_id=request.company_id,
+            tickers=request.tickers,
+            start_at=request.start_at,
+            end_at=request.end_at,
+            event_types=request.event_types,
+            directions=request.directions,
+            source_types=request.source_types,
+            language=request.language,
+            limit=request.limit,
         )
         return self._tool_data(rows)
 
-    async def get_company_news(self, session: AsyncSession, request: CompanyNewsRequest) -> NewsToolData:
+    async def get_company_news(
+        self, session: AsyncSession, request: CompanyNewsRequest
+    ) -> NewsToolData:
         company = await self.tool_repository.resolve_company(
             session, ticker=request.ticker, company_id=request.company_id
         )
         if company is None:
             raise LookupError("Company not found")
         rows = await self.tool_repository.list_articles(
-            session, company_id=company.id, start_at=request.start_at,
-            end_at=request.end_at, event_types=request.event_types,
-            directions=request.directions, source_types=request.source_types,
-            language=request.language, limit=request.limit,
+            session,
+            company_id=company.id,
+            start_at=request.start_at,
+            end_at=request.end_at,
+            event_types=request.event_types,
+            directions=request.directions,
+            source_types=request.source_types,
+            language=request.language,
+            limit=request.limit,
         )
         return self._tool_data(rows)
 
@@ -285,25 +311,40 @@ class NewsService:
             article = row.article
             # Full text is deliberately never returned by these bounded tools.
             snippet = article.title_original
-            if article.content_rights in {"excerpt", "full_text", "full_text_permitted"}:
+            if article.content_rights in {
+                "excerpt",
+                "full_text",
+                "full_text_permitted",
+            }:
                 snippet = article.body_excerpt or article.title_original
             analysis = row.analysis
-            articles.append(NewsToolArticle(
-                article_id=article.id,
-                title=article.title_original,
-                published_at=article.published_at,
-                source_name=row.source.name,
-                source_type=row.source.source_type,
-                source_url=article.source_url,
-                language=article.language,
-                content_rights=article.content_rights,
-                snippet=snippet,
-                relevance_score=(analysis.relevance_score if analysis else None),
-                ticker_links=list(row.company_tickers),
-                link_confidence=[link.link_confidence for link in row.links if link.link_confidence is not None],
-                direction=(analysis.direction if analysis else None),
-                event_type=(analysis.event_type if analysis else None),
-                analysis_status=(analysis.review_status if analysis else "not_analyzed"),
-                evidence=(analysis.evidence_spans if analysis else []),
-            ))
-        return NewsToolData(articles=articles, coverage_status="available" if articles else "no_relevant_news")
+            articles.append(
+                NewsToolArticle(
+                    article_id=article.id,
+                    title=article.title_original,
+                    published_at=article.published_at,
+                    source_name=row.source.name,
+                    source_type=row.source.source_type,
+                    source_url=article.source_url,
+                    language=article.language,
+                    content_rights=article.content_rights,
+                    snippet=snippet,
+                    relevance_score=(analysis.relevance_score if analysis else None),
+                    ticker_links=list(row.company_tickers),
+                    link_confidence=[
+                        link.link_confidence
+                        for link in row.links
+                        if link.link_confidence is not None
+                    ],
+                    direction=(analysis.direction if analysis else None),
+                    event_type=(analysis.event_type if analysis else None),
+                    analysis_status=(
+                        analysis.review_status if analysis else "not_analyzed"
+                    ),
+                    evidence=(analysis.evidence_spans if analysis else []),
+                )
+            )
+        return NewsToolData(
+            articles=articles,
+            coverage_status="available" if articles else "no_relevant_news",
+        )

@@ -35,11 +35,7 @@ def test_news_analysis_table_has_versioned_provenance_and_evidence_fields():
 
 
 def test_news_analysis_table_compiles_for_postgresql():
-    ddl = str(
-        CreateTable(NewsAnalysis.__table__).compile(
-            dialect=postgresql.dialect()
-        )
-    )
+    ddl = str(CreateTable(NewsAnalysis.__table__).compile(dialect=postgresql.dialect()))
 
     assert "CREATE TABLE news_analyses" in ddl
     assert "REFERENCES news_articles (id) ON DELETE CASCADE" in ddl

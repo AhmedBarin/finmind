@@ -36,8 +36,8 @@ def _profile(**overrides: Any) -> InvestorProfile:
         "investment_horizon": "long",
         "investment_goal": "growth",
         "investment_experience": "intermediate",
-        "liquidity_floor_pct": Decimal("70"),
-        "max_atr_pctl_cap": Decimal("75"),
+        "liquidity_floor_pct": Decimal(70),
+        "max_atr_pctl_cap": Decimal(75),
         "excluded_sectors": [],
         "excluded_tickers": [],
         "preferred_sectors": [],
@@ -50,7 +50,9 @@ def _profile(**overrides: Any) -> InvestorProfile:
     return InvestorProfile(**values)
 
 
-def _pref(key: str, value: dict, *, updated_at: datetime = NOW, validated: bool = False) -> LearnedPreference:
+def _pref(
+    key: str, value: dict, *, updated_at: datetime = NOW, validated: bool = False
+) -> LearnedPreference:
     return LearnedPreference(
         id=uuid4(),
         user_id=uuid4(),
@@ -95,11 +97,16 @@ def test_stale_profile_after_180_days() -> None:
 
 def test_volatility_dismissals_flag_aggressive_profile_only() -> None:
     prefs = [_pref("feedback:too_volatile", {"count": 3})]
-    [trigger] = evaluate_review_triggers(_profile(risk_profile="aggressive"), prefs, now=NOW)
+    [trigger] = evaluate_review_triggers(
+        _profile(risk_profile="aggressive"), prefs, now=NOW
+    )
     assert trigger.kind is ReviewTriggerKind.BEHAVIORAL_DIVERGENCE
     assert trigger.suggested_changes == {"risk_profile": "moderate"}
 
-    assert evaluate_review_triggers(_profile(risk_profile="moderate"), prefs, now=NOW) == []
+    assert (
+        evaluate_review_triggers(_profile(risk_profile="moderate"), prefs, now=NOW)
+        == []
+    )
     assert (
         evaluate_review_triggers(
             _profile(risk_profile="aggressive"),
@@ -112,7 +119,9 @@ def test_volatility_dismissals_flag_aggressive_profile_only() -> None:
 
 def test_life_event_suggests_shorter_horizon() -> None:
     prefs = [_pref("life_event:housing_purchase", {"event": "housing_purchase"})]
-    [trigger] = evaluate_review_triggers(_profile(investment_horizon="long"), prefs, now=NOW)
+    [trigger] = evaluate_review_triggers(
+        _profile(investment_horizon="long"), prefs, now=NOW
+    )
     assert trigger.kind is ReviewTriggerKind.LIFE_EVENT
     assert trigger.suggested_changes == {"investment_horizon": "medium"}
 
@@ -129,7 +138,9 @@ def test_life_event_before_latest_confirmation_is_ignored() -> None:
 
 
 def test_triggers_never_modify_the_profile() -> None:
-    profile = _profile(risk_profile="aggressive", last_reviewed_at=NOW - timedelta(days=400))
+    profile = _profile(
+        risk_profile="aggressive", last_reviewed_at=NOW - timedelta(days=400)
+    )
     before = (profile.risk_profile, profile.investment_horizon, profile.profile_version)
     evaluate_review_triggers(
         profile,
@@ -139,7 +150,11 @@ def test_triggers_never_modify_the_profile() -> None:
         ],
         now=NOW,
     )
-    assert (profile.risk_profile, profile.investment_horizon, profile.profile_version) == before
+    assert (
+        profile.risk_profile,
+        profile.investment_horizon,
+        profile.profile_version,
+    ) == before
 
 
 # --- Memory adapter -------------------------------------------------------------
@@ -162,7 +177,9 @@ async def test_memory_rejects_foundational_keys() -> None:
 
 
 @pytest.mark.asyncio
-async def test_memory_scrubs_amounts_before_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_memory_scrubs_amounts_before_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     stored: list[LearnedPreferenceCreate] = []
 
     async def fake_upsert(session, user_id, preference):
@@ -203,7 +220,11 @@ async def test_feedback_counter_increments() -> None:
     user_id = uuid4()
     for ticker in ("comi", "etel", "comi"):
         row = await record_recommendation_feedback(
-            memory, None, user_id, RecommendationFeedback.TOO_VOLATILE, ticker=ticker  # type: ignore[arg-type]
+            memory,
+            None,
+            user_id,
+            RecommendationFeedback.TOO_VOLATILE,
+            ticker=ticker,  # type: ignore[arg-type]
         )
     assert row.preference_key == "feedback:too_volatile"
     assert row.preference_value == {"count": 3, "recent_tickers": ["COMI", "ETEL"]}

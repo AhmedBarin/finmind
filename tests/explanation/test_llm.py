@@ -68,12 +68,22 @@ async def test_groq_structured_client_rejects_invalid_model_output():
         )
 
 
-def test_groq_client_requires_explanation_specific_configuration():
+def test_groq_client_falls_back_to_default_groq_model():
     config = Settings(
         database_url="postgresql+asyncpg://localhost/test",
         groq_api_key="key",
         explanation_model=None,
+        groq_default_model="default-model",
     )
 
-    with pytest.raises(StructuredLLMError, match="EXPLANATION_MODEL"):
+    assert GroqStructuredLLMClient.from_settings(config).model_name == "default-model"
+
+
+def test_groq_client_requires_api_key():
+    config = Settings(
+        database_url="postgresql+asyncpg://localhost/test",
+        groq_api_key=None,
+    )
+
+    with pytest.raises(StructuredLLMError, match="GROQ_API_KEY"):
         GroqStructuredLLMClient.from_settings(config)

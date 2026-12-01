@@ -53,8 +53,8 @@ def _price_rows(ticker: str, dates: list[date]) -> list[StockPrice]:
                 adj_low=low * Decimal("0.95"),
                 adj_close=adj_close,
                 volume=100_000 + index * 10,
-                dividends=Decimal("0"),
-                stock_splits=Decimal("0"),
+                dividends=Decimal(0),
+                stock_splits=Decimal(0),
                 source="pipeline-test",
             )
         )
@@ -62,7 +62,9 @@ def _price_rows(ticker: str, dates: list[date]) -> list[StockPrice]:
 
 
 @pytest.mark.asyncio
-async def test_pipeline_calculates_and_persists_reproducible_snapshot(db_session) -> None:
+async def test_pipeline_calculates_and_persists_reproducible_snapshot(
+    db_session,
+) -> None:
     ticker = f"T{uuid4().hex[:10]}".upper()
     sessions = _egx_sessions(300)
     price_rows = _price_rows(ticker, sessions)

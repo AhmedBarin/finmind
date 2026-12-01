@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, SecretStr, ValidationError
@@ -41,9 +41,8 @@ class GroqStructuredLLMClient(LLMClient):
     def from_settings(cls, config: Settings = settings) -> "GroqStructuredLLMClient":
         if config.groq_api_key is None or not config.groq_api_key.get_secret_value().strip():
             raise StructuredLLMError("GROQ_API_KEY is not configured")
-        if config.explanation_model is None or not config.explanation_model.strip():
-            raise StructuredLLMError("EXPLANATION_MODEL is not configured")
-        return cls(api_key=config.groq_api_key, model=config.explanation_model)
+        model = (config.explanation_model or "").strip() or config.groq_default_model
+        return cls(api_key=config.groq_api_key, model=model)
 
     async def generate_structured(
         self,

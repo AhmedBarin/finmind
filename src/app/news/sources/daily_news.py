@@ -25,5 +25,6 @@ class DailyNewsSource(DailyNewsPreviewSource):
         super().__init__(
             timeout_seconds=timeout_seconds,
             tickers=tickers or tuple(EGX_COMPANIES),
-            per_ticker=per_ticker or int(os.getenv("DAILY_NEWS_ARTICLES_PER_TICKER", "3")),
+            per_ticker=per_ticker
+            or int(os.getenv("DAILY_NEWS_ARTICLES_PER_TICKER", "3")),
         )

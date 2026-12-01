@@ -25,12 +25,18 @@ class IntentSplit:
 
 
 _RECOMMENDATION_RE = re.compile(
-    r"(?<![a-z])(?:buy|buying|bought|sell|selling|sold|hold|holding|avoid|purchase|"
+    # "holding"/"held" usually describe price action ("holding above SMA50"),
+    # so only the bare advisory verb "hold" counts.
+    r"(?<![a-z])(?:buy|buying|bought|sell|selling|sold|hold|avoid|purchase|"
     r"recommend|recommendation)(?![a-z])"
     r"|\b(?:should\s+i|can\s+i\s+enter|should\s+i\s+enter|"
     r"would\s+you\s+recommend|is\s+it\s+better\s+to)\b"
-    r"|(?:شراء|اشتر|اشتري|اشترى|بيع|بع|يبيع|تبيع|احتفظ|تجنب|انصح|اوصي|توصية|"
-    r"هل\s+يمكنني\s+الدخول|هل\s+استطيع\s+الدخول|ادخل|أدخل)",
+    # Arabic terms are matched as whole words (with common clitics) so short
+    # stems like "بع" do not match inside "بعد", "متابعة" or "أربعة".
+    r"|(?<!\w)(?:و|ف)?(?:ب|ل|ال|بال|لل)?"
+    r"(?:شراء|اشتر|اشتري|اشترى|نشتري|بيع|بع|ابيع|نبيع|يبيع|تبيع|اتجنب|احتفظ|الاحتفاظ|تجنب|انصح|انصحني|"
+    r"اوصي|توصية|ادخل)(?:ه|ها|هم)?(?!\w)"
+    r"|(?<!\w)(?:هل\s+)?(?:يمكنني|استطيع)\s+الدخول(?!\w)",
     re.IGNORECASE,
 )
 _DESCRIPTIVE_RE = re.compile(

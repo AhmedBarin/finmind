@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -9,7 +9,6 @@ from app.companies.models import Company
 from app.db.session import SessionLocal, engine
 from app.news.models import ArticleCompanyLink, NewsArticle, NewsSource
 from app.news.tool_repository import NewsToolRepository
-
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 
@@ -50,7 +49,7 @@ async def test_list_articles_executes_against_postgres_without_correlation_error
                 body_cleaned="Repository integration test evidence",
                 body_original="Repository integration test evidence",
                 language="en",
-                published_at=datetime.now(timezone.utc),
+                published_at=datetime.now(UTC),
                 content_rights="full_text",
                 processing_status="processed",
             )
@@ -79,7 +78,9 @@ async def test_list_articles_executes_against_postgres_without_correlation_error
             assert rows[0].company_tickers == (company.ticker,)
 
             await session.execute(
-                delete(ArticleCompanyLink).where(ArticleCompanyLink.article_id == article.id)
+                delete(ArticleCompanyLink).where(
+                    ArticleCompanyLink.article_id == article.id
+                )
             )
             await session.delete(article)
             await session.delete(company)

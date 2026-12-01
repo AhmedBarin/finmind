@@ -4,11 +4,10 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from app.db.session import SessionLocal
 from app.core.dependencies import get_news_retrieval_indexer
+from app.db.session import SessionLocal
 from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
-
 
 logger = logging.getLogger(__name__)
 CAIRO_TZ = ZoneInfo("Africa/Cairo")

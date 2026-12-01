@@ -2,7 +2,6 @@ from uuid import UUID
 
 from app.news.linking import CompanyAlias, match_companies
 
-
 COMPANY_COMI = UUID("00000000-0000-0000-0000-000000000001")
 COMPANY_SWDY = UUID("00000000-0000-0000-0000-000000000002")
 COMPANY_ABUK = UUID("00000000-0000-0000-0000-000000000003")
@@ -116,6 +115,7 @@ def test_does_not_return_duplicate_match_for_duplicate_alias_rows():
 
     assert len(matches) == 1
     assert matches[0].ticker == "COMI"
+
 
 def test_mubasher_listing_ticker_creates_candidate_link():
     aliases = [

@@ -1,7 +1,7 @@
 """Volatility risk classification from ATR% historical percentile."""
 
-from enum import Enum
 import math
+from enum import Enum
 
 from app.technical_analysis.config import RiskThresholds
 
@@ -35,4 +35,3 @@ def classify_risk(
     if value < thresholds.high_max:
         return RiskLabel.HIGH
     return RiskLabel.VERY_HIGH
-

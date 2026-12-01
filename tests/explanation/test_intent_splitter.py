@@ -45,3 +45,24 @@ def test_splitter_preserves_ambiguous_clauses_and_does_not_invent_routes() -> No
 
 def test_empty_question_is_ambiguous() -> None:
     assert split_question_intent("  ").intent is QuestionIntent.AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "ما قيمة RSI بعد آخر جلسة؟",
+        "اعرض بيانات المتابعة للسهم",
+        "ما قيمة RSI لأربعة أيام؟",
+        "How long has COMI been holding above SMA50?",
+    ],
+)
+def test_descriptive_words_containing_short_stems_stay_descriptive(question: str) -> None:
+    assert split_question_intent(question).intent is QuestionIntent.DESCRIPTIVE
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["هل أبيعه؟", "هل أحتفظ بالسهم؟", "هل الشراء مناسب الآن؟", "Should I hold COMI?"],
+)
+def test_advisory_questions_still_route_to_recommendation(question: str) -> None:
+    assert split_question_intent(question).intent is QuestionIntent.RECOMMENDATION

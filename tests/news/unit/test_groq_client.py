@@ -5,7 +5,6 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.news.analysis_schemas import StructuredNewsAnalysis
 from app.news.groq_client import GroqAnalysisClient, GroqAnalysisError
 
 

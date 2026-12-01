@@ -10,15 +10,19 @@ def true_range(high: pd.Series, low: pd.Series, close: pd.Series) -> pd.Series:
     _validate_ohlc(high, low, close)
     previous_close = close.astype("float64").shift(1)
     ranges = pd.concat(
-        [high.astype("float64") - low.astype("float64"),
-         (high.astype("float64") - previous_close).abs(),
-         (low.astype("float64") - previous_close).abs()],
+        [
+            high.astype("float64") - low.astype("float64"),
+            (high.astype("float64") - previous_close).abs(),
+            (low.astype("float64") - previous_close).abs(),
+        ],
         axis=1,
     )
     return ranges.max(axis=1, skipna=True)
 
 
-def atr(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
+def atr(
+    high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14
+) -> pd.Series:
     """Return ATR using Wilder smoothing of True Range."""
     _validate_period(period)
     return _wilder_mean(true_range(high, low, close), period)
@@ -56,4 +60,3 @@ def _validate_ohlc(high: pd.Series, low: pd.Series, close: pd.Series) -> None:
 def _validate_period(period: int) -> None:
     if isinstance(period, bool) or not isinstance(period, int) or period < 1:
         raise ValueError("period must be a positive integer")
-

@@ -9,7 +9,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-
 DataQualityStatus = Literal["valid", "stale", "insufficient_history", "flagged"]
 TECHNICAL_API_SCHEMA_VERSION = "technical-snapshot.v1"
 

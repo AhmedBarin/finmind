@@ -185,6 +185,11 @@ class ExplanationGraph:
         self.retriever = retriever
         self.context_builder = ContextBuilder()
         self.graph = self._build(checkpointer)
+        # One-shot requests (no thread_id) can never be resumed, so they run
+        # without a checkpointer instead of writing unreachable rows.
+        self._stateless_graph = (
+            self.graph if checkpointer is None else self._build(None)
+        )
 
     def _build(self, checkpointer: Any):
         async def retrieve_evidence(state: ExplanationState) -> dict[str, Any]:
@@ -399,7 +404,8 @@ class ExplanationGraph:
         expected_decision: RecommendationDecision | None = None,
     ) -> ExplanationResponse:
         thread_key = f"explanation:{user_id}:{thread_id or uuid4()}"
-        result = await self.graph.ainvoke(
+        graph = self.graph if thread_id else self._stateless_graph
+        result = await graph.ainvoke(
             {
                 "adapted": {
                     "mode": adapted.mode.value,
@@ -411,6 +417,8 @@ class ExplanationGraph:
                 },
                 "expected_decision": expected_decision.value if expected_decision else None,
                 "retry_count": 0,
+                # Do not carry the previous run's errors into this run's prompt.
+                "validation_errors": [],
             },
             config={
                 "configurable": {

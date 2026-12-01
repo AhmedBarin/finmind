@@ -55,8 +55,7 @@ def test_profile_audit_log_table_structure() -> None:
     assert expected == columns
 
     fk_targets = {
-        fk.target_fullname
-        for fk in ProfileAuditLog.__table__.c.profile_id.foreign_keys
+        fk.target_fullname for fk in ProfileAuditLog.__table__.c.profile_id.foreign_keys
     }
     assert fk_targets == {"investor_profiles.id"}
 
@@ -80,4 +79,3 @@ def test_learned_preference_table_structure() -> None:
     constraints = {c.name for c in LearnedPreference.__table__.constraints}
     assert "uq_user_preference_key" in constraints
     assert "ck_learned_preferences_confidence_range" in constraints
-

@@ -1,2 +1,1 @@
 """Deterministic technical analysis calculations."""
-

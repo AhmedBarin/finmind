@@ -1,2 +1,1 @@
 """Investor Agent package."""
-

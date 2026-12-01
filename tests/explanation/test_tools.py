@@ -131,7 +131,7 @@ async def test_official_holiday_does_not_count_as_a_trading_session(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_missing_official_calendar_coverage_does_not_assume_no_holidays(monkeypatch) -> None:
+async def test_missing_calendar_coverage_counts_weekdays_as_certain_fresh(monkeypatch) -> None:
     async def no_coverage(*_args):
         return None
 
@@ -141,9 +141,23 @@ async def test_missing_official_calendar_coverage_does_not_assume_no_holidays(mo
         object(), date(2026, 11, 16), as_of_date=date(2026, 11, 18)
     )
 
-    assert freshness == "unavailable"
-    assert age is None
-    assert limitations and "تغطية تقويم" in limitations[0]
+    # Holidays can only lower the session count, so two weekdays is certainly fresh.
+    assert (freshness, age, limitations) == ("fresh", 2, [])
+
+
+@pytest.mark.asyncio
+async def test_missing_calendar_coverage_marks_stale_as_an_estimate(monkeypatch) -> None:
+    async def no_coverage(*_args):
+        return None
+
+    monkeypatch.setattr(tools, "get_verified_egx_calendar", no_coverage)
+
+    freshness, age, limitations = await tools._freshness(
+        object(), date(2026, 11, 10), as_of_date=date(2026, 11, 18)
+    )
+
+    assert (freshness, age) == ("stale", 6)
+    assert limitations and "تقدير" in limitations[0]
 
 
 @pytest.mark.asyncio
@@ -180,7 +194,7 @@ async def test_snapshot_tool_uses_exact_date_and_returns_bounded_provenance(monk
     assert result["tool"] == "get_technical_snapshot"
     assert result["tickers"] == ["COMI.CA"]
     assert result["data_date"] == "2026-11-16"
-    assert result["status"] == "partial"
+    assert result["status"] == "available"
     assert "source_window" not in result["payload"]["input_data"]
 
 

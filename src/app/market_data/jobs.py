@@ -22,7 +22,6 @@ from app.technical_analysis.liquidity_ranker import rank_egx30_snapshots
 from app.technical_analysis.repository import get_snapshot_history
 from app.technical_analysis.snapshot_service import calculate_and_persist_snapshot
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -101,9 +100,7 @@ async def run_market_data_job(
                     len(rank_report.unavailable_tickers),
                 )
             except Exception:
-                logger.exception(
-                    "EGX30 liquidity ranking failed for %s", as_of_date
-                )
+                logger.exception("EGX30 liquidity ranking failed for %s", as_of_date)
 
     return tuple(results)
 

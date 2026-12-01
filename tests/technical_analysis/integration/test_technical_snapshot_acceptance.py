@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import date, timedelta
 from decimal import Decimal
-import json
 from uuid import uuid4
 
 import httpx
@@ -63,8 +63,8 @@ def _price_rows(ticker: str, sessions: list[date]) -> list[StockPrice]:
                 adj_low=close * Decimal("0.98") * factor,
                 adj_close=close * factor,
                 volume=100_000 + index * 10,
-                dividends=Decimal("0"),
-                stock_splits=Decimal("0"),
+                dividends=Decimal(0),
+                stock_splits=Decimal(0),
                 source="technical-acceptance-test",
             )
         )

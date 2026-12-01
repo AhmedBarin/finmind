@@ -737,19 +737,29 @@ def _preferred_stock_qa_calls(
             question,
             re.IGNORECASE,
         ):
-            calls.append(_snapshot_call(request, as_of_date=as_of_date))
-        return calls[: request.max_tool_calls]
+            calls.extend(_snapshot_calls(request, as_of_date=as_of_date))
+        limit = min(request.max_tool_calls, MAX_ALLOWED_TOOL_CALLS)
+        # Never silently drop a requested ticker; let the planner handle it.
+        return calls if len(calls) <= limit else None
 
     if not matched_definitions and not _STATE_WORDS.search(question):
         return None
     if definition_request and not matched_definitions:
         return None
-    return [_snapshot_call(request, as_of_date=as_of_date)]
+    calls = _snapshot_calls(request, as_of_date=as_of_date)
+    return calls if len(calls) <= min(request.max_tool_calls, MAX_ALLOWED_TOOL_CALLS) else None
 
 
-def _snapshot_call(request: StockQARequest, *, as_of_date: date) -> PlannedToolCall:
-    explicit_date = _ISO_DATE_IN_QUESTION.search(request.question)
-    ticker = request.tickers[0]
+def _snapshot_calls(request: StockQARequest, *, as_of_date: date) -> list[PlannedToolCall]:
+    """One snapshot lookup per requested ticker, in request order."""
+    return [
+        _snapshot_call(ticker, request.question, as_of_date=as_of_date)
+        for ticker in request.tickers
+    ]
+
+
+def _snapshot_call(ticker: str, question: str, *, as_of_date: date) -> PlannedToolCall:
+    explicit_date = _ISO_DATE_IN_QUESTION.search(question)
     if explicit_date is not None:
         return PlannedToolCall(
             name="get_technical_snapshot",

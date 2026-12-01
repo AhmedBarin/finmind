@@ -7,14 +7,13 @@ from app.technical_analysis.scoring import (
     macd_histogram_score,
     momentum_family_score,
     rsi_score,
-    support_resistance_score,
     score_state,
+    support_resistance_score,
     trend_family_score,
     volume_family_score,
     volume_is_reliable,
 )
-from app.technical_analysis.scoring.normalization import atr_gap_score
-from app.technical_analysis.scoring.normalization import ScoreState
+from app.technical_analysis.scoring.normalization import ScoreState, atr_gap_score
 
 
 def test_atr_gap_score_scales_and_clips() -> None:
@@ -98,7 +97,9 @@ def test_volume_reliability_uses_only_zero_sessions_in_recent_20() -> None:
 
 
 def test_support_resistance_adjustments_and_clipping() -> None:
-    near_support = support_resistance_score(100, 99.5, 105, 1, breakout=False, breakdown=False)
+    near_support = support_resistance_score(
+        100, 99.5, 105, 1, breakout=False, breakdown=False
+    )
     assert near_support.score == 75.0  # near support +15; over 3 ATR to resistance +10
     breakout = support_resistance_score(103, 99, 104, 1, breakout=True, breakdown=False)
     assert breakout.score == 80.0  # baseline + breakout

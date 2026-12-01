@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 from app.investor.schemas import (
     InvestmentExperience,
@@ -157,10 +157,7 @@ def validate_coherence(
             "مخاطرة مرتفعة. أيهما يعبر بدقة أكبر عن أولويتك الحالية؟"
         )
 
-    if (
-        goal is InvestmentGoal.SPECULATION
-        and capacity is RiskCapacity.LOW
-    ):
+    if goal is InvestmentGoal.SPECULATION and capacity is RiskCapacity.LOW:
         conflicts.append("speculation_with_low_capacity")
         clarifications.append(
             "المضاربة السريعة لا تناسب الأموال المخصصة للطوارئ أو الالتزامات القريبة. "
@@ -221,7 +218,6 @@ def is_off_topic_stock_query(message: str) -> bool:
     """Detect direct buy/sell recommendation queries during profiling (Golden Rule 3)."""
     lowered = message.strip().lower()
     return _OFF_TOPIC_TRADE_RE.search(lowered) is not None
-
 
 
 _PROMPT_INJECTION_RE = re.compile(

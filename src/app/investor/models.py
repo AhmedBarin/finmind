@@ -266,4 +266,3 @@ class LearnedPreference(Base):
         onupdate=func.now(),
         nullable=False,
     )
-

@@ -9,15 +9,14 @@ from app.recommendation.decision import DecisionEvaluation
 from app.recommendation.schemas import (
     ConfidenceLevel,
     FamilyResult,
-    RecommendationDecision,
     RecommendationDataQuality,
+    RecommendationDecision,
     RecommendationFamilies,
     RecommendationInputs,
     RecommendationResult,
     UserFit,
     VolatilityResult,
 )
-
 
 _INDICATOR_FIELDS = (
     "close",
@@ -92,9 +91,7 @@ def build_recommendation_result(
         trend=family_payload.get("trend", FamilyResult()),
         momentum=family_payload.get("momentum", FamilyResult()),
         volume=family_payload.get("volume", FamilyResult()),
-        support_resistance=family_payload.get(
-            "support_resistance", FamilyResult()
-        ),
+        support_resistance=family_payload.get("support_resistance", FamilyResult()),
         volatility=volatility,
     )
 
@@ -132,9 +129,7 @@ def build_recommendation_result(
             "filters_passed": list(evaluation.filters_passed),
         },
         what_would_change_it=[
-            _REASON_TEXT[reason]
-            for reason in reasons
-            if reason in _REASON_TEXT
+            _REASON_TEXT[reason] for reason in reasons if reason in _REASON_TEXT
         ],
         data_quality=RecommendationDataQuality(
             price_status=(

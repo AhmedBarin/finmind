@@ -390,3 +390,54 @@ def test_agent_requires_exact_allowlist() -> None:
     with pytest.raises(ValueError, match="exactly the five"):
         StockQAAgent(llm=llm, tools=[FakeTool("get_technical_snapshot")])
 
+
+
+def test_state_question_about_two_tickers_plans_one_snapshot_each() -> None:
+    calls = _preferred_stock_qa_calls(
+        StockQARequest(question="Is the stock trending?", tickers=["COMI.CA", "HRHO.CA"]),
+        as_of_date=date(2026, 11, 26),
+    )
+
+    assert calls is not None
+    assert [call.arguments["ticker"] for call in calls] == ["COMI.CA", "HRHO.CA"]
+
+
+def test_preferred_plan_defers_to_planner_when_tickers_exceed_call_limit() -> None:
+    calls = _preferred_stock_qa_calls(
+        StockQARequest(
+            question="Is the stock trending?",
+            tickers=["COMI.CA", "HRHO.CA"],
+            max_tool_calls=1,
+        ),
+        as_of_date=date(2026, 11, 26),
+    )
+
+    assert calls is None
+
+
+def test_fallback_answers_every_ticker_under_its_own_name() -> None:
+    from app.explanation.fallback import build_safe_stock_qa_fallback
+
+    def history(ticker: str, regime: str) -> dict[str, Any]:
+        return {
+            "tool": "get_snapshot_history",
+            "status": "available",
+            "payload": {"snapshots": [{"ticker": ticker, "regime": regime}]},
+            "limitations": [],
+        }
+
+    draft = build_safe_stock_qa_fallback(
+        StockQARequest(
+            question="Is the stock trending?",
+            tickers=["COMI.CA", "HRHO.CA"],
+            language="en",
+        ),
+        {"get_snapshot_history": [history("COMI.CA", "trending"), history("HRHO.CA", "range")]},
+    )
+
+    assert "COMI.CA" in draft.answer and '"trending"' in draft.answer
+    assert "HRHO.CA" in draft.answer and '"range"' in draft.answer
+    assert [fact.label for fact in draft.facts] == [
+        "COMI.CA Technical regime",
+        "HRHO.CA Technical regime",
+    ]

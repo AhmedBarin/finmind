@@ -66,7 +66,9 @@ class SimilarNewsRequest(BaseModel):
                 raise ValueError("timestamps must be timezone-aware")
         if self.start_at and self.end_at and self.start_at > self.end_at:
             raise ValueError("start_at must be before or equal to end_at")
-        self.event_types = [value.strip().lower() for value in self.event_types if value.strip()]
+        self.event_types = [
+            value.strip().lower() for value in self.event_types if value.strip()
+        ]
         return self
 
 

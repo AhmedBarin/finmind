@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.news.schemas import NewsAnalysisRead
 from app.news.analysis_schemas import StructuredNewsAnalysis
+from app.news.schemas import NewsAnalysisRead
 
 
 class AnalysisTaskMode(StrEnum):
@@ -20,7 +20,9 @@ class StructuredAnalysisRequest(BaseModel):
     article_ids: list[UUID] = Field(default_factory=list, max_length=5)
     permitted_text: str | None = Field(default=None, min_length=1, max_length=10000)
     company_id: UUID | None = None
-    schema_version: str = Field(default="news-analysis-v1", pattern="^news-analysis-v1$")
+    schema_version: str = Field(
+        default="news-analysis-v1", pattern="^news-analysis-v1$"
+    )
     task_mode: AnalysisTaskMode = AnalysisTaskMode.CLASSIFY
 
     @model_validator(mode="after")

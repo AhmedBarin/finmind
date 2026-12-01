@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import date, timedelta
-import json
 from uuid import uuid4
 
 import httpx
@@ -156,9 +156,7 @@ async def test_ingested_egx30_ranked_snapshot_returns_and_logs_recommendation(
             evaluation_payload = evaluated.json()
 
             recommendation_id = evaluation_payload["recommendation_id"]
-            retrieved = await client.get(
-                f"/api/v1/recommendations/{recommendation_id}"
-            )
+            retrieved = await client.get(f"/api/v1/recommendations/{recommendation_id}")
             history = await client.get(
                 f"/api/v1/recommendations/history?ticker={ticker}"
             )

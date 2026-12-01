@@ -217,7 +217,7 @@ async def test_missing_authentication_is_rejected():
         {"question": "ما قيمة RSI؟", "tickers": ["COMI"]},
     )
 
-    assert response.status_code == 422
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio

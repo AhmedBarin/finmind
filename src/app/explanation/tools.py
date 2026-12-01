@@ -106,9 +106,16 @@ async def _freshness(
         session, possible_sessions[0], possible_sessions[-1]
     )
     if calendar is None:
-        return "unavailable", None, [
-            "تعذر التحقق من حداثة البيانات: تغطية تقويم عطلات البورصة المصرية غير مكتملة لهذه الفترة."
-        ]
+        # No verified holiday coverage: count trading weekdays only. Holidays can
+        # only lower the real session count, so "fresh" here is certain and
+        # "stale" is an upper-bound estimate.
+        age = count_egx_sessions(first_check_date, as_of_date, ())
+        if age > 2:
+            return "stale", age, [
+                f"البيانات قد تكون قديمة: مرّت حتى {age} أيام تداول منذ تاريخ البيانات "
+                "(تقدير بدون تقويم العطلات الرسمية؛ قد يكون العدد الفعلي أقل)."
+            ]
+        return "fresh", age, []
     age = count_egx_sessions(first_check_date, as_of_date, calendar.holidays)
     if age > 2:
         return "stale", age, [

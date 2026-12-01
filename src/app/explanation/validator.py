@@ -50,9 +50,9 @@ _ARABIC_RECOMMENDATION_WORDS = frozenset(
 )
 _ENGLISH_RECOMMENDATION_WORDS = frozenset({"recommend", "recommends", "recommended", "recommendation", "recommendations"})
 _ENGLISH_ACTION_PATTERNS = (
-    r"(?<![a-z])buy(?:s|ing|bought)?(?![a-z])",
-    r"(?<![a-z])sell(?:s|ing|sold)?(?![a-z])",
-    r"(?<![a-z])hold(?:s|ing|ings|held)?(?![a-z])",
+    r"(?<![a-z])(?:buy(?:s|ing)?|bought)(?![a-z])",
+    r"(?<![a-z])(?:sell(?:s|ing)?|sold)(?![a-z])",
+    r"(?<![a-z])(?:hold(?:s|ing|ings)?|held)(?![a-z])",
     r"(?<![a-z])avoid(?:s|ed|ing)?(?![a-z])",
     r"(?<![a-z])purchase(?:s|d|ing)?(?![a-z])",
 )
@@ -77,9 +77,61 @@ def _normalize_text(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip().casefold()
 
 
+# Market-activity phrases that describe trading, not advise it. They are
+# removed before matching so "ضغط شراء" (buying pressure) is not blocked.
+_DESCRIPTIVE_ACTIVITY_RE = re.compile(
+    r"(?<![a-z])(?:buying|selling)\s+(?:pressure|volume|interest|activity)(?![a-z])"
+    r"|(?<!\w)(?:ضغط|ضغوط|عمليات|اوامر|قوة)\s+(?:ال)?(?:شراء|بيع)(?!\w)"
+)
+
+# Terms that tell the reader what to do, grouped by the decision they imply.
+# Nouns such as "recommendation"/"توصية" are allowed in prepared modes because
+# those explanations describe a recorded recommendation by design.
+_ACTION_TERM_DECISIONS: dict[str, RecommendationDecision | None] = {
+    **{
+        term: RecommendationDecision.BUY
+        for term in (
+            "buy", "buys", "buying", "bought", "purchase", "purchases", "purchased",
+            "purchasing", "شراء", "الشراء", "بشراء", "بالشراء", "اشتر", "اشترِ",
+            "اشترى", "اشتري", "اشتروا", "تشتري", "يشتري",
+        )
+    },
+    **{
+        term: RecommendationDecision.AVOID
+        for term in (
+            "avoid", "avoids", "avoided", "avoiding", "تجنب", "تجنبوا", "تجنبي", "تجنبها",
+        )
+    },
+    **{
+        term: None
+        for term in (
+            "sell", "sells", "selling", "sold", "hold", "holds", "holding", "holdings",
+            "held", "بيع", "البيع", "بع", "يبيع", "تبيع", "بيعوا", "ببيع", "بالبيع",
+            "احتفظ", "الاحتفاظ", "احتفظي", "احتفظوا", "recommend", "انصح", "انصحك",
+            "اوصي", "اوصيك", "أنصح بـ", "نصيحتي",
+        )
+    },
+}
+
+
+def find_advisory_language(
+    text: str, *, allowed_decision: RecommendationDecision | None = None
+) -> list[str]:
+    """Return action/advice terms, allowing only those of ``allowed_decision``."""
+    found = []
+    for term in find_recommendation_language(text):
+        key = term if term in _ACTION_TERM_DECISIONS else _normalize_text(term)
+        if key not in _ACTION_TERM_DECISIONS:
+            continue  # descriptive noun such as "recommendation" / "توصية"
+        if allowed_decision is not None and _ACTION_TERM_DECISIONS[key] is allowed_decision:
+            continue
+        found.append(term)
+    return found
+
+
 def find_recommendation_language(text: str) -> list[str]:
     """Return blocked terms using whole-word/phrase matching, not substrings."""
-    normalized = _normalize_text(text)
+    normalized = _DESCRIPTIVE_ACTIVITY_RE.sub(" ", _normalize_text(text))
     found: set[str] = set()
     for term in RECOMMENDATION_TERMS:
         normalized_term = _normalize_text(term)
@@ -296,5 +348,11 @@ def validate_prepared_explanation_draft(
     claims_text = " ".join([draft.summary, draft.explanation, *draft.facts, *draft.limitations])
     if not _numeric_claims(claims_text).issubset(_numeric_claims(source_text)):
         errors.append("unsupported_numeric_claim")
+
+    # Only a recommendation explanation may name its own recorded decision;
+    # alert and follow-up answers must never tell the user what to do.
+    allowed = expected_decision if mode is ExplanationMode.RECOMMENDATION else None
+    if find_advisory_language(claims_text, allowed_decision=allowed):
+        errors.append("recommendation_language")
     return sorted(set(errors))
 

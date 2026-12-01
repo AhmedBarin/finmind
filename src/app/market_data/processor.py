@@ -2,7 +2,6 @@
 
 import pandas as pd
 
-
 RAW_PRICE_COLUMNS = ("Open", "High", "Low", "Close", "Adj Close")
 REQUIRED_COLUMNS = (*RAW_PRICE_COLUMNS, "Volume")
 ADJUSTED_COLUMNS = ("adj_open", "adj_high", "adj_low", "adj_close")
@@ -47,16 +46,19 @@ def prepare_indicator_inputs(processed: pd.DataFrame) -> pd.DataFrame:
     missing = [column for column in required if column not in processed.columns]
     if missing:
         raise ValueError(f"Processed market data is missing columns: {missing}")
-    return processed.loc[:, [
-        "adj_open", "adj_high", "adj_low", "adj_close", "Close", "Volume"
-    ]].rename(
-        columns={
-            "adj_open": "open",
-            "adj_high": "high",
-            "adj_low": "low",
-            "adj_close": "close",
-            "Close": "raw_close",
-            "Volume": "volume",
-        }
-    ).copy()
-
+    return (
+        processed.loc[
+            :, ["adj_open", "adj_high", "adj_low", "adj_close", "Close", "Volume"]
+        ]
+        .rename(
+            columns={
+                "adj_open": "open",
+                "adj_high": "high",
+                "adj_low": "low",
+                "adj_close": "close",
+                "Close": "raw_close",
+                "Volume": "volume",
+            }
+        )
+        .copy()
+    )

@@ -1,5 +1,4 @@
 from datetime import date, datetime
-from typing import Optional
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -45,8 +44,8 @@ class Company(Base):
     )
     ticker: Mapped[str] = mapped_column(String(20), nullable=False)
     name_en: Mapped[str] = mapped_column(String(200), nullable=False)
-    name_ar: Mapped[Optional[str]] = mapped_column(String(200))
-    sector: Mapped[Optional[str]] = mapped_column(String(100))
+    name_ar: Mapped[str | None] = mapped_column(String(200))
+    sector: Mapped[str | None] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
@@ -113,17 +112,15 @@ class CompanyAlias(Base):
         server_default="other",
         nullable=False,
     )
-    valid_from: Mapped[Optional[date]] = mapped_column(Date)
-    valid_to: Mapped[Optional[date]] = mapped_column(Date)
+    valid_from: Mapped[date | None] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
     verification_status: Mapped[str] = mapped_column(
         String(20),
         default="pending",
         server_default="pending",
         nullable=False,
     )
-    verified_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True)
-    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

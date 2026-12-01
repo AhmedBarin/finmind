@@ -1,8 +1,8 @@
 """Read-only database queries used by News Agent tools."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
-import re
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -23,20 +23,37 @@ class ToolArticleRow:
 
 
 class NewsToolRepository:
-    async def resolve_company(self, session: AsyncSession, *, ticker: str | None, company_id: UUID | None) -> Company | None:
+    async def resolve_company(
+        self, session: AsyncSession, *, ticker: str | None, company_id: UUID | None
+    ) -> Company | None:
         if company_id is not None:
-            return await session.scalar(select(Company).where(Company.id == company_id, Company.is_active.is_(True)))
+            return await session.scalar(
+                select(Company).where(
+                    Company.id == company_id, Company.is_active.is_(True)
+                )
+            )
         if ticker:
-            return await session.scalar(select(Company).where(Company.ticker == ticker.upper(), Company.is_active.is_(True)))
+            return await session.scalar(
+                select(Company).where(
+                    Company.ticker == ticker.upper(), Company.is_active.is_(True)
+                )
+            )
         return None
 
     async def list_articles(
-        self, session: AsyncSession, *, query: str | None = None,
+        self,
+        session: AsyncSession,
+        *,
+        query: str | None = None,
         tickers: list[str] | None = None,
-        company_id: UUID | None = None, start_at: datetime | None = None,
-        end_at: datetime | None = None, event_types: list[str] | None = None,
-        directions: list[str] | None = None, source_types: list[str] | None = None,
-        language: str | None = None, limit: int = 20,
+        company_id: UUID | None = None,
+        start_at: datetime | None = None,
+        end_at: datetime | None = None,
+        event_types: list[str] | None = None,
+        directions: list[str] | None = None,
+        source_types: list[str] | None = None,
+        language: str | None = None,
+        limit: int = 20,
     ) -> list[ToolArticleRow]:
         # Treat an exact ticker/company alias query as a company request. This
         # prevents a query such as ``COMI`` from returning arbitrary articles
@@ -64,21 +81,35 @@ class NewsToolRepository:
         statement = (
             select(NewsArticle, NewsSource, ArticleCompanyLink, Company, NewsAnalysis)
             .join(NewsSource, NewsSource.id == NewsArticle.source_id)
-            .outerjoin(ArticleCompanyLink, ArticleCompanyLink.article_id == NewsArticle.id)
+            .outerjoin(
+                ArticleCompanyLink, ArticleCompanyLink.article_id == NewsArticle.id
+            )
             .outerjoin(Company, Company.id == ArticleCompanyLink.company_id)
             .outerjoin(NewsAnalysis, NewsAnalysis.id == latest_analysis)
             .where(NewsArticle.published_at.is_not(None))
         )
         if company_scope is not None:
-            statement = statement.where(ArticleCompanyLink.company_id == company_scope, ArticleCompanyLink.link_status == "confirmed")
+            statement = statement.where(
+                ArticleCompanyLink.company_id == company_scope,
+                ArticleCompanyLink.link_status == "confirmed",
+            )
         elif tickers:
-            statement = statement.where(Company.ticker.in_([ticker.upper() for ticker in tickers]), ArticleCompanyLink.link_status == "confirmed")
+            statement = statement.where(
+                Company.ticker.in_([ticker.upper() for ticker in tickers]),
+                ArticleCompanyLink.link_status == "confirmed",
+            )
         # Exact company aliases are already enforced by the confirmed link;
         # applying a second substring filter would incorrectly exclude an
         # article that says ``CIB`` when the caller searched for ``COMI``.
         if query and company_scope is None:
             pattern = f"%{query}%"
-            statement = statement.where(or_(NewsArticle.title_original.ilike(pattern), NewsArticle.body_excerpt.ilike(pattern), NewsArticle.body_cleaned.ilike(pattern)))
+            statement = statement.where(
+                or_(
+                    NewsArticle.title_original.ilike(pattern),
+                    NewsArticle.body_excerpt.ilike(pattern),
+                    NewsArticle.body_cleaned.ilike(pattern),
+                )
+            )
         if start_at is not None:
             statement = statement.where(NewsArticle.published_at >= start_at)
         if end_at is not None:
@@ -107,9 +138,8 @@ class NewsToolRepository:
         if not article_ids:
             return []
 
-        statement = (
-            statement.where(NewsArticle.id.in_(article_ids))
-            .order_by(NewsArticle.published_at.desc())
+        statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
+            NewsArticle.published_at.desc()
         )
         rows = (await session.execute(statement)).all()
         grouped: dict[UUID, ToolArticleRow] = {}
@@ -117,11 +147,21 @@ class NewsToolRepository:
             current = grouped.get(article.id)
             links = list(current.links) if current else []
             tickers = list(current.company_tickers) if current else []
-            if link and link.link_status == "confirmed" and link.id not in {item.id for item in links}:
+            if (
+                link
+                and link.link_status == "confirmed"
+                and link.id not in {item.id for item in links}
+            ):
                 links.append(link)
                 if company and company.ticker not in tickers:
                     tickers.append(company.ticker)
-            grouped[article.id] = ToolArticleRow(article, source, tuple(links), tuple(tickers), analysis or (current.analysis if current else None))
+            grouped[article.id] = ToolArticleRow(
+                article,
+                source,
+                tuple(links),
+                tuple(tickers),
+                analysis or (current.analysis if current else None),
+            )
             if len(grouped) >= limit:
                 break
         rows = list(grouped.values())

@@ -392,15 +392,18 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
 
+
 class RiskProfile(StrEnum):
     CONSERVATIVE = "conservative"
     MODERATE = "moderate"
     AGGRESSIVE = "aggressive"
 
+
 class InvestmentHorizon(StrEnum):
     SHORT = "short"
     MEDIUM = "medium"
     LONG = "long"
+
 
 class InvestmentGoal(StrEnum):
     CAPITAL_PRESERVATION = "capital_preservation"
@@ -408,10 +411,12 @@ class InvestmentGoal(StrEnum):
     INCOME = "income"
     SPECULATION = "speculation"
 
+
 class InvestmentExperience(StrEnum):
     BEGINNER = "beginner"
     INTERMEDIATE = "intermediate"
     ADVANCED = "advanced"
+
 
 class InvestorProfilePayload(BaseModel):
     user_id: UUID
@@ -474,12 +479,13 @@ stateDiagram-v2
 from typing import TypedDict, Annotated, Optional, Dict, Any, List
 from langgraph.graph.message import add_messages
 
+
 class InvestorAgentState(TypedDict):
     # Core thread identifiers
     user_id: str
     session_id: str
     messages: Annotated[List[Dict[str, Any]], add_messages]
-    
+
     # In-progress extracted profile slots
     risk_tolerance_raw: Optional[str]
     risk_capacity_raw: Optional[str]
@@ -489,7 +495,7 @@ class InvestorAgentState(TypedDict):
     investment_experience: Optional[str]
     excluded_sectors: List[str]
     excluded_tickers: List[str]
-    
+
     # State flags
     current_dimension: Optional[str]
     missing_dimensions: List[str]
@@ -1209,27 +1215,40 @@ If a family is `unreliable` (for example volume), it is **not** a blocker; it lo
 ```python
 def decide(snap, profile, cfg):
     # 2. filters
-    if snap.data_quality != "valid":                return NoRecommendation("data_quality")
-    if snap.liquidity_rank_pct < cfg.liq_min[profile.risk]:   return Excluded("liquidity")
-    if profile.excludes(snap.ticker):               return Excluded("restriction")
+    if snap.data_quality != "valid":
+        return NoRecommendation("data_quality")
+    if snap.liquidity_rank_pct < cfg.liq_min[profile.risk]:
+        return Excluded("liquidity")
+    if profile.excludes(snap.ticker):
+        return Excluded("restriction")
 
     mins = cfg.minimums(profile.risk, profile.horizon)
     blockers = []
-    if snap.trend_score    < mins.trend:    blockers.append("trend")
-    if snap.momentum_score < mins.momentum: blockers.append("momentum")
-    if snap.volume_reliable and snap.volume_score < mins.volume: blockers.append("volume")
-    if snap.sr_score       < mins.sr:       blockers.append("support_resistance")
+    if snap.trend_score < mins.trend:
+        blockers.append("trend")
+    if snap.momentum_score < mins.momentum:
+        blockers.append("momentum")
+    if snap.volume_reliable and snap.volume_score < mins.volume:
+        blockers.append("volume")
+    if snap.sr_score < mins.sr:
+        blockers.append("support_resistance")
     if snap.atr_pct_pctl_1y > mins.vol_cap or snap.atr_pct_pctl_1y > 95:
-                                            blockers.append("volatility")
+        blockers.append("volatility")
 
     # 3. AVOID triggers (clearly bearish, not just "not ready")
-    avoid = (snap.trend_score < 40
-             or snap.breakdown
-             or (snap.momentum_score < 30 and snap.volume_reliable and snap.volume_score < 40))
-    if avoid:                return Decision("AVOID", blockers)
+    avoid = (
+        snap.trend_score < 40
+        or snap.breakdown
+        or (
+            snap.momentum_score < 30 and snap.volume_reliable and snap.volume_score < 40
+        )
+    )
+    if avoid:
+        return Decision("AVOID", blockers)
 
     # 5. decide
-    if not blockers:         return Decision("BUY", blockers)
+    if not blockers:
+        return Decision("BUY", blockers)
     return Decision("WATCH", blockers, waiting_for=map_blockers(blockers))
 ```
 

@@ -58,7 +58,9 @@ def get_interview_graph(request: Request) -> Any:
     """Return the compiled interview graph built during app startup."""
     graph = getattr(request.app.state, "investor_graph", None)
     if graph is None:
-        raise HTTPException(status_code=503, detail="Investor interview is not available")
+        raise HTTPException(
+            status_code=503, detail="Investor interview is not available"
+        )
     return graph
 
 
@@ -121,7 +123,9 @@ async def get_interview_session(
 
 
 @router.get("/profile/active", response_model=InvestorProfilePayload)
-async def get_active_profile(user_id: UserId, session: DbSession) -> InvestorProfilePayload:
+async def get_active_profile(
+    user_id: UserId, session: DbSession
+) -> InvestorProfilePayload:
     """Active confirmed profile. Consumed by the Dashboard and Recommendation Engine."""
     payload = await repository.get_active_profile_payload(session, user_id)
     if payload is None:
@@ -160,7 +164,9 @@ async def update_constraints(
 
 
 @router.get("/profile/history", response_model=list[InvestorProfilePayload])
-async def get_profile_history(user_id: UserId, session: DbSession) -> list[InvestorProfilePayload]:
+async def get_profile_history(
+    user_id: UserId, session: DbSession
+) -> list[InvestorProfilePayload]:
     """All confirmed profile versions, newest first."""
     profiles = await repository.get_profile_history(session, user_id)
     return [InvestorProfilePayload.model_validate(p) for p in profiles]

@@ -169,3 +169,36 @@ async def test_follow_up_memory_is_thread_and_user_scoped():
 
     assert "First explanation." in llm.calls[1]["user_prompt"]
     assert "First explanation." not in llm.calls[2]["user_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_one_shot_request_writes_no_checkpoint_but_threads_do():
+    checkpointer = create_memory_checkpointer()
+    llm = FakeLLM(
+        [
+            _draft(decision=RecommendationDecision.WATCH),
+            _draft(decision=RecommendationDecision.WATCH),
+        ]
+    )
+    graph = ExplanationGraph(
+        generator=ExplanationGenerator(llm),
+        retriever=NewsEvidenceRetriever(FakeEvidenceRetriever()),
+        checkpointer=checkpointer,
+    )
+    adapted = adapt_recommendation(_recommendation_request())
+
+    await graph.ainvoke(
+        adapted=adapted,
+        user_id="user-1",
+        thread_id=None,
+        expected_decision=RecommendationDecision.WATCH,
+    )
+    assert [c async for c in checkpointer.alist(None)] == []
+
+    await graph.ainvoke(
+        adapted=adapted,
+        user_id="user-1",
+        thread_id="kept-thread",
+        expected_decision=RecommendationDecision.WATCH,
+    )
+    assert [c async for c in checkpointer.alist(None)] != []

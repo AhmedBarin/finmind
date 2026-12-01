@@ -1,6 +1,6 @@
 """Strict, bounded contracts for the first News Agent tools."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
@@ -84,7 +84,7 @@ class RecentNewsRequest(NewsToolRequest):
         if not self.tickers and self.company_id is None:
             raise ValueError("ticker or company_id is required")
         if self.start_at is None and self.end_at is None:
-            self.end_at = datetime.now(timezone.utc)
+            self.end_at = datetime.now(UTC)
             self.start_at = self.end_at - timedelta(hours=self.lookback_hours)
         elif self.start_at is None:
             self.start_at = self.end_at - timedelta(hours=self.lookback_hours)

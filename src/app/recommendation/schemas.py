@@ -62,7 +62,7 @@ class RecommendationInputs(BaseModel):
         return ticker
 
     @model_validator(mode="after")
-    def validate_sources(self) -> "RecommendationInputs":
+    def validate_sources(self) -> RecommendationInputs:
         if self.profile is not None:
             if self.profile.user_id != self.user_id:
                 raise ValueError("profile belongs to a different user")
@@ -74,7 +74,9 @@ class RecommendationInputs(BaseModel):
             if self.snapshot.data_quality_status != "valid":
                 raise ValueError("recommendation input snapshot must be valid")
             if self.snapshot_status not in (None, "valid"):
-                raise ValueError("a valid recommendation snapshot must have valid status")
+                raise ValueError(
+                    "a valid recommendation snapshot must have valid status"
+                )
         return self
 
 

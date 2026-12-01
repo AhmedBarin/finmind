@@ -28,6 +28,9 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.6",
     "uvicorn[standard]>=0.54.0",
     "yfinance>=0.2.40",
+    "pyjwt>=2.8.0",
+    "bcrypt>=4.1.0",
+    "email-validator>=2.1.0",
 ]
 
 [tool.uv.build-backend]
@@ -39,6 +42,9 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends"]
 
 [dependency-groups]
 dev = [

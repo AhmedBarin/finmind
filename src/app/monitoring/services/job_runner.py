@@ -72,9 +72,11 @@ async def run_monitoring_cycle(
             for ticker, rules in grouped.items():
                 # Fetch market data & signals for this ticker
                 market_data = await market_data_repository.get_latest_market_data(
-                    ticker
+                    ticker, session=session
                 )
-                signals = await market_data_repository.get_latest_signals(ticker)
+                signals = await market_data_repository.get_latest_signals(
+                    ticker, session=session
+                )
 
                 # Freshness check
                 fresh, reason = DataFreshnessValidator.validate_freshness(

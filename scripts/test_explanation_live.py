@@ -7,7 +7,7 @@ fixture, and then exercises the Explanation Agent endpoints. It removes its
 temporary recommendation/alert records afterward; existing market data is
 never modified.
 
-The API server needs GROQ_API_KEY and EXPLANATION_MODEL configured. The script
+The API server needs GROQ_API_KEY (EXPLANATION_MODEL is optional). The script
 uses the repository's DATABASE_URL to locate a saved technical snapshot.
 """
 

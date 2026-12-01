@@ -6,8 +6,9 @@ caller so a scraper can persist a batch atomically.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Any, Mapping
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -36,9 +37,7 @@ def _price_payload(values: Mapping[str, Any]) -> dict[str, Any]:
     if unknown:
         raise ValueError(f"unknown or managed price fields: {sorted(unknown)}")
     payload["ticker"] = _ticker_key(str(payload["ticker"]))
-    if not isinstance(payload["date"], date) or isinstance(
-        payload["date"], datetime
-    ):
+    if not isinstance(payload["date"], date) or isinstance(payload["date"], datetime):
         raise ValueError("date must be a datetime.date value")
     return payload
 

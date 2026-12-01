@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from app.investor.extraction import (
     SECTOR_KEYWORDS,
@@ -96,7 +96,9 @@ def _mentioned_sectors(values: list[str], message: str) -> list[str]:
     return result
 
 
-_RETURN_MENTION_RE = re.compile(r"(ربح|أرباح|ارباح|عائد|عوائد|مكسب|%|return|profit)", re.IGNORECASE)
+_RETURN_MENTION_RE = re.compile(
+    r"(ربح|أرباح|ارباح|عائد|عوائد|مكسب|%|return|profit)", re.IGNORECASE
+)
 
 
 def _union(primary: list[str], secondary: list[str]) -> list[str]:
@@ -150,7 +152,9 @@ class OllamaArabicExtractor:
             sectors=", ".join(SECTOR_KEYWORDS)
         )
 
-    def _request_payload(self, message: str, state: InvestorAgentState) -> dict[str, Any]:
+    def _request_payload(
+        self, message: str, state: InvestorAgentState
+    ) -> dict[str, Any]:
         current = state.get("current_dimension") or "investment_goal"
         return {
             "model": self._model,
@@ -161,7 +165,10 @@ class OllamaArabicExtractor:
             "format": LLMSlotExtraction.model_json_schema(),
             # A small context window keeps big models fully on the GPU; the
             # prompt plus one answer is only a few thousand tokens.
-            "options": {"temperature": 0, **({"num_ctx": self._num_ctx} if self._num_ctx else {})},
+            "options": {
+                "temperature": 0,
+                **({"num_ctx": self._num_ctx} if self._num_ctx else {}),
+            },
             "messages": [
                 {"role": "system", "content": self._system_prompt},
                 {
@@ -208,9 +215,114 @@ class OllamaArabicExtractor:
             risk_willingness=result.risk_willingness,
             risk_capacity_raw=text if result.risk_capacity else None,
             risk_tolerance_raw=(
-                text
-                if result.risk_willingness or zero_loss_claim
-                else None
+                text if result.risk_willingness or zero_loss_claim else None
+            ),
+            investment_experience=result.investment_experience,
+            excluded_sectors=_mentioned_sectors(result.excluded_sectors, text),
+            excluded_tickers=[
+                t.strip().upper() for t in result.excluded_tickers if t.strip()
+            ],
+            preferred_sectors=_mentioned_sectors(result.preferred_sectors, text),
+            zero_loss_high_return_claim=zero_loss_claim,
+        )
+        return merge_patches(llm_patch, rules_patch)
+
+
+class GroqArabicExtractor:
+    """Structured slot extractor calling Groq Cloud completions API."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str | SecretStr,
+        model: str = "gpt-oss-120b",
+        timeout_seconds: float = 30.0,
+        fallback: InterviewTurnExtractor | None = None,
+        client: httpx.Client | None = None,
+    ) -> None:
+        if isinstance(api_key, SecretStr):
+            api_key = api_key.get_secret_value()
+        if not api_key.strip():
+            raise ValueError("Groq API key must not be empty")
+        self._api_key = api_key
+        self._model = model.strip()
+        self._fallback = fallback or RuleBasedArabicExtractor()
+        self._client = client or httpx.Client(timeout=timeout_seconds)
+        self._system_prompt = INVESTOR_AGENT_SYSTEM_PROMPT_AR.format(
+            sectors=", ".join(SECTOR_KEYWORDS)
+        )
+
+    def _request_payload(
+        self, message: str, state: InvestorAgentState
+    ) -> dict[str, Any]:
+        current = state.get("current_dimension") or "investment_goal"
+        schema_hint = json.dumps(
+            LLMSlotExtraction.model_json_schema(), ensure_ascii=False
+        )
+        system_content = (
+            f"{self._system_prompt}\n\n"
+            f"You MUST return ONLY a JSON object matching this schema:\n{schema_hint}"
+        )
+        return {
+            "model": self._model,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_content},
+                {
+                    "role": "user",
+                    "content": (
+                        f"السؤال الحالي في المقابلة: {current}\n"
+                        f"<user_message>\n{message}\n</user_message>"
+                    ),
+                },
+            ],
+            "temperature": 0,
+        }
+
+    def _call_model(self, message: str, state: InvestorAgentState) -> LLMSlotExtraction:
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        response = self._client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers=headers,
+            json=self._request_payload(message, state),
+        )
+        response.raise_for_status()
+        raw = response.json()["choices"][0]["message"]["content"]
+        return LLMSlotExtraction.model_validate_json(raw)
+
+    def extract(self, message: str, state: InvestorAgentState) -> ExtractionPatch:
+        rules_patch = self._fallback.extract(message, state)
+        try:
+            result = self._call_model(message, state)
+        except (
+            httpx.HTTPError,
+            KeyError,
+            IndexError,
+            ValueError,
+            ValidationError,
+        ) as exc:
+            logger.warning(
+                "Investor Groq extraction failed; using rule-based fallback (%s)",
+                type(exc).__name__,
+            )
+            return rules_patch
+
+        text = message.strip()
+        zero_loss_claim = result.zero_loss_high_return_claim and bool(
+            _RETURN_MENTION_RE.search(text)
+        )
+        llm_patch = ExtractionPatch(
+            investment_goal=result.investment_goal,
+            investment_horizon=result.investment_horizon,
+            risk_capacity=result.risk_capacity,
+            risk_willingness=result.risk_willingness,
+            risk_capacity_raw=text if result.risk_capacity else None,
+            risk_tolerance_raw=(
+                text if result.risk_willingness or zero_loss_claim else None
             ),
             investment_experience=result.investment_experience,
             excluded_sectors=_mentioned_sectors(result.excluded_sectors, text),
@@ -225,19 +337,33 @@ class OllamaArabicExtractor:
 
 def build_default_extractor(
     *,
-    ollama_base_url: str | None,
-    model: str,
-    timeout_seconds: float,
+    groq_api_key: str | SecretStr | None = None,
+    groq_model: str = "gpt-oss-120b",
+    ollama_base_url: str | None = None,
+    model: str = "qwen3.5:4b",
+    timeout_seconds: float = 180.0,
     think: bool = True,
     num_ctx: int | None = 8192,
 ) -> InterviewTurnExtractor:
-    """Return the Ollama extractor when configured, else the rule-based extractor."""
-    if not ollama_base_url:
-        return RuleBasedArabicExtractor()
-    return OllamaArabicExtractor(
-        base_url=ollama_base_url,
-        model=model,
-        timeout_seconds=timeout_seconds,
-        think=think,
-        num_ctx=num_ctx,
-    )
+    """Return Groq extractor when api key provided, else Ollama when configured, else rule-based."""
+    if groq_api_key is not None:
+        key_str = (
+            groq_api_key.get_secret_value()
+            if isinstance(groq_api_key, SecretStr)
+            else groq_api_key
+        )
+        if key_str and key_str.strip():
+            return GroqArabicExtractor(
+                api_key=groq_api_key,
+                model=groq_model,
+                timeout_seconds=timeout_seconds,
+            )
+    if ollama_base_url:
+        return OllamaArabicExtractor(
+            base_url=ollama_base_url,
+            model=model,
+            timeout_seconds=timeout_seconds,
+            think=think,
+            num_ctx=num_ctx,
+        )
+    return RuleBasedArabicExtractor()

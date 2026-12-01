@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -13,8 +13,8 @@ import app.recommendation.router as recommendation_router
 from app.recommendation.dependencies import get_recommendation_session
 from app.recommendation.schemas import (
     ConfidenceLevel,
-    RecommendationDecision,
     RecommendationDataQuality,
+    RecommendationDecision,
     RecommendationResult,
 )
 
@@ -55,7 +55,7 @@ def _audit(**overrides: object) -> SimpleNamespace:
         "decision": "WATCH",
         "blockers": ["trend"],
         "confidence": "Low",
-        "created_at": datetime(2026, 11, 12, tzinfo=timezone.utc),
+        "created_at": datetime(2026, 11, 12, tzinfo=UTC),
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -72,7 +72,9 @@ async def test_evaluate_endpoint_returns_result_and_audit_id(monkeypatch) -> Non
 
     user_id_expected = user_id
     monkeypatch.setattr(recommendation_router, "load_recommendation_inputs", fake_load)
-    monkeypatch.setattr(recommendation_router, "evaluate_decision", lambda _inputs: object())
+    monkeypatch.setattr(
+        recommendation_router, "evaluate_decision", lambda _inputs: object()
+    )
     monkeypatch.setattr(
         recommendation_router,
         "build_recommendation_result",
@@ -84,15 +86,20 @@ async def test_evaluate_endpoint_returns_result_and_audit_id(monkeypatch) -> Non
         assert result.ticker == "COMI.CA"
         return _audit(user_id=user_id)
 
-    monkeypatch.setattr(recommendation_router.repository, "save_recommendation_log", fake_save)
+    monkeypatch.setattr(
+        recommendation_router.repository, "save_recommendation_log", fake_save
+    )
 
     transport = httpx.ASGITransport(app=_app())
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await asyncio.wait_for(client.post(
-            "/api/v1/recommendations",
-            headers={"X-User-ID": str(user_id)},
-            json={"ticker": "comi.ca"},
-        ), timeout=5)
+        response = await asyncio.wait_for(
+            client.post(
+                "/api/v1/recommendations",
+                headers={"X-User-ID": str(user_id)},
+                json={"ticker": "comi.ca"},
+            ),
+            timeout=5,
+        )
 
     assert response.status_code == 200
     payload = response.json()
@@ -107,7 +114,9 @@ async def test_history_is_user_scoped_and_returns_audit_fields(monkeypatch) -> N
     user_id = uuid4()
     row = _audit(user_id=user_id)
 
-    async def fake_history(_session, *, user_id: object, ticker: str | None, limit: int):
+    async def fake_history(
+        _session, *, user_id: object, ticker: str | None, limit: int
+    ):
         assert user_id == user_id_expected
         assert ticker == "COMI.CA"
         assert limit == 10
@@ -139,7 +148,6 @@ async def test_retrieve_hides_audit_rows_owned_by_another_user(monkeypatch) -> N
     async def fake_get(_session, *, user_id: object, recommendation_id: object):
         assert user_id == user_id_expected
         assert recommendation_id == recommendation_id_expected
-        return None
 
     user_id_expected = user_id
     recommendation_id_expected = uuid4()
@@ -165,7 +173,7 @@ async def test_recommendation_routes_require_identity_header() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/api/v1/recommendations/history")
 
-    assert response.status_code == 422
+    assert response.status_code == 401
 
 
 def test_main_app_registers_recommendation_routes() -> None:

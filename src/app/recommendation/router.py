@@ -16,11 +16,10 @@ from app.recommendation.inputs import load_recommendation_inputs
 from app.recommendation.results import build_recommendation_result
 from app.recommendation.schemas import (
     RecommendationAuditRead,
-    RecommendationEvaluationResponse,
     RecommendationEvaluateRequest,
+    RecommendationEvaluationResponse,
     RecommendationHistoryRead,
 )
-
 
 router = APIRouter(prefix="/api/v1/recommendations", tags=["recommendations"])
 

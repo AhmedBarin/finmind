@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -62,7 +62,7 @@ def analysis_row(article_id, company_id=None):
         requires_human_review=True,
         review_status="pending",
         limitations=["No company was linked."],
-        analyzed_at=datetime.now(timezone.utc),
+        analyzed_at=datetime.now(UTC),
     )
 
 

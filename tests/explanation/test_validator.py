@@ -156,3 +156,82 @@ def test_combined_definition_and_relevance_question_requires_all_grounding() -> 
 
     assert "requested_glossary_definition_missing" in errors
     assert "current_snapshot_facts_missing" in errors
+
+
+def _prepared_draft(summary: str, *, decision=None):
+    from app.explanation.generator import ExplanationDraft
+
+    return ExplanationDraft(
+        summary=summary,
+        explanation="Based on the recorded data.",
+        facts=[],
+        citation_ids=[],
+        limitations=[],
+        disclaimer=ENGLISH_RISK_DISCLAIMER,
+        decision=decision,
+    )
+
+
+def _validate_prepared(draft, mode, expected=None):
+    from app.explanation.schemas import (
+        DataAvailability,
+        EvidenceResult,
+        ExplanationLanguage,
+    )
+    from app.explanation.validator import validate_prepared_explanation_draft
+
+    return validate_prepared_explanation_draft(
+        draft,
+        mode=mode,
+        language=ExplanationLanguage.ENGLISH,
+        input_payload={},
+        evidence=EvidenceResult(status=DataAvailability.NOT_FOUND),
+        expected_decision=expected,
+    )
+
+
+def test_follow_up_draft_with_buy_advice_is_rejected() -> None:
+    from app.explanation.schemas import ExplanationMode
+
+    errors = _validate_prepared(
+        _prepared_draft("You should buy more shares."), ExplanationMode.FOLLOW_UP
+    )
+    assert "recommendation_language" in errors
+
+
+def test_alert_draft_may_mention_the_recommendation_noun() -> None:
+    from app.explanation.schemas import ExplanationMode
+
+    errors = _validate_prepared(
+        _prepared_draft("The alert fired; the last recommendation was WATCH."),
+        ExplanationMode.ALERT,
+    )
+    assert errors == []
+
+
+def test_recommendation_draft_may_only_name_its_recorded_decision() -> None:
+    from app.explanation.schemas import ExplanationMode
+    from app.recommendation.schemas import RecommendationDecision as D
+
+    ok = _validate_prepared(
+        _prepared_draft("The engine rated COMI a BUY candidate.", decision=D.BUY),
+        ExplanationMode.RECOMMENDATION,
+        D.BUY,
+    )
+    changed = _validate_prepared(
+        _prepared_draft("You could buy COMI now.", decision=D.WATCH),
+        ExplanationMode.RECOMMENDATION,
+        D.WATCH,
+    )
+    assert ok == []
+    assert "recommendation_language" in changed
+
+
+def test_past_tense_actions_and_buying_pressure() -> None:
+    assert find_recommendation_language("Investors bought and sold; others held.") == [
+        "bought",
+        "held",
+        "sold",
+    ]
+    assert find_recommendation_language("سجل السهم ضغط شراء قوي") == []
+    assert find_recommendation_language("Buying pressure increased.") == []

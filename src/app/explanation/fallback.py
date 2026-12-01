@@ -112,9 +112,18 @@ def _grounded_snapshot_answer(
     indicator_question = bool(
         re.search(r"\b(?:indicator|indicators|rsi|macd|adx|atr|sma)\b|مؤشر|قراءة|قيمة", question)
     )
-    requested: list[tuple[str, Any, str]] = []
+    sentences: list[str] = []
+    seen_tickers: set[str] = set()
+    multi_ticker = len(request.tickers) > 1
 
-    for source_tool, snapshot in _snapshot_payloads(tool_results):
+    for index, (source_tool, snapshot) in enumerate(_snapshot_payloads(tool_results)):
+        ticker = str(
+            snapshot.get("ticker") or request.tickers[min(index, len(request.tickers) - 1)]
+        ).upper()
+        if ticker in seen_tickers:
+            continue  # history rows are newest first; describe the latest only
+        seen_tickers.add(ticker)
+        requested: list[tuple[str, Any, str]] = []
         indicators = snapshot.get("indicators") or {}
         scores = snapshot.get("scores") or {}
         families = scores.get("family_scores") or {}
@@ -185,19 +194,24 @@ def _grounded_snapshot_answer(
             add("RSI14", indicators.get("rsi14", snapshot.get("rsi")))
             add("حالة المخاطر" if is_arabic else "Risk label", snapshot.get("risk_label") or scores.get("risk_label"))
 
-    if not requested:
-        return ""
-    ticker = request.tickers[0]
-    rendered: list[str] = []
-    for label, value, source_tool in requested[:10]:
-        rendered_value = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        facts.append(
-            StockQAFact(label=label, value=rendered_value, source_tool=source_tool)
-        )
-        rendered.append(f"{label}: {rendered_value}")
-    if is_arabic:
-        return f"لقطة {ticker} الفنية المسجلة: " + "، ".join(rendered) + "."
-    return f"Stored technical snapshot for {ticker}: " + "; ".join(rendered) + "."
+        if not requested:
+            continue
+        rendered: list[str] = []
+        for label, value, tool_name in requested[:10]:
+            rendered_value = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            fact_label = f"{ticker} {label}" if multi_ticker else label
+            facts.append(
+                StockQAFact(label=fact_label, value=rendered_value, source_tool=tool_name)
+            )
+            rendered.append(f"{label}: {rendered_value}")
+        if is_arabic:
+            sentences.append(f"لقطة {ticker} الفنية المسجلة: " + "، ".join(rendered) + ".")
+        else:
+            sentences.append(
+                f"Stored technical snapshot for {ticker}: " + "; ".join(rendered) + "."
+            )
+
+    return " ".join(sentences)
 
 
 def _grounded_glossary_answer(
