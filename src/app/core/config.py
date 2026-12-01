@@ -12,10 +12,13 @@ class Settings(BaseSettings):
     news_vector_store_path: str = "./data/chroma"
     news_vector_collection: str = "finmind_news"
 
-    # JWT Authentication
-    jwt_secret_key: str = "finmind-dev-secret-change-in-production"
+    # JWT Authentication. No default: the app refuses to start without a secret.
+    jwt_secret_key: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
+    # Accept the unauthenticated ``X-User-ID`` header as a user identity.
+    # Local development only; never enable in a deployed environment.
+    allow_x_user_id_header: bool = False
 
     # Investor Agent LLM extraction (optional). When ``ollama_base_url`` is unset
     # the interview uses the deterministic keyword extractor only.

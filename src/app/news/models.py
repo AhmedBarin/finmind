@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.companies.models import Company as _Company  # noqa: F401  (registers the FK target)
 from app.db.base import Base
 
 

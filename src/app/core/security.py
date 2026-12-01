@@ -34,6 +34,28 @@ def verify_password(password: str, hashed: str) -> bool:
 # JWT helpers
 # ---------------------------------------------------------------------------
 
+MIN_JWT_SECRET_LENGTH = 32
+
+
+def jwt_secret_problem() -> str | None:
+    """Return why the configured JWT secret is unusable, or ``None`` if it is fine."""
+    secret = settings.jwt_secret_key
+    if secret is None or not secret.get_secret_value().strip():
+        return "JWT_SECRET_KEY is not set"
+    if len(secret.get_secret_value()) < MIN_JWT_SECRET_LENGTH:
+        return f"JWT_SECRET_KEY must be at least {MIN_JWT_SECRET_LENGTH} characters"
+    return None
+
+
+def _jwt_secret() -> str:
+    problem = jwt_secret_problem()
+    if problem is not None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is not configured",
+        )
+    return settings.jwt_secret_key.get_secret_value()
+
 
 def create_access_token(
     data: dict,
@@ -47,7 +69,7 @@ def create_access_token(
     to_encode["exp"] = expire
     return jwt.encode(
         to_encode,
-        settings.jwt_secret_key,
+        _jwt_secret(),
         algorithm=settings.jwt_algorithm,
     )
 
@@ -57,7 +79,7 @@ def decode_access_token(token: str) -> dict:
     try:
         return jwt.decode(
             token,
-            settings.jwt_secret_key,
+            _jwt_secret(),
             algorithms=[settings.jwt_algorithm],
         )
     except jwt.ExpiredSignatureError:

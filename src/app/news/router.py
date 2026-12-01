@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from uuid import UUID
 
@@ -33,6 +34,8 @@ from app.news.groq_client import GroqAnalysisError
 from app.news.schemas import NewsAnalysisRead, NewsArticleRead
 from app.news.service import NewsService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/news",
     tags=["news"],
@@ -53,9 +56,9 @@ async def ask_news_agent(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("News Agent upstream error")
         raise HTTPException(
-            status_code=502,
-            detail=f"News Agent upstream error: {type(exc).__name__}: {exc}",
+            status_code=502, detail="News Agent upstream error"
         ) from exc
 
 

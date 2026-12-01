@@ -11,6 +11,7 @@ from app.api.error_handlers import safe_unhandled_error
 from app.api.middleware import TraceIdMiddleware
 from app.auth.router import router as auth_router
 from app.core.config import settings
+from app.core.security import jwt_secret_problem
 from app.db.session import engine
 from app.explanation.router import router as explanation_router
 from app.explanation.service import ExplanationService
@@ -34,6 +35,9 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    jwt_problem = jwt_secret_problem()
+    if jwt_problem is not None:
+        raise RuntimeError(f"Refusing to start: {jwt_problem}")
     async with AsyncExitStack() as stack:
         checkpointer = await stack.enter_async_context(
             open_postgres_checkpointer(settings.database_url, setup=True)

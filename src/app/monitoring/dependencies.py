@@ -2,7 +2,8 @@
 
 Supports two authentication modes:
 1. ``Authorization: Bearer <JWT>`` – decodes the JWT and extracts ``sub``.
-2. ``X-User-ID`` header – legacy passthrough (backwards-compatible).
+2. ``X-User-ID`` header – unauthenticated legacy passthrough, accepted only
+   when ``ALLOW_X_USER_ID_HEADER`` is enabled (local development).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
+from app.core.config import settings
 from app.core.security import bearer, decode_access_token
 
 
@@ -21,7 +23,7 @@ async def get_current_user_id(
 ) -> UUID:
     """Return the authenticated user's UUID.
 
-    Tries JWT first, then falls back to the legacy ``X-User-ID`` header.
+    Tries JWT first, then (only when enabled) the legacy ``X-User-ID`` header.
     """
     # 1. Try JWT
     if credentials and credentials.scheme.lower() == "bearer":
@@ -34,8 +36,8 @@ async def get_current_user_id(
                 detail="Invalid token payload",
             ) from exc
 
-    # 2. Fall back to X-User-ID header
-    if x_user_id:
+    # 2. Fall back to X-User-ID header (dev only)
+    if x_user_id and settings.allow_x_user_id_header:
         try:
             return UUID(x_user_id)
         except ValueError as exc:
