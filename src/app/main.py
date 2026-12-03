@@ -5,7 +5,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.error_handlers import safe_unhandled_error
 from app.api.middleware import TraceIdMiddleware
@@ -22,6 +23,7 @@ from app.investor.checkpointer import open_postgres_checkpointer
 from app.investor.graph import build_interview_graph
 from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
+from app.market.router import router as market_router
 from app.monitoring.routers import monitoring_router
 from app.monitoring.scheduler import (
     start_monitoring_scheduler,
@@ -111,6 +113,17 @@ app.include_router(technical_router)
 app.include_router(investor_router)
 app.include_router(recommendation_router)
 app.include_router(explanation_router)
+app.include_router(market_router)
+
+
+_WEB_DIR = Path(__file__).parent / "web"
+app.mount("/app", StaticFiles(directory=_WEB_DIR, html=True), name="web")
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> RedirectResponse:
+    """Open the FinMind web app."""
+    return RedirectResponse(url="/app/")
 
 
 _INVESTOR_CHAT_PAGE = Path(__file__).parent / "investor" / "static" / "chat.html"

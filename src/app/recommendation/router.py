@@ -14,8 +14,11 @@ from app.recommendation.decision import evaluate_decision
 from app.recommendation.dependencies import get_recommendation_session
 from app.recommendation.inputs import load_recommendation_inputs
 from app.recommendation.results import build_recommendation_result
+from app.technical_analysis.config import EGX30_TICKERS
 from app.recommendation.schemas import (
     RecommendationAuditRead,
+    RecommendationBatchRequest,
+    RecommendationBatchResponse,
     RecommendationEvaluateRequest,
     RecommendationEvaluationResponse,
     RecommendationHistoryRead,
@@ -51,6 +54,57 @@ async def evaluate_recommendation(
         created_at=audit.created_at,
         result=result,
     )
+
+
+@router.post("/batch", response_model=RecommendationBatchResponse)
+async def evaluate_recommendation_batch(
+    request: RecommendationBatchRequest,
+    user_id: UserId,
+    session: SessionDep,
+) -> RecommendationBatchResponse:
+    """Evaluate several tickers (default: the EGX30 universe) for this user.
+
+    Each result is audited like a single evaluation, except that an existing
+    audit row with exactly the same inputs and outcome (ticker, trading date,
+    snapshot, config, decision, confidence, blockers) is reused instead of duplicated.
+    Re-opening the recommendations screen therefore does not grow the log.
+    """
+    tickers = request.tickers or list(EGX30_TICKERS)
+    evaluations: list[RecommendationEvaluationResponse] = []
+    for ticker in tickers:
+        inputs = await load_recommendation_inputs(
+            session, user_id=user_id, ticker=ticker
+        )
+        evaluation = evaluate_decision(inputs)
+        result = build_recommendation_result(inputs, evaluation)
+        existing = await repository.find_matching_recommendation_logs(
+            session,
+            user_id=user_id,
+            ticker=result.ticker,
+            trading_date=result.trading_date,
+            snapshot_id=result.snapshot_id,
+            config_version=result.config_version,
+            decision=result.decision.value,
+            confidence=result.confidence.value,
+        )
+        # Same outcome for a different reason (for example after a profile
+        # change) must get its own audit row.
+        existing = [row for row in existing if list(row.blockers) == result.reasons]
+        audit = (
+            max(existing, key=lambda row: row.created_at)
+            if existing
+            else await repository.save_recommendation_log(
+                session, user_id=user_id, result=result
+            )
+        )
+        evaluations.append(
+            RecommendationEvaluationResponse(
+                recommendation_id=audit.id,
+                created_at=audit.created_at,
+                result=result,
+            )
+        )
+    return RecommendationBatchResponse(count=len(evaluations), evaluations=evaluations)
 
 
 @router.get("/history", response_model=RecommendationHistoryRead)

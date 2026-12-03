@@ -3,18 +3,20 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from app.companies.catalog import EGX_COMPANIES
+from app.companies.catalog import EGX_COMPANY_SECTORS, all_seed_companies
 from app.companies.models import Company, CompanyAlias
 from app.db.session import SessionLocal, engine
 from app.news.linking import normalize_company_text
 
 
 async def seed_companies() -> tuple[int, int]:
+    """Create or update EGX companies (name and sector) and their aliases."""
     companies_added = 0
     aliases_added = 0
 
     async with SessionLocal() as session, session.begin():
-        for ticker, name_en in EGX_COMPANIES.items():
+        for ticker, name_en in all_seed_companies().items():
+            sector = EGX_COMPANY_SECTORS.get(ticker)
             company = await session.scalar(
                 select(Company).where(
                     Company.exchange == "EGX",
@@ -27,13 +29,17 @@ async def seed_companies() -> tuple[int, int]:
                     exchange="EGX",
                     ticker=ticker,
                     name_en=name_en,
+                    sector=sector,
                     is_active=True,
                 )
                 session.add(company)
                 await session.flush()
                 companies_added += 1
-            elif company.name_en != name_en:
-                company.name_en = name_en
+            else:
+                if company.name_en != name_en:
+                    company.name_en = name_en
+                if sector is not None and company.sector != sector:
+                    company.sector = sector
 
             aliases = (
                 (ticker, "und", "ticker"),

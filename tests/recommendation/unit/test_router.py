@@ -183,3 +183,130 @@ def test_main_app_registers_recommendation_routes() -> None:
     assert "/api/v1/recommendations" in paths
     assert "/api/v1/recommendations/history" in paths
     assert "/api/v1/recommendations/{recommendation_id}" in paths
+
+
+def _patch_engine(monkeypatch, result_factory) -> list[str]:
+    loaded: list[str] = []
+
+    async def fake_load(_session, *, user_id: object, ticker: str):
+        loaded.append(ticker)
+        return ticker
+
+    monkeypatch.setattr(recommendation_router, "load_recommendation_inputs", fake_load)
+    monkeypatch.setattr(recommendation_router, "evaluate_decision", lambda inputs: inputs)
+    monkeypatch.setattr(
+        recommendation_router,
+        "build_recommendation_result",
+        lambda inputs, _evaluation: result_factory(inputs),
+    )
+    return loaded
+
+
+@pytest.mark.asyncio
+async def test_batch_reuses_identical_audit_rows_and_saves_new_ones(monkeypatch) -> None:
+    user_id = uuid4()
+    loaded = _patch_engine(
+        monkeypatch, lambda ticker: _result().model_copy(update={"ticker": ticker})
+    )
+    existing = _audit(user_id=user_id, ticker="COMI.CA")
+    saved: list[str] = []
+
+    async def fake_find(_session, **kwargs):
+        return [existing] if kwargs["ticker"] == "COMI.CA" else []
+
+    async def fake_save(_session, *, user_id: object, result: RecommendationResult):
+        saved.append(result.ticker)
+        return _audit(user_id=user_id, ticker=result.ticker)
+
+    monkeypatch.setattr(
+        recommendation_router.repository, "find_matching_recommendation_logs", fake_find
+    )
+    monkeypatch.setattr(recommendation_router.repository, "save_recommendation_log", fake_save)
+
+    transport = httpx.ASGITransport(app=_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/recommendations/batch",
+            headers={"X-User-ID": str(user_id)},
+            json={"tickers": ["comi.ca", "ETEL.CA", "COMI.CA"]},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert loaded == ["COMI.CA", "ETEL.CA"]
+    assert saved == ["ETEL.CA"]
+    assert body["count"] == 2
+    assert body["evaluations"][0]["recommendation_id"] == str(existing.id)
+
+
+@pytest.mark.asyncio
+async def test_batch_saves_new_row_when_reasons_differ(monkeypatch) -> None:
+    user_id = uuid4()
+    _patch_engine(monkeypatch, lambda ticker: _result().model_copy(update={"ticker": ticker}))
+    stale = _audit(user_id=user_id, blockers=["momentum"])
+    saved: list[str] = []
+
+    async def fake_find(_session, **_kwargs):
+        return [stale]
+
+    async def fake_save(_session, *, user_id: object, result: RecommendationResult):
+        saved.append(result.ticker)
+        return _audit(user_id=user_id)
+
+    monkeypatch.setattr(
+        recommendation_router.repository, "find_matching_recommendation_logs", fake_find
+    )
+    monkeypatch.setattr(recommendation_router.repository, "save_recommendation_log", fake_save)
+
+    transport = httpx.ASGITransport(app=_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/recommendations/batch",
+            headers={"X-User-ID": str(user_id)},
+            json={"tickers": ["COMI.CA"]},
+        )
+
+    assert response.status_code == 200
+    assert saved == ["COMI.CA"]
+
+
+@pytest.mark.asyncio
+async def test_batch_defaults_to_egx30_universe(monkeypatch) -> None:
+    user_id = uuid4()
+    loaded = _patch_engine(
+        monkeypatch, lambda ticker: _result().model_copy(update={"ticker": ticker})
+    )
+
+    async def fake_find(_session, **_kwargs):
+        return []
+
+    async def fake_save(_session, *, user_id: object, result: RecommendationResult):
+        return _audit(user_id=user_id, ticker=result.ticker)
+
+    monkeypatch.setattr(
+        recommendation_router.repository, "find_matching_recommendation_logs", fake_find
+    )
+    monkeypatch.setattr(recommendation_router.repository, "save_recommendation_log", fake_save)
+
+    transport = httpx.ASGITransport(app=_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/recommendations/batch",
+            headers={"X-User-ID": str(user_id)},
+            json={},
+        )
+
+    assert response.status_code == 200
+    assert loaded == list(recommendation_router.EGX30_TICKERS)
+
+
+@pytest.mark.asyncio
+async def test_batch_rejects_empty_ticker_list() -> None:
+    transport = httpx.ASGITransport(app=_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/recommendations/batch",
+            headers={"X-User-ID": str(uuid4())},
+            json={"tickers": ["  "]},
+        )
+    assert response.status_code == 422
