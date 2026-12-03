@@ -20,18 +20,38 @@ docs are at `/docs`.
 
 ## Web app
 
-The UI lives in `src/app/web/`. It is plain HTML, CSS and JavaScript with no build
-step, served by FastAPI from the same origin as the API.
+The UI is a React + TypeScript app in `frontend/`, built with Vite. It uses
+React Router and TanStack Query, and its API types are generated from the
+FastAPI OpenAPI schema.
 
-| File | Purpose |
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173/app/ (proxies the API to :8000)
+npm run build      # writes frontend/dist, which FastAPI serves at /app/
+```
+
+With a build in place, `uv run python -m app.dev_server` serves the whole app at
+<http://127.0.0.1:8000/>. Set `FRONTEND_DIST` to serve a build from somewhere
+else.
+
+| Path | Purpose |
 | --- | --- |
-| `index.html` | App shell |
-| `css/app.css` | Design system (from the approved mockup) |
-| `js/api.js` | API client: auth header, errors, every endpoint path |
-| `js/core.js` | Helpers, icons, chart, drawer, modal, palette, theme |
-| `js/store.js` | Session state, cached loaders, domain labels (decisions, gates, sectors) |
-| `js/views/*.js` | One file per area: auth, interview, home, recs, markets, news, assistant, alerts, profile, admin |
-| `js/main.js` | Navigation and the hash router |
+| `src/api/` | `client.ts` (auth header, errors), `endpoints.ts` (every route), `hooks.ts` (TanStack Query), `schema.d.ts` (generated) |
+| `src/lib/` | Formatting, domain rules mirrored from the backend (decisions, gates, sectors), session, theme |
+| `src/components/` | Layout shell, chart, overlays (toast, drawer, confirm), palette, small UI parts |
+| `src/pages/` | One folder or file per area: auth, interview, home, recs, markets, news, assistant, alerts, profile, admin |
+| `src/styles/app.css` | Design system from the approved mockup |
+
+After changing API contracts, regenerate the types:
+
+```bash
+uv run python scripts/export_openapi.py
+cd frontend && npm run api:types
+```
+
+Checks: `npm run typecheck`, `npm run lint`, `npm test`. CI runs all three plus
+the build (`.github/workflows/frontend.yml`).
 
 Sign-in uses the real JWT auth (`/api/v1/auth`). The Admin area is shown to
 users whose `role` is `admin`.
@@ -70,7 +90,8 @@ handling.
 uv run pytest -q
 ```
 
-The browser end-to-end tests run only when pointed at a running, seeded server:
+The browser end-to-end tests run only when pointed at a running, seeded server
+that serves the built frontend:
 
 ```bash
 FINMIND_E2E_URL=http://127.0.0.1:8000 uv run pytest tests/e2e -q

@@ -1,0 +1,74 @@
+/** Number, date and ticker formatting shared across the app. */
+
+export type Num = number | string | null | undefined;
+
+export const num = (v: Num): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+export const f2 = (v: Num) => {
+  const n = num(v);
+  return n === null ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+export const f1 = (v: Num) => {
+  const n = num(v);
+  return n === null ? '—' : n.toFixed(1);
+};
+export const f0 = (v: Num) => {
+  const n = num(v);
+  return n === null ? '—' : Math.round(n).toLocaleString('en-US');
+};
+export const pct = (v: Num) => {
+  const n = num(v);
+  return n === null ? '—' : `${n >= 0 ? '▲' : '▼'} ${Math.abs(n).toFixed(2)}%`;
+};
+export const dcls = (v: Num): '' | 'pos' | 'neg' => {
+  const n = num(v);
+  return n === null ? '' : n >= 0 ? 'pos' : 'neg';
+};
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** API dates are "2026-12-03" (treated as UTC days) or full ISO timestamps. */
+export const toDate = (v: string | null | undefined): Date | null => {
+  if (!v) return null;
+  const d = new Date(v.length === 10 ? `${v}T00:00:00Z` : v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+export const fd = (v: string | null | undefined) => {
+  const d = toDate(v);
+  return d ? `${String(d.getUTCDate()).padStart(2, '0')} ${MON[d.getUTCMonth()]}` : '—';
+};
+export const fdy = (v: string | null | undefined) => {
+  const d = toDate(v);
+  return d ? `${fd(v)} ${d.getUTCFullYear()}` : '—';
+};
+/** Local date and time for timestamps. */
+export const fdt = (v: string | null | undefined) => {
+  const d = toDate(v);
+  if (!d) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+export const sentence = (s: string | null | undefined) => {
+  const t = String(s ?? '').replace(/_/g, ' ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+export const isArabic = (s: string) => /[؀-ۿ]/.test(s);
+
+/** "COMI.CA" -> "COMI" (companies use bare codes; prices and snapshots use .CA). */
+export const symbolOf = (t: string | null | undefined) => String(t ?? '').toUpperCase().replace(/\.CA$/, '');
+export const tickerOf = (sym: string) => (sym.includes('.') ? sym.toUpperCase() : `${sym.toUpperCase()}.CA`);
+
+export const daysAgoIso = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+export const uuid = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 3) | 8).toString(16);
+      });

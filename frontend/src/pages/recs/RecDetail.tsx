@@ -1,0 +1,158 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ApiError } from '../../api/client';
+import { api } from '../../api/endpoints';
+import { keys, useMarket } from '../../api/hooks';
+import type { Evaluation, Explanation } from '../../api/types';
+import { usePageMeta } from '../../components/Layout';
+import { DecisionPill, ErrorBox, GateList, Icon, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
+import { FAMILIES, gatesFor, HAS_RESULT, NOT_ADVICE, RISK } from '../../lib/domain';
+import { f0, f1, f2, fdy, sentence, symbolOf, tickerOf } from '../../lib/format';
+import { useSession } from '../../lib/session';
+import { useFeedback } from './RecCard';
+
+export function ExplainUnavailable({ error }: { error: unknown }) {
+  return error instanceof ApiError && error.status === 503
+    ? <Notice tone="warn"><b>Explanations are off.</b> The explanation agent needs <code>GROQ_API_KEY</code> on the server. The decision above doesn’t depend on it.</Notice>
+    : <Notice tone="warn">{error instanceof Error ? error.message : 'Unavailable'}</Notice>;
+}
+
+export function RecDetail() {
+  const sym = symbolOf(useParams().symbol);
+  usePageMeta(['Recommendations', sym]);
+  const { profile } = useSession();
+  const market = useMarket();
+  const qc = useQueryClient();
+  const fb = useFeedback(sym);
+  const evaluation = useQuery({
+    queryKey: ['evaluation', sym],
+    queryFn: async () => {
+      const ev = (await api.recs.batch([tickerOf(sym)])).evaluations[0]!;
+      qc.setQueryData<Record<string, Evaluation>>(keys.evaluations, (m) => (m ? { ...m, [sym]: ev } : m));
+      return ev;
+    },
+  });
+  const ev = evaluation.data;
+  const thread = ev ? `rec-${ev.recommendation_id}` : '';
+  const explanation = useQuery({
+    queryKey: ['explanation', ev?.recommendation_id],
+    enabled: !!ev,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: () => api.explain.recommendation(ev!.result, thread),
+  });
+
+  if (evaluation.isPending) return <PageSkeleton />;
+  if (evaluation.error) return <ErrorBox error={evaluation.error} onRetry={() => void evaluation.refetch()} />;
+  const r = ev!.result, has = HAS_RESULT.includes(r.decision), s = market.data?.stocks.find((x) => x.symbol === sym), ind = r.indicators ?? {};
+
+  return (
+    <>
+      <PageHead back={['/recommendations', 'Recommendations']} eyebrow={`${s?.sector ?? 'EGX'} · data ${fdy(r.trading_date)} · record ${ev!.recommendation_id.slice(0, 8)}`}
+        title={s?.name_en ?? sym} lead={has ? 'Why FinMind reached this result, with every input it used.' : 'Why this stock has no recommendation today.'}
+        actions={<>
+          <Link className="btn" to={`/markets/${sym}`}>Stock page</Link>
+          {has && <>
+            <button className={`btn${fb.given === 'good_timing' ? ' on' : ''}`} onClick={() => void fb.send('good_timing')}><Icon name="thumbUp" />Useful</button>
+            <button className={`btn${fb.given === 'not_interested' ? ' on' : ''}`} onClick={() => void fb.send('not_interested')}><Icon name="thumbDn" />Not for me</button>
+          </>}
+        </>} />
+      <section className="surface-main"><Motif />
+        <div className="grid g4 keep2" style={{ alignItems: 'center' }}>
+          <div className="stack" style={{ gap: 10 }}><div className="eyebrow">Decision</div><div><DecisionPill decision={r.decision} large /></div></div>
+          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">Confidence</div><div className="big">{has ? r.confidence : '—'}</div></div>
+          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">Setup score</div><div className="row" style={{ gap: 14 }}>{r.setup_score != null ? <><Ring value={r.setup_score} size={56} stroke={5} /><span className="meta">of 100</span></> : <div className="big">—</div>}</div></div>
+          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">Regime</div><div className="h2">{sentence(r.regime ?? 'Unknown')}</div></div>
+        </div>
+      </section>
+      <div className="grid g2" style={{ alignItems: 'start' }}>
+        <section className="plain"><div className="cardhead"><div><h2 className="h2">Gates</h2><p className="meta">Applied in order. A failed hard gate stops the evaluation.</p></div></div><GateList gates={gatesFor(r, profile)} /></section>
+        <div className="stack" style={{ gap: 'var(--gap)' }}>
+          <section className="plain">
+            <div className="cardhead"><div><h2 className="h2">Family scores</h2><p className="meta">0 to 100 · the marker is your profile’s minimum</p></div></div>
+            {FAMILIES.map(([k, n]) => {
+              const f = r.families[k] ?? {};
+              return (
+                <div className="fam" key={k}><span>{n}</span>
+                  <div className="meter" style={{ position: 'relative' }}>
+                    <i style={{ width: `${Math.max(0, Math.min(100, f.score ?? 0))}%`, background: f.passed ? 'var(--accent)' : 'var(--warn)' }} />
+                    {f.min_required != null && <b style={{ position: 'absolute', top: -3, bottom: -3, width: 2, background: 'var(--ink)', insetInlineStart: `${f.min_required}%` }} />}
+                  </div>
+                  <b className="num" style={{ textAlign: 'end' }}>{f.score != null ? f0(f.score) : '—'}</b>
+                </div>
+              );
+            })}
+          </section>
+          {(r.what_would_change_it?.length ?? 0) > 0 && (
+            <section className="plain"><div className="cardhead"><div><h2 className="h2">What would change it</h2><p className="meta">From the engine’s rules</p></div></div>
+              <ul className="why">{r.what_would_change_it!.map((w) => <li key={w}>{w}</li>)}</ul></section>
+          )}
+          <section className="plain"><div className="cardhead"><div><h2 className="h2">Inputs and versions</h2><p className="meta">Everything needed to reproduce this result</p></div></div>
+            <dl className="kv">
+              <div><dt>Profile</dt><dd>v{profile!.profile_version} · {RISK[profile!.risk_profile]}</dd></div>
+              <div><dt>Snapshot</dt><dd>{r.snapshot_id ? r.snapshot_id.slice(0, 8) : 'None valid'}</dd></div>
+              <div><dt>Data as of</dt><dd>{fdy(r.data_quality.last_price_date)}</dd></div>
+              <div><dt>Data status</dt><dd>{sentence(r.data_quality.price_status)}</dd></div>
+              <div><dt>Configuration</dt><dd>{r.config_version}</dd></div>
+              <div><dt>Close · RSI · ADX</dt><dd>{f2(ind.close)} · {f1(ind.rsi14)} · {f1(ind.adx14)}</dd></div>
+            </dl></section>
+        </div>
+      </div>
+      <section className="plain"><div className="grid g-side" style={{ alignItems: 'start' }}>
+        <div className="stack">
+          <div className="row between"><h2 className="h2">الشرح</h2><span className="pill acc">Explanation agent · Arabic</span></div>
+          {explanation.isPending ? <Skeleton height={90} /> : explanation.error ? <ExplainUnavailable error={explanation.error} /> : <ExplanationText x={explanation.data!} />}
+        </div>
+        <FollowUps ev={ev!} thread={thread} />
+      </div></section>
+      <Notice>{NOT_ADVICE}</Notice>
+    </>
+  );
+}
+
+function ExplanationText({ x }: { x: Explanation }) {
+  return (
+    <>
+      <p className="ar" style={{ fontSize: 17 }}>{x.explanation || x.summary}</p>
+      {x.facts.length > 0 && <ul className="why ar">{x.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
+      {x.limitations.length > 0 && <p className="meta">{x.limitations.join(' ')}</p>}
+      <p className="ar meta">{x.disclaimer}</p>
+    </>
+  );
+}
+
+function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
+  const [log, setLog] = useState<{ q: string; a?: Explanation; err?: unknown }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [log, busy]);
+  const ask = async (q: string) => {
+    setBusy(true);
+    setLog((l) => [...l, { q }]);
+    try {
+      const a = await api.explain.followUp({ question: q, subject_type: 'recommendation', subject_id: ev.recommendation_id, prior_context: { recommendation: ev.result }, thread_id: thread });
+      setLog((l) => [...l.slice(0, -1), { q, a }]);
+    } catch (err) {
+      setLog((l) => [...l.slice(0, -1), { q, err }]);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="stack" style={{ gap: 14 }}>
+      <h3 className="h3">Ask a follow-up</h3>
+      <span className="linkchip"><Icon name="recs" />Linked to this record</span>
+      <div className="chat" ref={box} style={{ maxHeight: 300 }}>
+        {log.map((m, i) => (
+          <div key={i} style={{ display: 'contents' }}>
+            <div className="msg me">{m.q}</div>
+            {m.a && <div className="msg ar">{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
+            {m.err !== undefined && <div className="msg">{m.err instanceof ApiError && m.err.status === 503 ? 'Follow-ups need the explanation agent, which isn’t configured on this server.' : m.err instanceof Error ? m.err.message : 'Failed'}</div>}
+          </div>
+        ))}
+        {busy && <Typing />}
+      </div>
+      <div className="chips">{['What would change this result?', 'Which gate was closest to failing?'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
+      <p className="meta">Follow-ups reuse this result. They never change the decision.</p>
+    </div>
+  );
+}

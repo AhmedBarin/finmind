@@ -1,7 +1,8 @@
 """End-to-end check of the web UI in a real browser.
 
-Opt-in: runs only when FINMIND_E2E_URL points at a running server whose
-database has market data (for example after scripts/seed_demo_market_data.py).
+Opt-in: runs only when FINMIND_E2E_URL points at a running server that serves
+the built React app (frontend/dist) and whose database has market data (for
+example after scripts/seed_demo_market_data.py).
 
     FINMIND_E2E_URL=http://127.0.0.1:8000 uv run pytest tests/e2e -q
 
@@ -21,11 +22,12 @@ BASE = os.environ.get("FINMIND_E2E_URL")
 pytestmark = pytest.mark.skipif(not BASE, reason="FINMIND_E2E_URL is not set")
 
 PAGES = [
-    "home", "recs", "recs-evaluate", "recs-history", "rec-COMI", "markets",
-    "stock-COMI", "stock-COMI-technicals", "stock-COMI-snapshots", "stock-COMI-news",
-    "stock-COMI-ask", "news", "news-search", "news-ask", "assistant", "alerts",
-    "alerts-rules", "profile", "profile-constraints", "profile-history",
-    "profile-audit", "profile-learned", "prefs",
+    "", "recommendations", "recommendations/evaluate", "recommendations/history",
+    "recommendations/stock/COMI", "markets", "markets/COMI", "markets/COMI/technicals",
+    "markets/COMI/snapshots", "markets/COMI/news", "markets/COMI/ask", "news",
+    "news/search", "news/ask", "assistant", "alerts", "alerts/rules", "profile",
+    "profile/constraints", "profile/history", "profile/audit", "profile/learned",
+    "preferences",
 ]
 # Expected while optional services (Groq) are not configured, or before a profile exists.
 ALLOWED_FAILURES = re.compile(r"status of (404|503)|fonts\.g|ERR_FAILED")
@@ -51,7 +53,7 @@ def _watch(page, errors: list[str]) -> None:
 
 def _settle(page) -> None:
     page.wait_for_load_state("networkidle")
-    page.wait_for_function("!document.querySelector('#page .loading-page')", timeout=15000)
+    page.wait_for_function("!document.querySelector('.loading-page')", timeout=15000)
 
 
 def test_signup_interview_confirm_and_every_screen(browser) -> None:
@@ -64,30 +66,31 @@ def test_signup_interview_confirm_and_every_screen(browser) -> None:
     page.fill("#au-email", f"e2e-{uuid.uuid4().hex[:8]}@finmind.dev")
     page.fill("#au-pass", "e2e-pass-1234")
     page.click("#au-submit")
-    page.wait_for_url(re.compile(r"#welcome$"))
+    page.wait_for_url(re.compile(r"/app/welcome$"))
 
-    page.goto(f"{BASE}/app/#interview")
+    page.goto(f"{BASE}/app/interview")
     _settle(page)
     for _ in range(4):
-        page.click("#int-chips [data-opt='0']")
-        page.wait_for_function("!document.querySelector('#int-chat .typing')", timeout=30000)
-    page.click("#int-draft a.btn")
-    page.wait_for_url(re.compile(r"#review$"))
+        with page.expect_response("**/interview/message", timeout=60000):
+            page.click("#int-chips [data-opt='0']")
+        page.wait_for_function("!document.querySelector('.chat .typing')", timeout=30000)
+    page.click("#to-review")
+    page.wait_for_url(re.compile(r"/app/review$"))
     _settle(page)
     page.click('[data-chips="excluded_sectors"] [data-sec="Tobacco"]')
     page.click("#rv-confirm")
-    page.wait_for_url(re.compile(r"#recs$"), timeout=30000)
+    page.wait_for_url(re.compile(r"/app/recommendations"), timeout=30000)
     _settle(page)
     assert page.locator("#recs-grid .rcard").count() + page.locator(".li").count() > 0
 
     for h in PAGES:
-        page.goto(f"{BASE}/app/#{h}")
+        page.goto(f"{BASE}/app/{h}")
         _settle(page)
-        assert page.locator(".errorbox").count() == 0, f"error box on #{h}"
-        assert page.locator("#page h1").count() == 1, f"no page title on #{h}"
+        assert page.locator(".errorbox").count() == 0, f"error box on /{h}"
+        assert page.locator("main h1").count() == 1, f"no page title on /{h}"
 
     # Create an alert rule, then delete it.
-    page.goto(f"{BASE}/app/#alerts-rules")
+    page.goto(f"{BASE}/app/alerts/rules")
     _settle(page)
     page.click("#rule-new")
     page.click("#rb-save")
@@ -97,12 +100,12 @@ def test_signup_interview_confirm_and_every_screen(browser) -> None:
     page.wait_for_selector("text=No rules yet")
 
     # Edit constraints -> new profile version.
-    page.goto(f"{BASE}/app/#profile-constraints")
+    page.goto(f"{BASE}/app/profile/constraints")
     _settle(page)
-    page.click('[data-cs="excluded_sectors"] [data-sec="Energy"]')
+    page.click('[data-chips="excluded_sectors"] [data-sec="Energy"]')
     page.click("#cs-save")
     page.click("#modal-ok")
-    page.wait_for_url(re.compile(r"#profile-history$"))
+    page.wait_for_url(re.compile(r"/app/profile/history$"))
     _settle(page)
     assert page.locator(".timeline .tl").count() >= 2
 
@@ -119,10 +122,10 @@ def test_mobile_layout_and_dark_theme(browser) -> None:
     page.fill("#au-email", f"m-{uuid.uuid4().hex[:8]}@finmind.dev")
     page.fill("#au-pass", "e2e-pass-1234")
     page.click("#au-submit")
-    page.wait_for_url(re.compile(r"#welcome$"))
-    page.goto(f"{BASE}/app/#home")
+    page.wait_for_url(re.compile(r"/app/welcome$"))
+    page.goto(f"{BASE}/app/")
     _settle(page)
-    assert page.locator("#bottombar").is_visible()
+    assert page.locator(".bottombar").is_visible()
     width = page.evaluate("document.documentElement.scrollWidth")
     assert width <= 392, f"horizontal overflow: {width}px"
     assert errors == []

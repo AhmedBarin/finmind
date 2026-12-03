@@ -1,0 +1,194 @@
+/** App shell (sidebar, top bar, bottom bar, palette) and the onboarding shell. */
+import { createContext, useContext, useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useAlerts, useMarket } from '../api/hooks';
+import { RISK } from '../lib/domain';
+import { fd } from '../lib/format';
+import { initials, useSession } from '../lib/session';
+import { useTheme } from '../lib/theme';
+import { useOverlays } from './overlays';
+import { Palette } from './Palette';
+import { Icon, Logo, Wordmark } from './ui';
+import type { IconName } from './icon-paths';
+
+type NavItem = [to: string, label: string, icon: IconName, locked?: boolean];
+const NAV: [string, NavItem[]][] = [
+  ['Workspace', [['/', 'Home', 'home'], ['/recommendations', 'Recommendations', 'recs', true], ['/assistant', 'Assistant', 'asst']]],
+  ['Markets', [['/markets', 'Markets', 'markets', true], ['/news', 'News', 'news'], ['/alerts', 'Alerts', 'bell', true]]],
+  ['Account', [['/profile', 'Profile', 'user'], ['/interview', 'Interview', 'chat'], ['/preferences', 'Preferences', 'sliders']]],
+];
+const ADMIN: [string, NavItem[]] = ['Admin', [['/admin', 'Admin', 'admin']]];
+
+function useRail() {
+  const [pin, setPin] = useState<boolean | null>(() => {
+    try { const v = localStorage.getItem('fm-rail'); return v === null ? null : v === '1'; } catch { return null; }
+  });
+  const [wide, setWide] = useState(() => innerWidth >= 1200);
+  useEffect(() => {
+    const on = () => setWide(innerWidth >= 1200);
+    addEventListener('resize', on);
+    return () => removeEventListener('resize', on);
+  }, []);
+  const open = wide && (pin ?? true);
+  const toggle = () => {
+    const next = !open;
+    setPin(next);
+    try { localStorage.setItem('fm-rail', next ? '1' : '0'); } catch { /* ignore */ }
+    setTimeout(() => dispatchEvent(new Event('resize')), 280);
+  };
+  return { open, toggle };
+}
+
+function NavEntry({ item, unread }: { item: NavItem; unread: number }) {
+  const { profile } = useSession();
+  const [to, label, icon, lockable] = item;
+  const locked = !profile && lockable;
+  return (
+    <NavLink to={to} end={to === '/'} className={`nav${locked ? ' locked' : ''}`} title={locked ? `${label} (confirm your profile to unlock)` : label}>
+      <Icon name={icon} /><span className="lbl">{label}</span>
+      {locked && <Icon name="lock" className="i lock" />}
+      {!locked && to === '/alerts' && unread > 0 && <span className="count">{unread}</span>}
+    </NavLink>
+  );
+}
+
+export function AppShell() {
+  const [crumbs, setCrumbs] = useState<string[]>([]);
+  const { user, profile, isAdmin, signOut } = useSession();
+  const market = useMarket();
+  const alerts = useAlerts(!!profile);
+  const theme = useTheme();
+  const rail = useRail();
+  const { openDrawer } = useOverlays();
+  const [pal, setPal] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const loc = useLocation();
+  const unread = (alerts.data ?? []).filter((a) => !a.acknowledged_at).length;
+  const groups = isAdmin ? [...NAV, ADMIN] : NAV;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement as HTMLElement | null)?.tagName ?? '');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal((p) => !p); }
+      else if (e.key === 'Escape') { setPal(false); setMenu(false); }
+      else if (e.key === '[' && !typing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); rail.toggle(); }
+    };
+    const onScroll = () => setScrolled(scrollY > 8);
+    document.addEventListener('keydown', onKey);
+    addEventListener('scroll', onScroll, { passive: true });
+    return () => { document.removeEventListener('keydown', onKey); removeEventListener('scroll', onScroll); };
+  }, [rail]);
+  useEffect(() => { setMenu(false); setPal(false); scrollTo({ top: 0 }); }, [loc.pathname]);
+
+  const m = market.data;
+  const fresh = m ? m.stocks.filter((s) => s.sessions_behind === 0).length : 0;
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+  return (
+    <>
+      <div className="ambient" aria-hidden="true" />
+      <div className={`app${rail.open ? ' rail-open' : ''}`} data-shell="app">
+        <aside className="side" aria-label="Main navigation">
+          <div className="brand"><Logo /><Wordmark />
+            <button className="iconbtn railpin" onClick={rail.toggle} aria-pressed={rail.open} aria-label={rail.open ? 'Collapse sidebar ([)' : 'Keep sidebar open ([)'}><Icon name="pin" /></button>
+          </div>
+          {groups.map(([g, items]) => (
+            <div key={g} style={{ display: 'contents' }}>
+              <div className="navlabel">{g}</div>
+              {items.map((i) => <NavEntry key={i[0]} item={i} unread={unread} />)}
+            </div>
+          ))}
+          <div className="side-foot">
+            <span className="avatar">{initials(user)}</span>
+            <div><b>{user?.full_name || user?.email}</b><span>{profile ? `Profile v${profile.profile_version} · ${RISK[profile.risk_profile]}` : 'Profile not confirmed'}</span></div>
+          </div>
+        </aside>
+        <div className="main">
+          <header className={`topbar${scrolled ? ' scrolled' : ''}`}>
+            <div className="crumbs"><Crumbs items={crumbs} /></div>
+            <div className="spacer" />
+            <button className="search" onClick={() => setPal(true)} aria-label="Search stocks and pages">
+              <Icon name="search" /><span>Search stocks, pages, alerts</span><kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
+            </button>
+            {m?.as_of && (
+              <span className="datachip" title="Latest stored end-of-day close">
+                <i className={`dot ${fresh === m.count ? 'pos' : 'warn'}`} />Data {fd(m.as_of)} · {fresh}/{m.count} fresh
+              </span>
+            )}
+            <button className="iconbtn" id="theme-btn" onClick={theme.toggle} aria-label="Switch light or dark mode">
+              {theme.dark
+                ? <svg className="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                : <svg className="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>}
+            </button>
+            <Link className="iconbtn" to="/alerts" aria-label="Alerts"><Icon name="bell" />{profile && unread > 0 && <span className="badge">{unread}</span>}</Link>
+            <div className="rel">
+              <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label="Account menu" onClick={() => setMenu((v) => !v)}>{initials(user)}</button>
+              <div className="menu" hidden={!menu}>
+                <div className="who"><b>{user?.full_name}</b>{user?.email}</div><hr />
+                <Link to="/profile"><Icon name="user" />Profile</Link><Link to="/preferences"><Icon name="sliders" />Preferences</Link><hr />
+                <button onClick={signOut}><Icon name="out" />Sign out</button>
+              </div>
+            </div>
+          </header>
+          <main className="page" tabIndex={-1}><CrumbCtx.Provider value={setCrumbs}><Outlet /></CrumbCtx.Provider></main>
+        </div>
+        <nav className="bottombar" aria-label="Main navigation">
+          {([['/', 'Home', 'home'], ['/recommendations', 'Picks', 'recs', true], ['/markets', 'Markets', 'markets', true], ['/alerts', 'Alerts', 'bell', true]] as NavItem[]).map((i) => <NavEntry key={i[0]} item={i} unread={unread} />)}
+          <button className="nav" onClick={() => openDrawer('Menu', (
+            <div className="stack" style={{ gap: 4 }}>
+              {groups.flatMap(([, items]) => items).map(([to, label, icon]) => (
+                <Link key={to} className="btn ghost" style={{ justifyContent: 'flex-start', height: 52 }} to={to}><Icon name={icon} />{label}</Link>
+              ))}
+            </div>
+          ))}><Icon name="more" /><span className="lbl">More</span></button>
+        </nav>
+      </div>
+      {pal && <div className="scrim open" onClick={() => setPal(false)} />}
+      <Palette open={pal} onClose={() => setPal(false)} />
+      {menu && <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onClick={() => setMenu(false)} />}
+    </>
+  );
+}
+
+const STEPS: [string, string][] = [['Account', '/login'], ['Welcome', '/welcome'], ['Interview', '/interview'], ['Review', '/review']];
+export function OnboardingShell() {
+  const { signOut } = useSession();
+  const loc = useLocation();
+  const idx = STEPS.findIndex((s) => s[1] === loc.pathname);
+  return (
+    <>
+      <div className="ambient" aria-hidden="true" />
+      <div className="app" data-shell="onb">
+        <header className="onbbar">
+          <div className="row" style={{ gap: 12 }}><Logo ink /><Wordmark color="var(--ink)" height={16} /></div>
+          <ol className="stepper" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {STEPS.map(([label], i) => (
+              <li key={label} style={{ display: 'contents' }}>
+                {i > 0 && <span className="bar" aria-hidden="true" />}
+                <span className={`st ${i < idx ? 'done' : i === idx ? 'cur' : ''}`} aria-current={i === idx ? 'step' : undefined}><i>{i < idx ? '✓' : i + 1}</i><span>{label}</span></span>
+              </li>
+            ))}
+          </ol>
+          <button className="btn ghost sm" onClick={signOut}>Sign out</button>
+        </header>
+        <div className="main"><main className="page" tabIndex={-1}><Outlet /></main></div>
+      </div>
+    </>
+  );
+}
+
+const CrumbCtx = createContext<(c: string[]) => void>(() => {});
+/** Each page names itself: breadcrumbs in the top bar and the document title. */
+export function usePageMeta(crumbs: string[]) {
+  const set = useContext(CrumbCtx);
+  const key = crumbs.join('\u0000');
+  useEffect(() => {
+    set(key.split('\u0000'));
+    document.title = `${crumbs[crumbs.length - 1] ?? 'FinMind'} · FinMind Workspace`;
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+const Crumbs = ({ items }: { items: string[] }) => (
+  <>{items.map((c, i) => i === items.length - 1 ? <b key={i}>{c}</b> : <span key={i} style={{ display: 'contents' }}><span>{c}</span><span aria-hidden="true">/</span></span>)}</>
+);
