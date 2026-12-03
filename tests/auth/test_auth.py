@@ -319,6 +319,10 @@ async def test_google_oauth_providers_and_callback_flow(transport, monkeypatch):
         assert location.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
         query = parse_qs(urlparse(location).query)
         state = query["state"][0]
+        set_cookie_header = start_resp.headers.get("set-cookie", "").lower()
+        assert "finmind_oauth_nonce=" in set_cookie_header
+        assert "httponly" in set_cookie_header
+        assert "samesite=lax" in set_cookie_header
 
         google_email = f"guser_{_UNIQUE}@gmail.com"
         google_sub = f"sub_{_UNIQUE}"
@@ -349,6 +353,16 @@ async def test_google_oauth_providers_and_callback_flow(transport, monkeypatch):
         assert frag["new"] == ["1"]
         jwt_token = frag["token"][0]
 
+        # Cookie was cleared on callback completion, so replaying the callback URL fails.
+        replay_resp = await client.get(
+            "/api/v1/auth/google/callback",
+            params={"code": "auth-code-123", "state": state},
+            follow_redirects=False,
+        )
+        assert replay_resp.status_code == 302
+        replay_frag = parse_qs(urlparse(replay_resp.headers["location"]).fragment)
+        assert "oauth_error" in replay_frag
+
         me_resp = await client.get(
             "/api/v1/auth/me",
             headers={"Authorization": f"Bearer {jwt_token}"},
@@ -365,6 +379,134 @@ async def test_google_oauth_providers_and_callback_flow(transport, monkeypatch):
         assert pw_login.status_code == 401
 
         # Clean up created Google user.
+        del_resp = await client.delete(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+        )
+        assert del_resp.status_code == 204
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_google_oauth_rejects_missing_or_mismatched_state_cookie(transport, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from pydantic import SecretStr
+    from app.auth import router as auth_router
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "google_client_id", "test-google-client-id")
+    monkeypatch.setattr(settings, "google_client_secret", SecretStr("test-google-secret"))
+    monkeypatch.setattr(settings, "google_redirect_uri", None)
+
+    exchange_called = False
+
+    async def fail_if_called(**kwargs) -> dict:  # noqa: ARG001
+        nonlocal exchange_called
+        exchange_called = True
+        return {}
+
+    monkeypatch.setattr(auth_router, "_exchange_google_code", fail_if_called)
+
+    async with AsyncClient(transport=transport, base_url=BASE) as attacker:
+        start_a = await attacker.get("/api/v1/auth/google/login", follow_redirects=False)
+        attacker_state = parse_qs(urlparse(start_a.headers["location"]).query)["state"][0]
+
+    # Victim browser has no OAuth nonce cookie.
+    async with AsyncClient(transport=transport, base_url=BASE) as victim_no_cookie:
+        resp_missing = await victim_no_cookie.get(
+            "/api/v1/auth/google/callback",
+            params={"code": "code-1", "state": attacker_state},
+            follow_redirects=False,
+        )
+        assert resp_missing.status_code == 302
+        assert "oauth_error" in parse_qs(urlparse(resp_missing.headers["location"]).fragment)
+
+    # Victim browser started its own flow (different nonce cookie) but receives attacker's state.
+    async with AsyncClient(transport=transport, base_url=BASE) as victim_other_cookie:
+        await victim_other_cookie.get("/api/v1/auth/google/login", follow_redirects=False)
+        resp_mismatch = await victim_other_cookie.get(
+            "/api/v1/auth/google/callback",
+            params={"code": "code-1", "state": attacker_state},
+            follow_redirects=False,
+        )
+        assert resp_mismatch.status_code == 302
+        assert "oauth_error" in parse_qs(urlparse(resp_mismatch.headers["location"]).fragment)
+
+    assert exchange_called is False
+
+
+@pytest.mark.asyncio
+async def test_google_linking_clears_existing_local_password(transport, monkeypatch):
+    from urllib.parse import parse_qs, urlparse
+    from pydantic import SecretStr
+    from app.auth import router as auth_router
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "google_client_id", "test-google-client-id")
+    monkeypatch.setattr(settings, "google_client_secret", SecretStr("test-google-secret"))
+    monkeypatch.setattr(settings, "google_redirect_uri", None)
+
+    victim_email = f"prehijack_{_UNIQUE}@gmail.com"
+    google_sub = f"sub_link_{_UNIQUE}"
+
+    async with AsyncClient(transport=transport, base_url=BASE) as client:
+        reg_resp = await client.post(
+            "/api/v1/auth/register",
+            json={"email": victim_email, "password": _PASSWORD, "full_name": "Victim"},
+        )
+        assert reg_resp.status_code == 201
+        user_id = reg_resp.json()["id"]
+
+        # Local password works prior to Google linking.
+        pre_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": victim_email, "password": _PASSWORD},
+        )
+        assert pre_login.status_code == 200
+
+        async def fake_exchange(*, code: str, redirect_uri: str) -> dict:  # noqa: ARG001
+            return {"access_token": "google-access-token"}
+
+        async def fake_userinfo(*, access_token: str) -> dict:  # noqa: ARG001
+            return {
+                "sub": google_sub,
+                "email": victim_email,
+                "email_verified": True,
+                "name": "Real Owner",
+            }
+
+        monkeypatch.setattr(auth_router, "_exchange_google_code", fake_exchange)
+        monkeypatch.setattr(auth_router, "_fetch_google_userinfo", fake_userinfo)
+
+        start_resp = await client.get("/api/v1/auth/google/login", follow_redirects=False)
+        state = parse_qs(urlparse(start_resp.headers["location"]).query)["state"][0]
+
+        cb_resp = await client.get(
+            "/api/v1/auth/google/callback",
+            params={"code": "auth-code-link", "state": state},
+            follow_redirects=False,
+        )
+        assert cb_resp.status_code == 302
+        frag = parse_qs(urlparse(cb_resp.headers["location"]).fragment)
+        assert frag["new"] == ["0"]
+        jwt_token = frag["token"][0]
+
+        me_resp = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {jwt_token}"},
+        )
+        assert me_resp.status_code == 200
+        assert me_resp.json()["id"] == user_id
+        assert me_resp.json()["auth_provider"] == "google"
+
+        # Pre-registered password must no longer grant access.
+        post_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": victim_email, "password": _PASSWORD},
+        )
+        assert post_login.status_code == 401
+
         del_resp = await client.delete(
             "/api/v1/auth/me",
             headers={"Authorization": f"Bearer {jwt_token}"},

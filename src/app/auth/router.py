@@ -43,6 +43,9 @@ _auth_bearer = HTTPBearer()
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 _GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+_GOOGLE_STATE_COOKIE = "finmind_oauth_nonce"
+_GOOGLE_STATE_COOKIE_PATH = "/api/v1/auth/google"
+_GOOGLE_STATE_MAX_AGE = 600
 
 
 async def _get_authenticated_user_id(
@@ -68,11 +71,28 @@ def _safe_app_next(value: str | None) -> str:
     return "/app/"
 
 
-def _google_error_redirect(message: str) -> RedirectResponse:
-    return RedirectResponse(
+def _is_https_request(request: Request) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or forwarded_proto == "https"
+
+
+def _clear_oauth_cookie(response: RedirectResponse, request: Request) -> RedirectResponse:
+    response.delete_cookie(
+        key=_GOOGLE_STATE_COOKIE,
+        path=_GOOGLE_STATE_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+    )
+    return response
+
+
+def _google_error_redirect(message: str, request: Request | None = None) -> RedirectResponse:
+    resp = RedirectResponse(
         url=f"/app/login#{urlencode({'oauth_error': message})}",
         status_code=status.HTTP_302_FOUND,
     )
+    return _clear_oauth_cookie(resp, request) if request is not None else resp
 
 
 async def _exchange_google_code(*, code: str, redirect_uri: str) -> dict:
@@ -179,12 +199,13 @@ async def google_login(
     callback_url = settings.google_redirect_uri or str(
         request.url_for("google_callback")
     )
+    nonce = secrets.token_urlsafe(16)
     state = create_access_token(
         {
             "typ": "google_oauth",
             "redirect_uri": callback_url,
             "next": _safe_app_next(next_path),
-            "nonce": secrets.token_urlsafe(16),
+            "nonce": nonce,
         },
         expires_delta=timedelta(minutes=10),
     )
@@ -198,14 +219,25 @@ async def google_login(
             "prompt": "select_account",
         }
     )
-    return RedirectResponse(
+    response = RedirectResponse(
         url=f"{_GOOGLE_AUTH_URL}?{params}",
         status_code=status.HTTP_302_FOUND,
     )
+    response.set_cookie(
+        key=_GOOGLE_STATE_COOKIE,
+        value=nonce,
+        max_age=_GOOGLE_STATE_MAX_AGE,
+        path=_GOOGLE_STATE_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+    )
+    return response
 
 
 @router.get("/google/callback", name="google_callback")
 async def google_callback(
+    request: Request,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
@@ -213,33 +245,47 @@ async def google_callback(
 ) -> RedirectResponse:
     """Handle Google OAuth callback, create/link user, and redirect with FinMind JWT."""
     if error:
-        return _google_error_redirect("Google sign-in was cancelled or denied.")
+        return _google_error_redirect("Google sign-in was cancelled or denied.", request)
     if not _google_configured():
-        return _google_error_redirect("Google sign-in is not configured on this server.")
+        return _google_error_redirect("Google sign-in is not configured on this server.", request)
     if not code or not state:
-        return _google_error_redirect("Invalid Google callback parameters.")
+        return _google_error_redirect("Invalid Google callback parameters.", request)
 
     try:
         state_payload = decode_access_token(state)
     except HTTPException:
-        return _google_error_redirect("Google sign-in session expired. Please try again.")
+        return _google_error_redirect("Google sign-in session expired. Please try again.", request)
 
     if state_payload.get("typ") != "google_oauth":
-        return _google_error_redirect("Invalid Google sign-in state.")
+        return _google_error_redirect("Invalid Google sign-in state.", request)
+
+    cookie_nonce = request.cookies.get(_GOOGLE_STATE_COOKIE)
+    state_nonce = state_payload.get("nonce")
+    if (
+        not isinstance(cookie_nonce, str)
+        or not isinstance(state_nonce, str)
+        or not cookie_nonce
+        or not state_nonce
+        or not secrets.compare_digest(cookie_nonce, state_nonce)
+    ):
+        return _google_error_redirect(
+            "Google sign-in session could not be verified. Please try again.",
+            request,
+        )
 
     redirect_uri = str(state_payload.get("redirect_uri") or "")
     safe_next = _safe_app_next(state_payload.get("next"))
     if not redirect_uri:
-        return _google_error_redirect("Missing Google redirect URI.")
+        return _google_error_redirect("Missing Google redirect URI.", request)
 
     try:
         token_data = await _exchange_google_code(code=code, redirect_uri=redirect_uri)
         google_access_token = token_data.get("access_token")
         if not google_access_token:
-            return _google_error_redirect("Google did not return an access token.")
+            return _google_error_redirect("Google did not return an access token.", request)
         userinfo = await _fetch_google_userinfo(access_token=str(google_access_token))
     except httpx.HTTPError:
-        return _google_error_redirect("Could not verify your Google account. Try again.")
+        return _google_error_redirect("Could not verify your Google account. Try again.", request)
 
     sub = str(userinfo.get("sub") or "").strip()
     email = str(userinfo.get("email") or "").strip().lower()
@@ -248,7 +294,7 @@ async def google_callback(
     clean_name = str(name).strip()[:100] if name and str(name).strip() else None
 
     if not sub or not email or not email_verified:
-        return _google_error_redirect("Google account must have a verified email address.")
+        return _google_error_redirect("Google account must have a verified email address.", request)
 
     user = (
         await session.execute(select(User).where(User.google_sub == sub))
@@ -261,6 +307,9 @@ async def google_callback(
         ).scalar_one_or_none()
         if user is not None:
             user.google_sub = sub
+            # Drop any unverified local password so a pre-registered password cannot retain access.
+            user.hashed_password = None
+            user.auth_provider = "google"
             if not user.full_name and clean_name:
                 user.full_name = clean_name
         else:
@@ -276,7 +325,7 @@ async def google_callback(
             is_new = True
 
     if not user.is_active:
-        return _google_error_redirect("This account is inactive.")
+        return _google_error_redirect("This account is inactive.", request)
 
     await session.commit()
     await session.refresh(user)
@@ -289,7 +338,8 @@ async def google_callback(
             "next": safe_next,
         }
     )
-    return RedirectResponse(url=f"/app/login#{fragment}", status_code=status.HTTP_302_FOUND)
+    response = RedirectResponse(url=f"/app/login#{fragment}", status_code=status.HTTP_302_FOUND)
+    return _clear_oauth_cookie(response, request)
 
 
 @router.get("/me", response_model=UserResponse)
