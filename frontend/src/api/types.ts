@@ -4,6 +4,8 @@ import type { components } from './schema';
 type S = components['schemas'];
 
 export type User = S['UserResponse'];
+export type UserUpdate = S['UserUpdateRequest'];
+export type AuthProviders = S['AuthProvidersResponse'];
 export type Token = S['TokenResponse'];
 
 export type Profile = S['InvestorProfilePayload'];

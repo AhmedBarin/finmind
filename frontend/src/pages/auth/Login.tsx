@@ -1,13 +1,25 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { api } from '../../api/endpoints';
 import { useOverlays } from '../../components/overlays';
 import { Logo, Motif, Wordmark } from '../../components/ui';
 import { useSession } from '../../lib/session';
+import { AuthShowcase } from './AuthShowcase';
+
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.64v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.9Z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.96H1.27v3.12A12 12 0 0 0 12 24Z" />
+      <path fill="#FBBC05" d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4.01-3.12Z" />
+      <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4.01 3.12C6.23 6.88 8.88 4.77 12 4.77Z" />
+    </svg>
+  );
+}
 
 export function Login() {
-  const { signIn } = useSession();
+  const { signIn, signInWithToken } = useSession();
   const { toast } = useOverlays();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'signin' | 'create'>('signin');
@@ -18,8 +30,47 @@ export function Login() {
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [pointer, setPointer] = useState({ x: 0, y: 0 });
   const create = mode === 'create';
   document.title = 'FinMind Workspace';
+
+  function handleBrandMove(e: MouseEvent<HTMLElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const y = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    setPointer({ x, y });
+  }
+
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash || hash.length < 2) return;
+    const params = new URLSearchParams(hash.slice(1));
+    const token = params.get('token');
+    const oauthError = params.get('oauth_error');
+    const isNew = params.get('new') === '1';
+    const nextPath = params.get('next');
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+
+    if (oauthError) {
+      setError(oauthError);
+      return;
+    }
+    if (token) {
+      setGoogleBusy(true);
+      void signInWithToken(token, true)
+        .then((loadedProfile) => {
+          toast('Signed in with Google.');
+          const dest = isNew || !loadedProfile ? '/welcome' : (nextPath?.replace(/^\/app/, '') || '/');
+          navigate(dest, { replace: true });
+        })
+        .catch((err) => {
+          setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+        })
+        .finally(() => setGoogleBusy(false));
+    }
+  }, [navigate, signInWithToken, toast]);
 
   const bad = { name: create && !name.trim(), email: !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()), password: password.length < 8 };
 
@@ -44,20 +95,44 @@ export function Login() {
     }
   }
 
+  async function continueWithGoogle() {
+    setGoogleBusy(true);
+    setError(null);
+    try {
+      const providers = await api.auth.providers();
+      if (!providers.google) {
+        setError('Google sign-in is not configured on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env and restart the backend.');
+        setGoogleBusy(false);
+        return;
+      }
+      window.location.assign('/api/v1/auth/google/login?next=/app/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not check Google sign-in availability.');
+      setGoogleBusy(false);
+    }
+  }
+
   return (
     <>
       <div className="ambient" aria-hidden="true" />
       <div className="app" data-shell="auth">
         <div className="main"><main className="page">
           <div className="auth">
-            <section className="auth-brand" aria-label="About FinMind" style={{ color: 'var(--side-hi)' }}>
+            <section
+              className="auth-brand"
+              aria-label="About FinMind"
+              style={{ color: 'var(--side-hi)' }}
+              onMouseMove={handleBrandMove}
+              onMouseLeave={() => setPointer({ x: 0, y: 0 })}
+            >
               <div className="glow" /><div className="glow2" /><Motif />
               <div className="row" style={{ gap: 14, position: 'relative' }}><Logo /><Wordmark height={20} /></div>
-              <div style={{ position: 'relative' }}>
+              <div className="auth-copy" style={{ position: 'relative' }}>
                 <div className="eyebrow" style={{ color: 'var(--accent-2)' }}>For investors on the Egyptian Exchange</div>
                 <h1 style={{ marginTop: 16 }}>See the EGX through your own profile.</h1>
                 <p>FinMind interviews you in Arabic, checks every stock against fixed technical and profile rules, and explains each result with the data it used.</p>
               </div>
+              <AuthShowcase pointer={pointer} />
               <div className="props">
                 <div><b>Profile first</b><span>A short interview in Arabic decides what fits you.</span></div>
                 <div><b>Rules, not hunches</b><span>Data quality, liquidity and risk gates run before any score.</span></div>
@@ -74,6 +149,10 @@ export function Login() {
                 <button data-auth="signin" aria-pressed={!create} onClick={() => { setMode('signin'); setError(null); }}>Sign in</button>
                 <button data-auth="create" aria-pressed={create} onClick={() => { setMode('create'); setError(null); }}>Create account</button>
               </div>
+              <button className="btn lg block" type="button" id="au-google" onClick={() => void continueWithGoogle()} disabled={busy || googleBusy} aria-busy={googleBusy}>
+                <GoogleMark />{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
+              </button>
+              <div className="or">or</div>
               <form className="stack" style={{ gap: 18 }} noValidate onSubmit={submit}>
                 {create && (
                   <div className="field"><label htmlFor="au-name">Full name</label>
@@ -90,7 +169,7 @@ export function Login() {
                   <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--ink)' }} /> Keep me signed in on this device
                 </label>
                 {error && <p className="formerr" role="alert">{error}</p>}
-                <button className="btn primary lg block" type="submit" id="au-submit" disabled={busy} aria-busy={busy}>{create ? 'Create account' : 'Sign in'}</button>
+                <button className="btn primary lg block" type="submit" id="au-submit" disabled={busy || googleBusy} aria-busy={busy}>{create ? 'Create account' : 'Sign in'}</button>
               </form>
               <p className="meta" style={{ textAlign: 'center', borderTop: '1px solid var(--line)', paddingTop: 20 }}>FinMind gives information, not personal investment advice.</p>
             </div></section>

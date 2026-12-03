@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     # Local development only; never enable in a deployed environment.
     allow_x_user_id_header: bool = False
 
+    # Google OAuth 2.0 (optional; enables "Continue with Google" sign-in)
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str | None = None
+
     # Investor Agent LLM extraction (optional). When ``ollama_base_url`` is unset
     # the interview uses the deterministic keyword extractor only.
     ollama_base_url: str | None = None

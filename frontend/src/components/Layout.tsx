@@ -1,5 +1,5 @@
 /** App shell (sidebar, top bar, bottom bar, palette) and the onboarding shell. */
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAlerts, useMarket } from '../api/hooks';
 import { RISK } from '../lib/domain';
@@ -59,9 +59,10 @@ export function AppShell() {
   const alerts = useAlerts(!!profile);
   const theme = useTheme();
   const rail = useRail();
-  const { openDrawer } = useOverlays();
+  const { openDrawer, closeDrawer } = useOverlays();
   const [pal, setPal] = useState(false);
   const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const loc = useLocation();
   const unread = (alerts.data ?? []).filter((a) => !a.acknowledged_at).length;
@@ -79,6 +80,14 @@ export function AppShell() {
     addEventListener('scroll', onScroll, { passive: true });
     return () => { document.removeEventListener('keydown', onKey); removeEventListener('scroll', onScroll); };
   }, [rail]);
+  useEffect(() => {
+    if (!menu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [menu]);
   useEffect(() => { setMenu(false); setPal(false); scrollTo({ top: 0 }); }, [loc.pathname]);
 
   const m = market.data;
@@ -122,12 +131,13 @@ export function AppShell() {
                 : <svg className="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>}
             </button>
             <Link className="iconbtn" to="/alerts" aria-label="Alerts"><Icon name="bell" />{profile && unread > 0 && <span className="badge">{unread}</span>}</Link>
-            <div className="rel">
+            <div className="rel" ref={menuRef}>
               <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label="Account menu" onClick={() => setMenu((v) => !v)}>{initials(user)}</button>
               <div className="menu" hidden={!menu}>
                 <div className="who"><b>{user?.full_name}</b>{user?.email}</div><hr />
-                <Link to="/profile"><Icon name="user" />Profile</Link><Link to="/preferences"><Icon name="sliders" />Preferences</Link><hr />
-                <button onClick={signOut}><Icon name="out" />Sign out</button>
+                <Link to="/profile" onClick={() => setMenu(false)}><Icon name="user" />Profile</Link>
+                <Link to="/preferences" onClick={() => setMenu(false)}><Icon name="sliders" />Preferences</Link><hr />
+                <button type="button" onClick={() => { setMenu(false); signOut(); }}><Icon name="out" />Sign out</button>
               </div>
             </div>
           </header>
@@ -138,7 +148,7 @@ export function AppShell() {
           <button className="nav" onClick={() => openDrawer('Menu', (
             <div className="stack" style={{ gap: 4 }}>
               {groups.flatMap(([, items]) => items).map(([to, label, icon]) => (
-                <Link key={to} className="btn ghost" style={{ justifyContent: 'flex-start', height: 52 }} to={to}><Icon name={icon} />{label}</Link>
+                <Link key={to} className="btn ghost" style={{ justifyContent: 'flex-start', height: 52 }} to={to} onClick={closeDrawer}><Icon name={icon} />{label}</Link>
               ))}
             </div>
           ))}><Icon name="more" /><span className="lbl">More</span></button>
@@ -146,7 +156,6 @@ export function AppShell() {
       </div>
       {pal && <div className="scrim open" onClick={() => setPal(false)} />}
       <Palette open={pal} onClose={() => setPal(false)} />
-      {menu && <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onClick={() => setMenu(false)} />}
     </>
   );
 }

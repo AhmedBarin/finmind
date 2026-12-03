@@ -19,10 +19,15 @@ class UserLoginRequest(BaseModel):
     password: str
 
 
+class UserUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, max_length=100)
+
+
 class UserResponse(BaseModel):
     id: uuid.UUID
     email: str
     full_name: str | None
+    auth_provider: str = "local"
     role: str
     is_active: bool
     created_at: datetime
@@ -33,3 +38,7 @@ class UserResponse(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class AuthProvidersResponse(BaseModel):
+    google: bool

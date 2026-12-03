@@ -8,11 +8,14 @@ const post = <R>(p: string, body: unknown = {}) => request<R>('POST', p, { body 
 
 export const api = {
   auth: {
+    providers: () => request<T.AuthProviders>('GET', `${V1}/auth/providers`, { anonymous: true }),
     register: (email: string, password: string, full_name: string) =>
       request<T.User>('POST', `${V1}/auth/register`, { body: { email, password, full_name }, anonymous: true }),
     login: (email: string, password: string) =>
       request<T.Token>('POST', `${V1}/auth/login`, { body: { email, password }, anonymous: true }),
     me: () => get<T.User>(`${V1}/auth/me`),
+    updateMe: (body: T.UserUpdate) => request<T.User>('PATCH', `${V1}/auth/me`, { body }),
+    deleteMe: () => request<void>('DELETE', `${V1}/auth/me`),
   },
   investor: {
     message: (session_id: string, message: string) =>
