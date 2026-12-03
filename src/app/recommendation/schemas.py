@@ -163,3 +163,24 @@ class RecommendationAuditRead(BaseModel):
 class RecommendationHistoryRead(BaseModel):
     count: int
     recommendations: list[RecommendationAuditRead]
+
+
+class RecommendationBatchRequest(BaseModel):
+    """Evaluate several tickers at once; defaults to the EGX30 universe."""
+
+    tickers: list[str] | None = Field(default=None, min_length=1, max_length=50)
+
+    @field_validator("tickers")
+    @classmethod
+    def normalize_tickers(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return None
+        cleaned = [value.strip().upper() for value in values if value.strip()]
+        if not cleaned:
+            raise ValueError("tickers must not be empty")
+        return list(dict.fromkeys(cleaned))
+
+
+class RecommendationBatchResponse(BaseModel):
+    count: int
+    evaluations: list[RecommendationEvaluationResponse]

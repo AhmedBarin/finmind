@@ -1,11 +1,12 @@
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 
 from app.api.error_handlers import safe_unhandled_error
 from app.api.middleware import TraceIdMiddleware
@@ -22,6 +23,7 @@ from app.investor.checkpointer import open_postgres_checkpointer
 from app.investor.graph import build_interview_graph
 from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
+from app.market.router import router as market_router
 from app.monitoring.routers import monitoring_router
 from app.monitoring.scheduler import (
     start_monitoring_scheduler,
@@ -111,6 +113,42 @@ app.include_router(technical_router)
 app.include_router(investor_router)
 app.include_router(recommendation_router)
 app.include_router(explanation_router)
+app.include_router(market_router)
+
+
+# React web app (frontend/). Build it with `npm run build` in frontend/; set
+# FRONTEND_DIST to serve a build from elsewhere.
+_FRONTEND_DIST = Path(
+    os.environ.get("FRONTEND_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist")
+)
+_FRONTEND_MISSING = HTMLResponse(
+    "<h1>FinMind web app is not built</h1>"
+    "<p>Run <code>npm install &amp;&amp; npm run build</code> in <code>frontend/</code>, "
+    "or <code>npm run dev</code> there for development.</p>",
+    status_code=503,
+)
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> RedirectResponse:
+    """Open the FinMind web app."""
+    return RedirectResponse(url="/app/")
+
+
+@app.get("/app", include_in_schema=False)
+@app.get("/app/{path:path}", include_in_schema=False)
+async def web_app(path: str = "") -> Response:
+    """Serve the built single-page app; unknown paths fall back to index.html."""
+    root_dir = _FRONTEND_DIST.resolve()
+    index = root_dir / "index.html"
+    if not index.is_file():
+        return _FRONTEND_MISSING
+    candidate = (root_dir / path).resolve()
+    if path and candidate.is_file() and candidate.is_relative_to(root_dir):
+        return FileResponse(candidate)
+    if path.startswith("assets/"):
+        return Response(status_code=404)
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 _INVESTOR_CHAT_PAGE = Path(__file__).parent / "investor" / "static" / "chat.html"
