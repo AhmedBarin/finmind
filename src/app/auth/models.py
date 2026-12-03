@@ -24,8 +24,20 @@ class User(Base):
         index=True,
         nullable=False,
     )
-    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    hashed_password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     full_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    auth_provider: Mapped[str] = mapped_column(
+        String(20),
+        default="local",
+        server_default="local",
+        nullable=False,
+    )
+    google_sub: Mapped[str | None] = mapped_column(
+        String(255),
+        unique=True,
+        index=True,
+        nullable=True,
+    )
     role: Mapped[str] = mapped_column(String(20), default="investor")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(

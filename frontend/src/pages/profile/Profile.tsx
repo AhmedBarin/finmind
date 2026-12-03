@@ -31,7 +31,8 @@ export function Profile() {
 
   if (!profile) return (
     <>
-      <PageHead eyebrow="Not confirmed yet" title="Profile" lead="Your profile appears here once you confirm it." />
+      <PageHead eyebrow="Not confirmed yet" title="Profile" lead="Your profile appears here once you confirm it."
+        actions={<Link className="btn ghost" to="/preferences"><Icon name="sliders" />Account settings</Link>} />
       <div className="card"><Empty icon="user" title="No confirmed profile" text="Finish the interview and confirm your profile. Until then, FinMind doesn’t use anything you said." action={<Link className="btn primary" to="/interview">Continue the interview</Link>} /></div>
     </>
   );
@@ -43,7 +44,10 @@ export function Profile() {
     <>
       <PageHead eyebrow={`Version ${p.profile_version} · confirmed ${fdt(p.confirmed_at)}`} title={user?.full_name || user?.email}
         lead="Your confirmed investor profile. Every change creates a new version, and every step is logged."
-        actions={<Link className="btn" to="/interview"><Icon name="chat" />Retake interview</Link>} />
+        actions={<>
+          <Link className="btn ghost" to="/preferences"><Icon name="sliders" />Account settings</Link>
+          <Link className="btn" to="/interview"><Icon name="chat" />Retake interview</Link>
+        </>} />
       <Tabs items={[
         { to: '/profile', label: 'Overview' }, { to: '/profile/constraints', label: 'Constraints' },
         { to: '/profile/history', label: 'History', count: auditList.length }, { to: '/profile/audit', label: 'Audit log', count: auditList.length },

@@ -1,21 +1,29 @@
-"""Auth API router – register / login / me (PLAN-003, REQ-004)."""
+"""Auth API router – register / login / Google OAuth / me / delete (PLAN-003, REQ-004)."""
 
 from __future__ import annotations
 
+import secrets
+from datetime import timedelta
+from urllib.parse import urlencode
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.auth.schemas import (
+    AuthProvidersResponse,
     TokenResponse,
     UserLoginRequest,
     UserRegisterRequest,
     UserResponse,
+    UserUpdateRequest,
 )
+from app.core.config import settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -23,10 +31,18 @@ from app.core.security import (
     verify_password,
 )
 from app.db.session import get_session
+from app.investor.models import InvestorProfile, LearnedPreference, ProfileAuditLog
+from app.monitoring.models.alert import Alert
+from app.monitoring.models.monitoring_rule import MonitoringRule
+from app.monitoring.models.monitoring_rule_state import MonitoringRuleState
+from app.recommendation.models import RecommendationLog
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 _auth_bearer = HTTPBearer()
+_GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+_GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+_GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 
 
 async def _get_authenticated_user_id(
@@ -35,6 +51,61 @@ async def _get_authenticated_user_id(
     """Decode JWT from the ``Authorization: Bearer`` header."""
     payload = decode_access_token(credentials.credentials)
     return UUID(payload["sub"])
+
+
+def _google_configured() -> bool:
+    return bool(
+        settings.google_client_id
+        and settings.google_client_id.strip()
+        and settings.google_client_secret
+        and settings.google_client_secret.get_secret_value().strip()
+    )
+
+
+def _safe_app_next(value: str | None) -> str:
+    if value and value.startswith("/app") and not value.startswith("//"):
+        return value
+    return "/app/"
+
+
+def _google_error_redirect(message: str) -> RedirectResponse:
+    return RedirectResponse(
+        url=f"/app/login#{urlencode({'oauth_error': message})}",
+        status_code=status.HTTP_302_FOUND,
+    )
+
+
+async def _exchange_google_code(*, code: str, redirect_uri: str) -> dict:
+    assert settings.google_client_id and settings.google_client_secret
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.post(
+            _GOOGLE_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.google_client_id.strip(),
+                "client_secret": settings.google_client_secret.get_secret_value().strip(),
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def _fetch_google_userinfo(*, access_token: str) -> dict:
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.get(
+            _GOOGLE_USERINFO_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+@router.get("/providers", response_model=AuthProvidersResponse)
+async def list_auth_providers() -> AuthProvidersResponse:
+    """Return which third-party authentication providers are configured."""
+    return AuthProvidersResponse(google=_google_configured())
 
 
 @router.post(
@@ -56,6 +127,7 @@ async def register(
         email=body.email,
         hashed_password=hash_password(body.password),
         full_name=body.full_name,
+        auth_provider="local",
     )
     session.add(user)
     await session.commit()
@@ -70,13 +142,154 @@ async def login(
 ) -> TokenResponse:
     result = await session.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
-    if not user or not verify_password(body.password, user.hashed_password):
+    if user and user.hashed_password is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This account uses Google sign-in. Continue with Google instead.",
+        )
+    if (
+        not user
+        or not user.hashed_password
+        or not verify_password(body.password, user.hashed_password)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive",
+        )
     token = create_access_token({"sub": str(user.id)})
     return TokenResponse(access_token=token)
+
+
+@router.get("/google/login", name="google_login")
+async def google_login(
+    request: Request,
+    next_path: str | None = Query(default="/app/", alias="next"),
+) -> RedirectResponse:
+    """Redirect the browser to Google's OAuth 2.0 consent screen."""
+    if not _google_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured on this server",
+        )
+    callback_url = settings.google_redirect_uri or str(
+        request.url_for("google_callback")
+    )
+    state = create_access_token(
+        {
+            "typ": "google_oauth",
+            "redirect_uri": callback_url,
+            "next": _safe_app_next(next_path),
+            "nonce": secrets.token_urlsafe(16),
+        },
+        expires_delta=timedelta(minutes=10),
+    )
+    params = urlencode(
+        {
+            "client_id": settings.google_client_id.strip(),
+            "redirect_uri": callback_url,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "prompt": "select_account",
+        }
+    )
+    return RedirectResponse(
+        url=f"{_GOOGLE_AUTH_URL}?{params}",
+        status_code=status.HTTP_302_FOUND,
+    )
+
+
+@router.get("/google/callback", name="google_callback")
+async def google_callback(
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    """Handle Google OAuth callback, create/link user, and redirect with FinMind JWT."""
+    if error:
+        return _google_error_redirect("Google sign-in was cancelled or denied.")
+    if not _google_configured():
+        return _google_error_redirect("Google sign-in is not configured on this server.")
+    if not code or not state:
+        return _google_error_redirect("Invalid Google callback parameters.")
+
+    try:
+        state_payload = decode_access_token(state)
+    except HTTPException:
+        return _google_error_redirect("Google sign-in session expired. Please try again.")
+
+    if state_payload.get("typ") != "google_oauth":
+        return _google_error_redirect("Invalid Google sign-in state.")
+
+    redirect_uri = str(state_payload.get("redirect_uri") or "")
+    safe_next = _safe_app_next(state_payload.get("next"))
+    if not redirect_uri:
+        return _google_error_redirect("Missing Google redirect URI.")
+
+    try:
+        token_data = await _exchange_google_code(code=code, redirect_uri=redirect_uri)
+        google_access_token = token_data.get("access_token")
+        if not google_access_token:
+            return _google_error_redirect("Google did not return an access token.")
+        userinfo = await _fetch_google_userinfo(access_token=str(google_access_token))
+    except httpx.HTTPError:
+        return _google_error_redirect("Could not verify your Google account. Try again.")
+
+    sub = str(userinfo.get("sub") or "").strip()
+    email = str(userinfo.get("email") or "").strip().lower()
+    email_verified = bool(userinfo.get("email_verified"))
+    name = userinfo.get("name")
+    clean_name = str(name).strip()[:100] if name and str(name).strip() else None
+
+    if not sub or not email or not email_verified:
+        return _google_error_redirect("Google account must have a verified email address.")
+
+    user = (
+        await session.execute(select(User).where(User.google_sub == sub))
+    ).scalar_one_or_none()
+    is_new = False
+
+    if user is None:
+        user = (
+            await session.execute(select(User).where(func.lower(User.email) == email))
+        ).scalar_one_or_none()
+        if user is not None:
+            user.google_sub = sub
+            if not user.full_name and clean_name:
+                user.full_name = clean_name
+        else:
+            user = User(
+                email=email,
+                full_name=clean_name,
+                hashed_password=None,
+                auth_provider="google",
+                google_sub=sub,
+                is_active=True,
+            )
+            session.add(user)
+            is_new = True
+
+    if not user.is_active:
+        return _google_error_redirect("This account is inactive.")
+
+    await session.commit()
+    await session.refresh(user)
+
+    jwt_token = create_access_token({"sub": str(user.id)})
+    fragment = urlencode(
+        {
+            "token": jwt_token,
+            "new": "1" if is_new else "0",
+            "next": safe_next,
+        }
+    )
+    return RedirectResponse(url=f"/app/login#{fragment}", status_code=status.HTTP_302_FOUND)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -89,3 +302,84 @@ async def me(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return user
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_me(
+    body: UserUpdateRequest,
+    user_id: UUID = Depends(_get_authenticated_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    """Update editable account fields for the signed-in user."""
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    cleaned = body.full_name.strip() if body.full_name is not None else None
+    user.full_name = cleaned or None
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    user_id: UUID = Depends(_get_authenticated_user_id),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """Permanently delete the signed-in user's account and all owned data."""
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    rule_ids_subquery = select(MonitoringRule.id).where(
+        MonitoringRule.user_id == user_id
+    )
+    await session.execute(
+        delete(Alert).where(
+            (Alert.user_id == user_id) | (Alert.rule_id.in_(rule_ids_subquery))
+        )
+    )
+    await session.execute(
+        delete(MonitoringRuleState).where(
+            MonitoringRuleState.rule_id.in_(rule_ids_subquery)
+        )
+    )
+    await session.execute(
+        delete(MonitoringRule).where(MonitoringRule.user_id == user_id)
+    )
+    await session.execute(
+        delete(ProfileAuditLog).where(ProfileAuditLog.user_id == user_id)
+    )
+    await session.execute(
+        delete(InvestorProfile).where(InvestorProfile.user_id == user_id)
+    )
+    await session.execute(
+        delete(LearnedPreference).where(LearnedPreference.user_id == user_id)
+    )
+    await session.execute(
+        delete(RecommendationLog).where(RecommendationLog.user_id == user_id)
+    )
+
+    # Best-effort cleanup of LangGraph checkpoint rows owned by this user.
+    has_checkpoints = (
+        await session.execute(text("SELECT to_regclass('public.checkpoints')"))
+    ).scalar_one_or_none()
+    if has_checkpoints is not None:
+        prefix = f"explanation:{user_id}:%"
+        for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+            reg = (
+                await session.execute(
+                    text("SELECT to_regclass(:name)"),
+                    {"name": f"public.{table}"},
+                )
+            ).scalar_one_or_none()
+            if reg is not None:
+                await session.execute(
+                    text(f"DELETE FROM {table} WHERE thread_id LIKE :prefix"),
+                    {"prefix": prefix},
+                )
+
+    await session.delete(user)
+    await session.commit()

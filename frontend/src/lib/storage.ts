@@ -48,3 +48,9 @@ export function watchlist(userId: string) {
     },
   };
 }
+
+export function clearUserStorage(userId: string) {
+  write(`fm-interview-id-${userId}`, undefined);
+  write(`fm-interview-log-${userId}`, undefined);
+  write(`fm-watch-${userId}`, undefined);
+}

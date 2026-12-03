@@ -41,4 +41,11 @@ describe('Login', () => {
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('don’t match an account');
   });
+
+  it('shows Continue with Google button and explains when server config is missing', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ google: false }), { status: 200 }));
+    renderLogin();
+    fireEvent.click(screen.getByRole('button', { name: /Continue with Google/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('GOOGLE_CLIENT_ID');
+  });
 });
