@@ -43,6 +43,23 @@ def normalize_company_text(value: str) -> str:
     return normalized.strip()
 
 
+def _normalize_exact_text(value: str) -> str:
+    """Normalize compatibility glyphs and whitespace while preserving letter case."""
+    normalized = unicodedata.normalize("NFKC", value)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _is_case_sensitive_alias(alias_text: str) -> bool:
+    """Require exact case matching for all-uppercase ASCII tickers/acronyms."""
+    stripped = _normalize_exact_text(alias_text)
+    return (
+        bool(stripped)
+        and stripped.isascii()
+        and any(char.isalpha() for char in stripped)
+        and stripped == stripped.upper()
+    )
+
+
 def _contains_whole_alias(text: str, alias: str) -> bool:
     """Return True only when the complete alias appears as a phrase/token."""
     pattern = re.compile(rf"(?<!\w){re.escape(alias)}(?!\w)")
@@ -56,16 +73,24 @@ def match_companies(
     context_tickers: list[str] | None = None,
 ) -> list[CompanyMatch]:
     """Find companies from exact text aliases and optional source context."""
+    raw_text = _normalize_exact_text(text)
     normalized_text = normalize_company_text(text)
 
-    aliases_by_phrase: dict[str, dict[UUID, CompanyAlias]] = {}
+    exact_aliases_by_phrase: dict[str, dict[UUID, CompanyAlias]] = {}
+    folded_aliases_by_phrase: dict[str, dict[UUID, CompanyAlias]] = {}
 
     for alias in aliases:
-        normalized_alias = normalize_company_text(alias.alias_text)
-        if not normalized_alias:
+        if _is_case_sensitive_alias(alias.alias_text):
+            phrase = _normalize_exact_text(alias.alias_text)
+            aliases_map = exact_aliases_by_phrase
+        else:
+            phrase = normalize_company_text(alias.alias_text)
+            aliases_map = folded_aliases_by_phrase
+
+        if not phrase:
             continue
 
-        company_aliases = aliases_by_phrase.setdefault(normalized_alias, {})
+        company_aliases = aliases_map.setdefault(phrase, {})
         current = company_aliases.get(alias.company_id)
 
         if current is None or alias.alias_text < current.alias_text:
@@ -75,16 +100,20 @@ def match_companies(
         UUID, list[tuple[CompanyAlias, Literal["confirmed", "ambiguous"]]]
     ] = {}
 
-    for normalized_alias, company_aliases in aliases_by_phrase.items():
-        if not _contains_whole_alias(normalized_text, normalized_alias):
-            continue
+    for search_text, aliases_map in (
+        (raw_text, exact_aliases_by_phrase),
+        (normalized_text, folded_aliases_by_phrase),
+    ):
+        for phrase, company_aliases in aliases_map.items():
+            if not _contains_whole_alias(search_text, phrase):
+                continue
 
-        status: Literal["confirmed", "ambiguous"] = (
-            "confirmed" if len(company_aliases) == 1 else "ambiguous"
-        )
+            status: Literal["confirmed", "ambiguous"] = (
+                "confirmed" if len(company_aliases) == 1 else "ambiguous"
+            )
 
-        for company_id, alias in company_aliases.items():
-            matches_by_company.setdefault(company_id, []).append((alias, status))
+            for company_id, alias in company_aliases.items():
+                matches_by_company.setdefault(company_id, []).append((alias, status))
 
     results: list[CompanyMatch] = []
 

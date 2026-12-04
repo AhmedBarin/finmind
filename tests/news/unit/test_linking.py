@@ -135,3 +135,28 @@ def test_mubasher_listing_ticker_creates_candidate_link():
     assert len(matches) == 1
     assert matches[0].ticker == "COMI"
     assert matches[0].status == "candidate"
+
+
+def test_uppercase_aliases_do_not_match_ordinary_words():
+    company_east = UUID("00000000-0000-0000-0000-000000000004")
+    company_etel = UUID("00000000-0000-0000-0000-000000000005")
+    company_masr = UUID("00000000-0000-0000-0000-000000000006")
+    aliases = [
+        CompanyAlias(company_id=company_east, ticker="EAST", alias_text="EAST"),
+        CompanyAlias(company_id=company_east, ticker="EAST", alias_text="Eastern Company"),
+        CompanyAlias(company_id=company_etel, ticker="ETEL", alias_text="WE"),
+        CompanyAlias(company_id=company_masr, ticker="MASR", alias_text="MASR"),
+        CompanyAlias(company_id=company_masr, ticker="MASR", alias_text="Madinet Masr"),
+    ]
+
+    false_positive_text = (
+        "Egypt discussed Middle East diplomacy and East Cairo developments. "
+        "We remain confident as Ahl Masr Foundation expands hospitals."
+    )
+    assert match_companies(false_positive_text, aliases) == []
+
+    true_positive_text = (
+        "EAST.CA gained 2% after madinet masr and WE Health Cloud signed updates."
+    )
+    matches = match_companies(true_positive_text, aliases)
+    assert {match.ticker for match in matches} == {"EAST", "ETEL", "MASR"}

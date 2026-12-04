@@ -177,6 +177,24 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                 return parsed
         return None
 
+    _BOILERPLATE_MARKERS = (
+        re.compile(r"\bTo follow Daily News Egypt on WhatsApp\b", re.IGNORECASE),
+        re.compile(r"\bTo follow Daily News Egypt on Telegram\b", re.IGNORECASE),
+        re.compile(r"\bTAGGED:", re.IGNORECASE),
+        re.compile(r"\bShare This Article\b", re.IGNORECASE),
+        re.compile(r"\bYou Might Also Like\b", re.IGNORECASE),
+    )
+
+    @classmethod
+    def strip_boilerplate(cls, text: str) -> str:
+        """Remove trailing Daily News promos, tags, share widgets, and related links."""
+        cutoff = len(text)
+        for pattern in cls._BOILERPLATE_MARKERS:
+            match = pattern.search(text)
+            if match is not None and match.start() < cutoff:
+                cutoff = match.start()
+        return text[:cutoff].strip()
+
     @classmethod
     def extract_article(cls, html: str, url: str) -> FetchedArticle | None:
         soup = BeautifulSoup(html, "html.parser")
@@ -188,18 +206,28 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         if not title:
             return None
 
+        # Prefer dedicated article-body containers so outer wrappers (<article>, <main>)
+        # do not pull in tag lists, share widgets, or "You Might Also Like" sidebars.
         candidates: list[str] = []
         for selector in (
-            "article",
             "[class*='entry-content']",
             "[class*='article-content']",
             "[class*='article-body']",
-            "main",
         ):
             for element in soup.select(selector):
-                text = cls.clean_text(element.get_text(" ", strip=True))
+                text = cls.strip_boilerplate(
+                    cls.clean_text(element.get_text(" ", strip=True))
+                )
                 if len(text) >= 120:
                     candidates.append(text)
+        if not candidates:
+            for selector in ("article", "main"):
+                for element in soup.select(selector):
+                    text = cls.strip_boilerplate(
+                        cls.clean_text(element.get_text(" ", strip=True))
+                    )
+                    if len(text) >= 120:
+                        candidates.append(text)
         body = max(candidates, key=len, default="")
         published_at = cls.extract_date(soup)
         raw_metadata = {
@@ -222,13 +250,13 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         title = article.title_original
         body = article.body_original or ""
         pattern = rf"(?<![A-Za-z]){re.escape(alias)}(?![A-Za-z])"
+        # Match uppercase ticker symbols case-sensitively so tickers like EAST
+        # do not match ordinary prose such as "Middle East".
         ticker_pattern = rf"(?<![A-Za-z]){re.escape(ticker)}(?![A-Za-z])"
-        if re.search(pattern, title, re.IGNORECASE) or re.search(
-            ticker_pattern, title, re.IGNORECASE
-        ):
+        if re.search(pattern, title, re.IGNORECASE) or re.search(ticker_pattern, title):
             return True
         body_hits = len(re.findall(pattern, body, re.IGNORECASE))
-        body_hits += len(re.findall(ticker_pattern, body, re.IGNORECASE))
+        body_hits += len(re.findall(ticker_pattern, body))
         return body_hits >= 2
 
     async def _search(
