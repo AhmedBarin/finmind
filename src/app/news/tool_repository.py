@@ -33,11 +33,35 @@ class NewsToolRepository:
                 )
             )
         if ticker:
-            return await session.scalar(
+            cleaned = ticker.strip().upper().removesuffix(".CA")
+            company = await session.scalar(
                 select(Company).where(
-                    Company.ticker == ticker.upper(), Company.is_active.is_(True)
+                    Company.ticker == cleaned, Company.is_active.is_(True)
                 )
             )
+            if company is not None:
+                return company
+            norm = normalize_company_text(ticker)
+            if norm:
+                company = await session.scalar(
+                    select(Company)
+                    .join(CompanyAlias, CompanyAlias.company_id == Company.id)
+                    .where(
+                        Company.is_active.is_(True),
+                        CompanyAlias.alias_normalized == norm,
+                    )
+                )
+                if company is not None:
+                    return company
+            from app.orchestration.ticker_resolver import canonicalize_ticker
+
+            canonical = canonicalize_ticker(ticker)
+            if canonical:
+                return await session.scalar(
+                    select(Company).where(
+                        Company.ticker == canonical, Company.is_active.is_(True)
+                    )
+                )
         return None
 
     async def list_articles(
@@ -94,8 +118,15 @@ class NewsToolRepository:
                 ArticleCompanyLink.link_status == "confirmed",
             )
         elif tickers:
+            from app.orchestration.ticker_resolver import canonicalize_ticker
+
+            canonical_tickers = [
+                canonicalize_ticker(t) or t.strip().upper().removesuffix(".CA")
+                for t in tickers
+                if t and t.strip()
+            ]
             statement = statement.where(
-                Company.ticker.in_([ticker.upper() for ticker in tickers]),
+                Company.ticker.in_(canonical_tickers),
                 ArticleCompanyLink.link_status == "confirmed",
             )
         # Exact company aliases are already enforced by the confirmed link;
@@ -135,12 +166,82 @@ class NewsToolRepository:
             .limit(min(limit * 5, 100))
         )
         article_ids = list((await session.scalars(article_ids_statement)).all())
+        if not article_ids and (query or company_scope is not None or tickers):
+            # Newly added aliases (e.g. "TMG" -> TMGH) may not have confirmed
+            # ArticleCompanyLink rows on older articles yet. Fall back to text
+            # search across the query or the company's verified aliases.
+            search_terms: list[str] = []
+            if query:
+                search_terms.append(query)
+            if company_scope is not None or tickers:
+                alias_stmt = select(CompanyAlias.alias_text).join(
+                    Company, Company.id == CompanyAlias.company_id
+                )
+                if company_scope is not None:
+                    alias_stmt = alias_stmt.where(Company.id == company_scope)
+                else:
+                    alias_stmt = alias_stmt.where(
+                        Company.ticker.in_([t.upper() for t in (tickers or [])])
+                    )
+                for alias_text in (await session.scalars(alias_stmt)).all():
+                    if alias_text and len(alias_text.strip()) >= 3 and alias_text not in search_terms:
+                        search_terms.append(alias_text.strip())
+            if search_terms:
+                text_clauses = []
+                for term in search_terms[:10]:
+                    pat = f"%{term}%"
+                    text_clauses.extend(
+                        [
+                            NewsArticle.title_original.ilike(pat),
+                            NewsArticle.body_excerpt.ilike(pat),
+                            NewsArticle.body_cleaned.ilike(pat),
+                        ]
+                    )
+                fallback_stmt = (
+                    select(NewsArticle.id, NewsArticle.published_at)
+                    .join(NewsSource, NewsSource.id == NewsArticle.source_id)
+                    .outerjoin(NewsAnalysis, NewsAnalysis.id == latest_analysis)
+                    .where(NewsArticle.published_at.is_not(None), or_(*text_clauses))
+                )
+                if start_at is not None:
+                    fallback_stmt = fallback_stmt.where(NewsArticle.published_at >= start_at)
+                if end_at is not None:
+                    fallback_stmt = fallback_stmt.where(NewsArticle.published_at <= end_at)
+                if event_types:
+                    fallback_stmt = fallback_stmt.where(NewsAnalysis.event_type.in_(event_types))
+                if directions:
+                    fallback_stmt = fallback_stmt.where(NewsAnalysis.direction.in_(directions))
+                if source_types:
+                    fallback_stmt = fallback_stmt.where(NewsSource.source_type.in_(source_types))
+                if language and language != "mixed":
+                    fallback_stmt = fallback_stmt.where(NewsArticle.language == language)
+                article_ids = list(
+                    (
+                        await session.scalars(
+                            fallback_stmt.group_by(NewsArticle.id, NewsArticle.published_at)
+                            .order_by(NewsArticle.published_at.desc())
+                            .limit(min(limit * 5, 100))
+                        )
+                    ).all()
+                )
+                if article_ids:
+                    statement = (
+                        select(NewsArticle, NewsSource, ArticleCompanyLink, Company, NewsAnalysis)
+                        .join(NewsSource, NewsSource.id == NewsArticle.source_id)
+                        .outerjoin(ArticleCompanyLink, ArticleCompanyLink.article_id == NewsArticle.id)
+                        .outerjoin(Company, Company.id == ArticleCompanyLink.company_id)
+                        .outerjoin(NewsAnalysis, NewsAnalysis.id == latest_analysis)
+                        .where(NewsArticle.id.in_(article_ids))
+                        .order_by(NewsArticle.published_at.desc())
+                    )
+                    company_scope = None
         if not article_ids:
             return []
 
-        statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
-            NewsArticle.published_at.desc()
-        )
+        if company_scope is not None or company_id is not None or tickers or not query:
+            statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
+                NewsArticle.published_at.desc()
+            )
         rows = (await session.execute(statement)).all()
         grouped: dict[UUID, ToolArticleRow] = {}
         for article, source, link, company, analysis in rows:

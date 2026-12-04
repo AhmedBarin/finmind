@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { api } from '../api/endpoints';
@@ -9,24 +9,121 @@ import { isArabic, symbolOf } from '../lib/format';
 
 const THREAD_KEY = 'finmind-copilot-thread';
 
-function presentAgentText(value: string): string {
-  return value
+const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s)<>]+)/g;
+
+function renderInline(text: string): ReactNode[] {
+  const parts = text.split(INLINE_TOKEN_RE);
+  return parts.filter(Boolean).map((part, i) => {
+    const mdLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (mdLink) {
+      return (
+        <a key={i} href={mdLink[2]} target="_blank" rel="noreferrer" className="msg-link">
+          {mdLink[1]}
+        </a>
+      );
+    }
+    const angleUrl = part.match(/^<(https?:\/\/[^>\s]+)>$/);
+    if (angleUrl?.[1]) {
+      let host = angleUrl[1];
+      try { host = new URL(angleUrl[1]).hostname.replace(/^www\./, ''); } catch { /* keep full */ }
+      return (
+        <a key={i} href={angleUrl[1]} target="_blank" rel="noreferrer" className="msg-link">
+          {host}
+        </a>
+      );
+    }
+    if (/^https?:\/\//.test(part)) {
+      const clean = part.replace(/[.,;:!?]+$/, '');
+      let host = clean;
+      try { host = new URL(clean).hostname.replace(/^www\./, ''); } catch { /* keep full */ }
+      return (
+        <a key={i} href={clean} target="_blank" rel="noreferrer" className="msg-link">
+          {host}
+        </a>
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <strong key={i}>{part.slice(1, -1)}</strong>;
+    }
+    return part;
+  });
+}
+
+function normalizeTableLines(raw: string): string[] {
+  return raw
     .split('\n')
-    .filter((line) => !/^\s*\|?\s*-{2,}/.test(line))
+    .filter((line) => !/^\s*\|?\s*[:-]{2,}\s*(\|\s*[:-]{2,}\s*)+\|?\s*$/.test(line))
     .map((line) => {
-      const cells = line.split('|').map((cell) => cell.trim()).filter(Boolean);
-      if (cells.length >= 3) return `• ${cells.join(' — ')}`;
-      return line
-        .replace(/\*\*/g, '')
-        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
-    })
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+      if (line.includes('|')) {
+        const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
+        if (cells.length >= 3) {
+          // Skip markdown table header rows like "التاريخ | عنوان الخبر | المصدر"
+          if (/^(التاريخ|date)$/i.test((cells[0] ?? '').replace(/[*_]/g, '').trim())) return '';
+          return `- ${cells.join(' — ')}`;
+        }
+      }
+      return line;
+    });
+}
+
+function RichMessage({ text }: { text: string }) {
+  const lines = normalizeTableLines(text);
+  const blocks: ReactNode[] = [];
+  let bullets: string[] = [];
+  let para: string[] = [];
+
+  const flushPara = () => {
+    if (!para.length) return;
+    const joined = para.join(' ').trim();
+    if (joined) blocks.push(<p key={`p-${blocks.length}`}>{renderInline(joined)}</p>);
+    para = [];
+  };
+  const flushBullets = () => {
+    if (!bullets.length) return;
+    blocks.push(
+      <ul key={`u-${blocks.length}`}>
+        {bullets.map((b, idx) => (
+          <li key={idx}>{renderInline(b)}</li>
+        ))}
+      </ul>,
+    );
+    bullets = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushPara();
+      flushBullets();
+      continue;
+    }
+    const heading = line.match(/^#{1,4}\s+(.+)$/);
+    if (heading?.[1]) {
+      flushPara();
+      flushBullets();
+      blocks.push(<h4 key={`h-${blocks.length}`}>{renderInline(heading[1])}</h4>);
+      continue;
+    }
+    const bullet = line.match(/^(?:[-•*]|\d+\.)\s+(.+)$/);
+    if (bullet?.[1]) {
+      flushPara();
+      bullets.push(bullet[1]);
+      continue;
+    }
+    flushBullets();
+    para.push(line);
+  }
+  flushPara();
+  flushBullets();
+
+  return <div className="msg-rich">{blocks}</div>;
 }
 
 function CopilotCard({ response }: { response: ChatResponse }) {
-  const replyText = presentAgentText(response.reply);
+  const replyText = response.reply.trim();
   const rtl = isArabic(replyText);
   const rawFacts: Array<{ label: string; value: string }> = response.stock_qa?.facts ?? [];
   const facts = rawFacts.filter(
@@ -39,7 +136,7 @@ function CopilotCard({ response }: { response: ChatResponse }) {
 
   return (
     <div className={rtl ? 'msg ar' : 'msg'}>
-      <div style={{ whiteSpace: 'pre-wrap' }}>{replyText}</div>
+      <RichMessage text={replyText} />
       {rec?.decision && (
         <div className="cites">
           <DecisionPill decision={rec.decision} />
@@ -69,9 +166,8 @@ function CopilotCard({ response }: { response: ChatResponse }) {
                 href={c.source_url}
                 target="_blank"
                 rel="noreferrer"
-                className="link"
               >
-                {c.title ?? c.article_id}
+                ↗ {c.title ?? c.article_id}
               </a>
             ) : (
               <span key={c.article_id}>{c.title ?? c.article_id}</span>

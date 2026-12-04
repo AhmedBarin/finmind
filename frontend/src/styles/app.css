@@ -313,8 +313,16 @@ kbd{font:600 11px var(--font-ui);padding:4px 8px;border-radius:8px;background:va
 .chat.rtl .msg{direction:rtl;text-align:right;font-family:var(--font-ar);line-height:1.9;align-self:flex-end}
 .chat.rtl .msg.me{align-self:flex-start}
 .msg.ar{direction:rtl;text-align:right;font-family:var(--font-ar);line-height:1.9}
-.msg .cites{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;direction:ltr;justify-content:flex-start;font-family:var(--font-ui)}
-.msg .cites span{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--accent-tint);color:var(--accent)}
+.msg .cites{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--line);direction:ltr;justify-content:flex-start;font-family:var(--font-ui)}
+.msg .cites span,.msg .cites a{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:4px 11px;border-radius:99px;background:var(--accent-tint);color:var(--accent);text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s}
+.msg .cites a:hover{border-color:var(--accent);text-decoration:underline}
+.msg-rich{display:flex;flex-direction:column;gap:10px}
+.msg-rich p{margin:0}
+.msg-rich h4{margin:4px 0 0;font-size:1.05em;font-weight:700}
+.msg-rich ul{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:8px}
+.msg-rich li{margin:0}
+.msg-rich a.msg-link{color:var(--accent);font-weight:600;background:var(--accent-tint);padding:1px 7px;border-radius:6px;text-decoration:underline;text-underline-offset:2px}
+.msg-rich a.msg-link:hover{opacity:.85}
 .msg .cites span.new{background:var(--lime-tint);color:var(--lime-ink)}
 .msg .disc{display:block;margin-top:10px;font-size:12.5px;color:var(--muted)}
 .msg.clar{border-color:var(--warn);background:var(--warn-tint)}
