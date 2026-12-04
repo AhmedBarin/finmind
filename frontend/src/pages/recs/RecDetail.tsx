@@ -124,6 +124,7 @@ function ExplanationText({ x }: { x: Explanation }) {
 
 function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
   const [log, setLog] = useState<{ q: string; a?: Explanation; err?: unknown }[]>([]);
+  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [log, busy]);
@@ -152,6 +153,10 @@ function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
         {busy && <Typing />}
       </div>
       <div className="chips">{['What would change this result?', 'Which gate was closest to failing?'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { void ask(text.trim()); setText(''); } }}>
+        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask a follow-up" maxLength={4000} />
+        <button className="btn primary" disabled={busy || !text.trim()}>Send</button>
+      </form>
       <p className="meta">Follow-ups reuse this result. They never change the decision.</p>
     </div>
   );

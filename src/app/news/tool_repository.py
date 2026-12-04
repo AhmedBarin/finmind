@@ -33,11 +33,35 @@ class NewsToolRepository:
                 )
             )
         if ticker:
-            return await session.scalar(
+            cleaned = ticker.strip().upper().removesuffix(".CA")
+            company = await session.scalar(
                 select(Company).where(
-                    Company.ticker == ticker.upper(), Company.is_active.is_(True)
+                    Company.ticker == cleaned, Company.is_active.is_(True)
                 )
             )
+            if company is not None:
+                return company
+            norm = normalize_company_text(ticker)
+            if norm:
+                company = await session.scalar(
+                    select(Company)
+                    .join(CompanyAlias, CompanyAlias.company_id == Company.id)
+                    .where(
+                        Company.is_active.is_(True),
+                        CompanyAlias.alias_normalized == norm,
+                    )
+                )
+                if company is not None:
+                    return company
+            from app.orchestration.ticker_resolver import canonicalize_ticker
+
+            canonical = canonicalize_ticker(ticker)
+            if canonical:
+                return await session.scalar(
+                    select(Company).where(
+                        Company.ticker == canonical, Company.is_active.is_(True)
+                    )
+                )
         return None
 
     async def list_articles(
@@ -94,8 +118,15 @@ class NewsToolRepository:
                 ArticleCompanyLink.link_status == "confirmed",
             )
         elif tickers:
+            from app.orchestration.ticker_resolver import canonicalize_ticker
+
+            canonical_tickers = [
+                canonicalize_ticker(t) or t.strip().upper().removesuffix(".CA")
+                for t in tickers
+                if t and t.strip()
+            ]
             statement = statement.where(
-                Company.ticker.in_([ticker.upper() for ticker in tickers]),
+                Company.ticker.in_(canonical_tickers),
                 ArticleCompanyLink.link_status == "confirmed",
             )
         # Exact company aliases are already enforced by the confirmed link;
@@ -138,9 +169,10 @@ class NewsToolRepository:
         if not article_ids:
             return []
 
-        statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
-            NewsArticle.published_at.desc()
-        )
+        if company_scope is not None or company_id is not None or tickers or not query:
+            statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
+                NewsArticle.published_at.desc()
+            )
         rows = (await session.execute(statement)).all()
         grouped: dict[UUID, ToolArticleRow] = {}
         for article, source, link, company, analysis in rows:

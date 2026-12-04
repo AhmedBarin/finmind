@@ -71,6 +71,10 @@ export const api = {
       post<T.NewsToolResponse>(`/news/companies/${encodeURIComponent(ticker)}/news`, { ticker, limit: 20 }),
     ask: (message: string, language: 'ar' | 'en') => post<T.NewsAgentResponse>('/news/ask', { message, language }),
   },
+  chat: {
+    send: (body: T.ChatRequest) => post<T.ChatResponse>(`${V1}/chat`, body),
+    history: (threadId: string) => get<T.ChatHistoryResponse>(`${V1}/chat/threads/${encodeURIComponent(threadId)}`),
+  },
   monitoring: {
     rules: () => get<T.Rule[]>(`${V1}/monitoring/rules`),
     createRule: (body: T.RuleCreate) => post<T.Rule>(`${V1}/monitoring/rules`, body),

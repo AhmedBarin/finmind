@@ -53,7 +53,7 @@ def _filter_items(
 ) -> list[EvidenceItem]:
     filtered: list[EvidenceItem] = []
     for item in _deduplicate(items):
-        if query.ticker and item.ticker != query.ticker:
+        if query.ticker and (item.ticker or "").removesuffix(".CA") != query.ticker.removesuffix(".CA"):
             continue
         if query.as_of and item.published_at and item.published_at.date() > query.as_of:
             continue
@@ -85,9 +85,10 @@ class NewsToolsEvidenceBackend:
             if query.as_of is not None
             else None
         )
+        base_ticker = query.ticker.removesuffix(".CA") if query.ticker else None
         request = SimilarNewsRequest(
             query=query_text[:500],
-            ticker=query.ticker,
+            ticker=base_ticker,
             end_at=end_at,
             limit=min(query.limit, 10),
         )

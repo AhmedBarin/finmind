@@ -28,17 +28,30 @@ _MODE_PROMPTS = {
 }
 
 
-def system_prompt(mode: ExplanationMode, language: ExplanationLanguage) -> str:
+def system_prompt(
+    mode: ExplanationMode,
+    language: ExplanationLanguage,
+    style_hint: str = "normal",
+) -> str:
     language_instruction = (
         "Write the user-facing explanation in clear Modern Standard Arabic."
         if language is ExplanationLanguage.ARABIC
         else "Write the user-facing explanation in clear English."
     )
-    return f"{_BASE}\nMode: {_MODE_PROMPTS[mode]}\n{language_instruction}"
+    style = {
+        "simpler": "Use short sentences and explain technical terms in everyday language.",
+        "more_detailed": "Give a deeper step-by-step explanation while staying within the supplied evidence.",
+        "concise": "Be concise and keep only the most important grounded facts.",
+    }.get(style_hint, "Use a clear, balanced level of detail.")
+    return f"{_BASE}\nMode: {_MODE_PROMPTS[mode]}\n{language_instruction}\nStyle: {style}"
 
 
-def retry_system_prompt(mode: ExplanationMode, language: ExplanationLanguage) -> str:
+def retry_system_prompt(
+    mode: ExplanationMode,
+    language: ExplanationLanguage,
+    style_hint: str = "normal",
+) -> str:
     return (
-        system_prompt(mode, language)
+        system_prompt(mode, language, style_hint)
         + " Your previous draft failed validation. Correct every listed issue and remove unsupported claims."
     )

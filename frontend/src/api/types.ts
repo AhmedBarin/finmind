@@ -52,6 +52,36 @@ export type Language = S['ExplanationLanguage'];
 export type NewsToolResponse = S['ToolResponse'];
 export type NewsArticle = S['NewsToolArticle'];
 export type NewsAgentResponse = S['NewsAgentResponse'];
+export interface ChatRequest { message: string; thread_id?: string; context_hint?: Record<string, unknown>; }
+export interface ChatRecommendationSummary {
+  id?: string;
+  ticker?: string;
+  decision?: Decision;
+  confidence?: string;
+  reasons?: string[];
+  what_would_change_it?: string[];
+}
+export interface ChatStockQASummary {
+  answer?: string;
+  facts?: Array<{ label: string; value: string }>;
+  data_date?: string | null;
+}
+export interface ChatNewsSummary {
+  status?: string;
+  answer?: string;
+  citations?: Array<{ article_id: string; title?: string; source_url?: string }>;
+}
+export interface ChatResponse {
+  thread_id: string; language: 'ar' | 'en'; intents: string[]; resolved_tickers: string[];
+  reply: string;
+  recommendation?: ChatRecommendationSummary | null;
+  explanation?: Explanation | null;
+  stock_qa?: ChatStockQASummary | null;
+  news?: ChatNewsSummary | null;
+  alert?: Explanation | null;
+  follow_up_suggestions: string[]; limitations: string[]; disclaimer?: string; generated_at: string;
+}
+export interface ChatHistoryResponse { thread_id: string; turns: Array<{ role: 'user' | 'assistant'; message: string; response?: ChatResponse | null }>; }
 
 export type Rule = S['RuleResponse'];
 export type RuleCreate = S['RuleCreateRequest'];

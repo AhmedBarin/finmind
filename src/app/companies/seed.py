@@ -3,7 +3,12 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from app.companies.catalog import EGX_COMPANY_SECTORS, all_seed_companies
+from app.companies.catalog import (
+    EGX_COMPANY_ALIAS_TEXTS,
+    EGX_COMPANY_ARABIC_NAMES,
+    EGX_COMPANY_SECTORS,
+    all_seed_companies,
+)
 from app.companies.models import Company, CompanyAlias
 from app.db.session import SessionLocal, engine
 from app.news.linking import normalize_company_text
@@ -29,6 +34,7 @@ async def seed_companies() -> tuple[int, int]:
                     exchange="EGX",
                     ticker=ticker,
                     name_en=name_en,
+                    name_ar=EGX_COMPANY_ARABIC_NAMES.get(ticker),
                     sector=sector,
                     is_active=True,
                 )
@@ -40,10 +46,19 @@ async def seed_companies() -> tuple[int, int]:
                     company.name_en = name_en
                 if sector is not None and company.sector != sector:
                     company.sector = sector
+                arabic_name = EGX_COMPANY_ARABIC_NAMES.get(ticker)
+                if arabic_name and company.name_ar != arabic_name:
+                    company.name_ar = arabic_name
 
-            aliases = (
+            aliases = [
                 (ticker, "und", "ticker"),
                 (name_en, "en", "short_name"),
+            ]
+            if ticker in EGX_COMPANY_ARABIC_NAMES:
+                aliases.append((EGX_COMPANY_ARABIC_NAMES[ticker], "ar", "legal_name"))
+            aliases.extend(
+                (alias, "ar", "other")
+                for alias in EGX_COMPANY_ALIAS_TEXTS.get(ticker, ())
             )
 
             for alias_text, language, alias_type in aliases:

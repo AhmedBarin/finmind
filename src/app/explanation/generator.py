@@ -70,7 +70,11 @@ class ExplanationGenerator:
             ensure_ascii=False,
             sort_keys=True,
         )
-        mode_prompt = retry_system_prompt(mode, language) if retry else system_prompt(mode, language)
+        mode_prompt = (
+            retry_system_prompt(mode, language, context.style_hint)
+            if retry
+            else system_prompt(mode, language, context.style_hint)
+        )
         prompt = f"{context.system_instructions}\n{mode_prompt}"
         logger.info("Generating explanation mode=%s prompt_version=%s retry=%s", mode.value, PROMPT_VERSION, retry)
         try:

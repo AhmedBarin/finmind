@@ -47,6 +47,60 @@ EGX30_EXTRA_COMPANIES: dict[str, str] = {
     "VLMR": "Valmore Holding",
 }
 
+# Arabic display names and common Egyptian-market spellings used for entity
+# linking and natural-language company resolution.  Keep this separate from
+# the English canonical name so the ticker catalogue remains backwards
+# compatible.
+EGX_COMPANY_ARABIC_NAMES: dict[str, str] = {
+    "COMI": "البنك التجاري الدولي",
+    "SWDY": "السويدي إليكتريك",
+    "ETEL": "المصرية للاتصالات",
+    "TMGH": "مجموعة طلعت مصطفى",
+    "FWRY": "فوري",
+    "EAST": "الشرقية للدخان",
+    "EFID": "إيديتا للصناعات الغذائية",
+    "HRHO": "إي إف جي القابضة",
+    "ORAS": "أوراسكوم للإنشاءات",
+    "ORHD": "أوراسكوم للتنمية",
+    "ABUK": "أبو قير للأسمدة",
+    "MFPC": "موبكو",
+    "EGAL": "مصر للألومنيوم",
+    "SKPC": "سيدي كرير للبتروكيماويات",
+    "AMOC": "أموك",
+    "JUFO": "جهينة",
+    "PHDC": "بالم هيلز",
+    "MASR": "مدينة مصر",
+    "TAQA": "طاقة عربية",
+    "GBCO": "جي بي أوتو",
+    "CCAP": "القلعة القابضة",
+    "EFIH": "إي فاينانس",
+    "EMFD": "إعمار مصر",
+    "BTFH": "بلتون القابضة",
+    "MCQE": "مصر للأسمنت قنا",
+    "ADIB": "مصرف أبو ظبي الإسلامي مصر",
+    "HELI": "مصر الجديدة للإسكان",
+    "CLHO": "كليوباترا",
+    "ISPH": "ابن سينا فارما",
+    "RMDA": "راميدا",
+    "RAYA": "راية القابضة",
+    "ALCN": "الإسكندرية لتداول الحاويات",
+    "VLMR": "فاليو",
+}
+
+EGX_COMPANY_ALIAS_TEXTS: dict[str, tuple[str, ...]] = {
+    "COMI": ("التجاري الدولي", "CIB", "CIB مصر", "سي آي بي", "البنك التجاري الدولي مصر"),
+    "SWDY": ("السويدي", "السويدى", "السويدي اليكتريك", "Elsewedy"),
+    "TMGH": ("TMG", "TMG Holding", "طلعت مصطفى", "طلعت مصطفي"),
+    "HRHO": ("هيرميس", "EFG", "EFG هيرميس", "إي اف جي"),
+    "ETEL": ("اتصالات مصر", "تي إي داتا", "WE"),
+    "JUFO": ("جهينه",),
+    "PHDC": ("بالم هيلز للتعمير",),
+    "EFID": ("إيديتا", "ايديتا", "Edita"),
+    "ABUK": ("ابوقير للأسمدة", "أبو قير", "ابوقير"),
+    "FWRY": ("فورى",),
+    "EAST": ("الشرقية",),
+}
+
 # Sector per ticker. Values must be canonical names from
 # app.investor.extraction.SECTOR_KEYWORDS so profile sector exclusions and
 # preferences match (the Recommendation Engine compares them case-insensitively
