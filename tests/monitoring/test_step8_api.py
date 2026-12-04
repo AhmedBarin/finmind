@@ -336,7 +336,17 @@ class TestAlertsRouter:
 # ═══════════════════════════════════════════════════════════════════════
 
 
+@pytest.fixture
+def as_admin():
+    from app.monitoring.dependencies import require_admin
+
+    app.dependency_overrides[require_admin] = lambda: uuid4()
+    yield
+    app.dependency_overrides.pop(require_admin, None)
+
+
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("as_admin")
 class TestAdminRouter:
     async def test_trigger_run_202(self):
         with patch(

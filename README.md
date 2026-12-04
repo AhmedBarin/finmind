@@ -54,7 +54,8 @@ Checks: `npm run typecheck`, `npm run lint`, `npm test`. CI runs all three plus
 the build (`.github/workflows/frontend.yml`).
 
 Sign-in uses the real JWT auth (`/api/v1/auth`). The Admin area is shown to
-users whose `role` is `admin`.
+users whose `role` is `admin`. To make a user an admin, run
+`uv run python scripts/set_user_role.py someone@example.com admin`.
 
 Features that need an LLM degrade cleanly without one. The explanation agent,
 Stock Q&A and Ask News need `GROQ_API_KEY`, and Ask News also needs

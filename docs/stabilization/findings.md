@@ -37,6 +37,23 @@ Noted, not changed: the rate limiter keys on `request.client.host`, which is cor
 
 Checked in Phase 1: 668 backend tests pass (2 e2e skips). Live: `/health/ready` is 200 with the database up and all three schedulers running, a short password gets a 422 without being echoed, `/app/recs/123` serves the app, and the console and server logs are clean.
 
+## Phase 2: Authentication and accounts
+
+| ID | Severity | Finding | Root cause | Status |
+|----|----------|---------|------------|--------|
+| P2-1 | high | The monitoring admin routes had no authentication: anyone could start a monitoring run (`POST /api/v1/monitoring/admin/run` → 202) and list run history | The admin router had no auth dependency (found by calling every route in `openapi.json` without credentials) | fixed: `require_admin` (signed in, `role = admin`); 401 when signed out, 403 for investors. `scripts/set_user_role.py` grants the role |
+| P2-2 | high | A deleted (or deactivated) account's token kept working until it expired: it could list and create monitoring rules, leaving rows with no owner that the scheduler would still evaluate | `get_current_user_id` trusted the token's `sub` without checking the user still exists | fixed: token users must exist and be active (401 otherwise); `/me` now returns 401 instead of 404 for a deleted account, so the web app signs out |
+| P2-3 | high | Deleting an account left the user's chat history and interview transcripts in the LangGraph checkpoint tables | Only `explanation:<user>:` threads were deleted; chat threads are `chat:<user>:` and interview threads are keyed by session ID only | fixed: also deletes `chat:` threads and interview threads whose stored state has the user's ID; checked live (8 checkpoint rows → 0) |
+| P2-4 | medium | Signing up with a password over 72 bytes (e.g. 37+ Arabic characters) returned 500, and logging in with one crashed too | bcrypt 5 raises on input over 72 bytes; the schema allowed 128 characters | fixed: sign-up returns 422 with a clear message; login treats it as a wrong password |
+| P2-5 | medium | Emails were case-sensitive: `Ali@x.com` and `ali@x.com` could both register, and signing in with different capitals failed | Emails were stored and matched exactly as typed (Google sign-in already lower-cased) | fixed: emails are lower-cased on sign-up and login; login also finds older mixed-case rows |
+| P2-6 | low | A full name over 100 characters at sign-up returned 500 | No length limit in the schema; the column is 100 characters | fixed: 422 |
+| P2-7 | low | Two simultaneous sign-ups with the same email could return 500 | The unique-constraint error wasn't handled | fixed: 409 |
+| P2-8 | low | A signed token without a `sub` (e.g. the Google sign-in state token) sent to `/me` returned 500 | `UUID(payload["sub"])` errors weren't handled | fixed: 401 |
+
+Reviewed and fine: Google sign-in (state nonce in an HttpOnly cookie, `next` limited to `/app` paths, verified email required, linking drops an unverified local password); the web app signs out on any 401 and clears its cache; the token is kept in local or session storage depending on "Keep me signed in".
+
+Checked in Phase 2: 679 backend tests pass (2 e2e skips). Every route in `openapi.json` called without credentials: only auth, health and (before the fix) monitoring admin answered without 401. Live in the browser: create account, sign out, sign in with different capitals, delete account; the old token then gets 401 on `/me` and on monitoring, and the app returns to the login page.
+
 ## Open items for later phases
 
 | ID | Severity | Finding | Phase |
@@ -44,3 +61,5 @@ Checked in Phase 1: 668 backend tests pass (2 e2e skips). Live: `/health/ready` 
 | O-4 | low | The news router is mounted at `/news` while every other router uses `/api/v1/...` | 6 |
 | O-5 | low | The login page hero shows hard-coded tickers and prices (COMI 124.25, etc.); confirm it's meant as decoration | 9 |
 | O-6 | low | `/favicon.ico` returns 404 | 9 |
+| O-7 | low | News routes (`require_news_agent_auth`) accept any valid token without checking the account still exists | 6 |
+| O-8 | low | When Google sign-in isn't configured, the login page tells end users to edit `.env` and restart the backend | 9 |

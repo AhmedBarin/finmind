@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
@@ -34,6 +35,7 @@ from app.db.session import get_session
 from app.investor.models import InvestorProfile, LearnedPreference, ProfileAuditLog
 from app.monitoring.models.alert import Alert
 from app.monitoring.models.monitoring_rule import MonitoringRule
+from app.monitoring.dependencies import require_active_user, user_id_from_token
 from app.monitoring.models.monitoring_rule_state import MonitoringRuleState
 from app.recommendation.models import RecommendationLog
 
@@ -48,12 +50,28 @@ _GOOGLE_STATE_COOKIE_PATH = "/api/v1/auth/google"
 _GOOGLE_STATE_MAX_AGE = 600
 
 
-async def _get_authenticated_user_id(
+async def _get_authenticated_user(
     credentials: HTTPAuthorizationCredentials = Depends(_auth_bearer),
-) -> UUID:
-    """Decode JWT from the ``Authorization: Bearer`` header."""
-    payload = decode_access_token(credentials.credentials)
-    return UUID(payload["sub"])
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    """Return the active user behind the ``Authorization: Bearer`` token."""
+    return await require_active_user(
+        session, user_id_from_token(credentials.credentials)
+    )
+
+
+async def _find_user_by_email(session: AsyncSession, email: str) -> User | None:
+    """Match an (already lower-cased) email, including rows stored mixed-case."""
+    exact = (
+        await session.execute(select(User).where(User.email == email))
+    ).scalar_one_or_none()
+    if exact is not None:
+        return exact
+    return (
+        await session.execute(
+            select(User).where(func.lower(User.email) == email).order_by(User.created_at)
+        )
+    ).scalars().first()
 
 
 def _google_configured() -> bool:
@@ -137,12 +155,12 @@ async def register(
     body: UserRegisterRequest,
     session: AsyncSession = Depends(get_session),
 ) -> User:
-    existing = await session.execute(select(User).where(User.email == body.email))
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email already registered",
-        )
+    already_registered = HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Email already registered",
+    )
+    if await _find_user_by_email(session, body.email) is not None:
+        raise already_registered
     user = User(
         email=body.email,
         hashed_password=hash_password(body.password),
@@ -150,7 +168,12 @@ async def register(
         auth_provider="local",
     )
     session.add(user)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Two sign-ups with the same email raced past the check above.
+        await session.rollback()
+        raise already_registered from None
     await session.refresh(user)
     return user
 
@@ -160,8 +183,7 @@ async def login(
     body: UserLoginRequest,
     session: AsyncSession = Depends(get_session),
 ) -> TokenResponse:
-    result = await session.execute(select(User).where(User.email == body.email))
-    user = result.scalar_one_or_none()
+    user = await _find_user_by_email(session, body.email)
     if user and user.hashed_password is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -302,9 +324,7 @@ async def google_callback(
     is_new = False
 
     if user is None:
-        user = (
-            await session.execute(select(User).where(func.lower(User.email) == email))
-        ).scalar_one_or_none()
+        user = await _find_user_by_email(session, email)
         if user is not None:
             user.google_sub = sub
             # Drop any unverified local password so a pre-registered password cannot retain access.
@@ -343,28 +363,17 @@ async def google_callback(
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(
-    user_id: UUID = Depends(_get_authenticated_user_id),
-    session: AsyncSession = Depends(get_session),
-) -> User:
-    result = await session.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+async def me(user: User = Depends(_get_authenticated_user)) -> User:
     return user
 
 
 @router.patch("/me", response_model=UserResponse)
 async def update_me(
     body: UserUpdateRequest,
-    user_id: UUID = Depends(_get_authenticated_user_id),
+    user: User = Depends(_get_authenticated_user),
     session: AsyncSession = Depends(get_session),
 ) -> User:
     """Update editable account fields for the signed-in user."""
-    result = await session.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
     cleaned = body.full_name.strip() if body.full_name is not None else None
     user.full_name = cleaned or None
     await session.commit()
@@ -372,16 +381,59 @@ async def update_me(
     return user
 
 
+_CHECKPOINT_TABLES = ("checkpoint_writes", "checkpoint_blobs", "checkpoints")
+
+
+async def _delete_user_conversations(session: AsyncSession, user_id: UUID) -> None:
+    """Delete the user's LangGraph threads: chat, explanations and interviews.
+
+    Chat and explanation threads are keyed ``chat:<user>:...`` and
+    ``explanation:<user>:...``. Interview threads are keyed by session ID only,
+    so they are found by the ``user_id`` stored in their checkpoint state.
+    """
+    present = {
+        table
+        for table in _CHECKPOINT_TABLES
+        if (
+            await session.execute(
+                text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
+            )
+        ).scalar_one_or_none()
+        is not None
+    }
+    if "checkpoints" not in present:
+        return
+    thread_ids = (
+        await session.execute(
+            text(
+                "SELECT DISTINCT thread_id FROM checkpoints "
+                "WHERE thread_id LIKE :chat OR thread_id LIKE :explanation "
+                "OR checkpoint -> 'channel_values' ->> 'user_id' = :user_id"
+            ),
+            {
+                "chat": f"chat:{user_id}:%",
+                "explanation": f"explanation:{user_id}:%",
+                "user_id": str(user_id),
+            },
+        )
+    ).scalars().all()
+    if not thread_ids:
+        return
+    for table in _CHECKPOINT_TABLES:
+        if table in present:
+            await session.execute(
+                text(f"DELETE FROM {table} WHERE thread_id = ANY(:ids)"),
+                {"ids": list(thread_ids)},
+            )
+
+
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_me(
-    user_id: UUID = Depends(_get_authenticated_user_id),
+    user: User = Depends(_get_authenticated_user),
     session: AsyncSession = Depends(get_session),
 ) -> None:
     """Permanently delete the signed-in user's account and all owned data."""
-    result = await session.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user_id = user.id
 
     rule_ids_subquery = select(MonitoringRule.id).where(
         MonitoringRule.user_id == user_id
@@ -412,24 +464,7 @@ async def delete_me(
         delete(RecommendationLog).where(RecommendationLog.user_id == user_id)
     )
 
-    # Best-effort cleanup of LangGraph checkpoint rows owned by this user.
-    has_checkpoints = (
-        await session.execute(text("SELECT to_regclass('public.checkpoints')"))
-    ).scalar_one_or_none()
-    if has_checkpoints is not None:
-        prefix = f"explanation:{user_id}:%"
-        for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-            reg = (
-                await session.execute(
-                    text("SELECT to_regclass(:name)"),
-                    {"name": f"public.{table}"},
-                )
-            ).scalar_one_or_none()
-            if reg is not None:
-                await session.execute(
-                    text(f"DELETE FROM {table} WHERE thread_id LIKE :prefix"),
-                    {"prefix": prefix},
-                )
+    await _delete_user_conversations(session, user_id)
 
     await session.delete(user)
     await session.commit()
