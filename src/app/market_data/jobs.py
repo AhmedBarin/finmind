@@ -9,6 +9,7 @@ from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import settings
 from app.market_data.fetcher import (
     EodhdFetcher,
     FallbackPriceFetcher,
@@ -60,7 +61,19 @@ async def run_market_data_job(
 
     for ticker in normalized_tickers:
         try:
-            history = await selected_fetcher.fetch(ticker, period=period)
+            fetch_period = period
+            if period == "1mo":
+                # Bootstrap a ticker with its full available history through
+                # the same daily all-stock job; subsequent runs stay incremental.
+                async with session_factory() as session:
+                    latest_price = await get_latest_stock_price(session, ticker)
+                if latest_price is None:
+                    fetch_period = "max"
+                    logger.info(
+                        "No stored price history for %s; loading provider history.",
+                        ticker,
+                    )
+            history = await selected_fetcher.fetch(ticker, period=fetch_period)
             # The provider may return a canonical symbol (for example .CA).
             ticker_key = history.ticker.strip().upper()
             async with session_factory() as session, session.begin():
@@ -92,7 +105,11 @@ async def run_market_data_job(
         for as_of_date in sorted(snapshot_dates_to_rank):
             try:
                 async with session_factory() as session, session.begin():
-                    rank_report = await rank_egx30_snapshots(session, as_of_date)
+                    rank_report = await rank_egx30_snapshots(
+                        session,
+                        as_of_date,
+                        include_non_valid=settings.allow_non_valid_recommendation_data,
+                    )
                 logger.info(
                     "EGX30 liquidity ranks date=%s ranked=%d unavailable=%d",
                     as_of_date,

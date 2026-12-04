@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # Accept the unauthenticated ``X-User-ID`` header as a user identity.
     # Local development only; never enable in a deployed environment.
     allow_x_user_id_header: bool = False
+    # Local analysis option: include snapshots regardless of quality status.
+    allow_non_valid_recommendation_data: bool = False
 
     # Google OAuth 2.0 (optional; enables "Continue with Google" sign-in)
     google_client_id: str | None = None

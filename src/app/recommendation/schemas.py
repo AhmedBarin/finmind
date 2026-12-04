@@ -50,6 +50,7 @@ class RecommendationInputs(BaseModel):
     profile: InvestorProfilePayload | None
     snapshot: TechnicalSnapshotRead | None
     snapshot_status: str | None = None
+    allow_non_valid_snapshot: bool = False
     sector: str | None = None
     liquidity_rank_pct: float | None = Field(default=None, ge=0, le=100)
 
@@ -71,9 +72,15 @@ class RecommendationInputs(BaseModel):
         if self.snapshot is not None:
             if self.snapshot.ticker.strip().upper() != self.ticker:
                 raise ValueError("snapshot ticker does not match requested ticker")
-            if self.snapshot.data_quality_status != "valid":
+            if (
+                self.snapshot.data_quality_status != "valid"
+                and not self.allow_non_valid_snapshot
+            ):
                 raise ValueError("recommendation input snapshot must be valid")
-            if self.snapshot_status not in (None, "valid"):
+            if (
+                self.snapshot_status not in (None, "valid")
+                and not self.allow_non_valid_snapshot
+            ):
                 raise ValueError(
                     "a valid recommendation snapshot must have valid status"
                 )
