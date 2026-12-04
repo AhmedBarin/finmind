@@ -1,5 +1,6 @@
 /** Every backend route the UI calls, in one typed place. */
 import { request, type Query } from './client';
+import { currentLocale } from '../lib/i18n';
 import type * as T from './types';
 
 const V1 = '/api/v1';
@@ -48,9 +49,11 @@ export const api = {
     history: (limit = 200) => get<T.RecommendationHistory>(`${V1}/recommendations/history`, { limit }),
   },
   explain: {
+    // Explanations come in the UI language. Follow-ups leave it out: the
+    // server answers in the language of the question.
     recommendation: (recommendation: T.RecommendationResult, thread_id?: string) =>
-      post<T.Explanation>(`${V1}/explanations/recommendation`, { recommendation, thread_id }),
-    alert: (alert: T.Alert) => post<T.Explanation>(`${V1}/explanations/alert`, { alert }),
+      post<T.Explanation>(`${V1}/explanations/recommendation`, { recommendation, thread_id, language: currentLocale() }),
+    alert: (alert: T.Alert) => post<T.Explanation>(`${V1}/explanations/alert`, { alert, language: currentLocale() }),
     followUp: (body: {
       question: string;
       subject_type: 'recommendation' | 'alert' | 'stock_qa';

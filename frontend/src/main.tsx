@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { ApiError } from './api/client';
 import { App } from './App';
 import { OverlayProvider } from './components/overlays';
+import { LocaleProvider } from './lib/i18n';
 import { SessionProvider } from './lib/session';
 import './styles/app.css';
 
@@ -24,9 +25,11 @@ createRoot(document.getElementById('root')!).render(
       {/* Synchronous route updates so view transitions can capture the new page. */}
       <BrowserRouter basename="/app" useTransitions={false}>
         <SessionProvider>
-          <OverlayProvider>
-            <App />
-          </OverlayProvider>
+          <LocaleProvider>
+            <OverlayProvider>
+              <App />
+            </OverlayProvider>
+          </LocaleProvider>
         </SessionProvider>
       </BrowserRouter>
     </QueryClientProvider>

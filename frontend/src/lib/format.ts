@@ -1,4 +1,7 @@
-/** Number, date and ticker formatting shared across the app. */
+/** Number, date and ticker formatting shared across the app. Numbers keep
+ * Western digits in both languages (as EGX screens do); dates use Arabic month
+ * names when the UI is in Arabic. */
+import { currentLocale } from './i18n';
 
 export type Num = number | string | null | undefined;
 
@@ -19,11 +22,13 @@ export const f0 = (v: Num) => {
   const n = num(v);
   return n === null ? '—' : Math.round(n).toLocaleString('en-US');
 };
-/** Rounded English ordinal: 41 → "41st", 72 → "72nd", 13 → "13th". */
+/** Rounded English ordinal: 41 → "41st", 72 → "72nd", 13 → "13th". Arabic
+ * phrases put the rank after a noun ("المئين 41"), so it is the bare number. */
 export const ord = (v: Num) => {
   const n = num(v);
   if (n === null) return '—';
   const r = Math.round(n), tens = r % 100;
+  if (currentLocale() === 'ar') return String(r);
   const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[r % 10] ?? 'th';
   return `${r}${suffix}`;
 };
@@ -36,7 +41,10 @@ export const dcls = (v: Num): '' | 'pos' | 'neg' => {
   return n === null ? '' : n >= 0 ? 'pos' : 'neg';
 };
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Month names as used in Egypt.
+const MON_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const mon = (i: number) => (currentLocale() === 'ar' ? MON_AR : MON_EN)[i];
 /** API dates are "2026-12-03" (treated as UTC days) or full ISO timestamps. */
 export const toDate = (v: string | null | undefined): Date | null => {
   if (!v) return null;
@@ -45,7 +53,7 @@ export const toDate = (v: string | null | undefined): Date | null => {
 };
 export const fd = (v: string | null | undefined) => {
   const d = toDate(v);
-  return d ? `${String(d.getUTCDate()).padStart(2, '0')} ${MON[d.getUTCMonth()]}` : '—';
+  return d ? `${String(d.getUTCDate()).padStart(2, '0')} ${mon(d.getUTCMonth())}` : '—';
 };
 export const fdy = (v: string | null | undefined) => {
   const d = toDate(v);
@@ -56,7 +64,7 @@ export const fdt = (v: string | null | undefined) => {
   const d = toDate(v);
   if (!d) return '—';
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${p(d.getDate())} ${mon(d.getMonth())} ${d.getFullYear()}${currentLocale() === 'ar' ? '،' : ','} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 export const sentence = (s: string | null | undefined) => {
   const t = String(s ?? '').replace(/_/g, ' ');

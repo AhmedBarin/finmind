@@ -1,4 +1,5 @@
 /** Low-level HTTP client: bearer token, JSON, and one error type for every failure. */
+import { currentLocale, t, tx } from '../lib/i18n';
 
 const TOKEN_KEY = 'fm-token';
 
@@ -47,7 +48,16 @@ export class ApiError extends Error {
   }
 
   static describe(status: number, detail: unknown): string {
-    if (status === 0) return 'Can’t reach the FinMind server. Check that it is running.';
+    if (status === 0) return t('Can’t reach the FinMind server. Check that it is running.');
+    // Server messages are English. In Arabic show the known ones translated
+    // and a plain explanation of the status for the rest.
+    if (currentLocale() === 'ar') {
+      const text = typeof detail === 'string' ? detail
+        : detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as { code?: string }).code?.replace(/_/g, ' ') : undefined;
+      const known = text !== undefined ? tx(text) : undefined;
+      if (known !== undefined && known !== text) return known;
+      return ApiError.statusText(status);
+    }
     if (typeof detail === 'string') return detail;
     if (Array.isArray(detail)) return detail.map((d: { msg?: string }) => d.msg ?? JSON.stringify(d)).join('; ');
     if (detail && typeof detail === 'object') {
@@ -55,6 +65,19 @@ export class ApiError extends Error {
       return code ? code.replace(/_/g, ' ') : JSON.stringify(detail);
     }
     return `Request failed (${status})`;
+  }
+
+  static statusText(status: number): string {
+    switch (status) {
+      case 400: case 422: return t('Some of the details sent aren’t valid. Check them and try again.');
+      case 401: return t('Your session has ended. Sign in again.');
+      case 403: return t('You don’t have access to this.');
+      case 404: return t('This wasn’t found.');
+      case 409: return t('This conflicts with something that already exists.');
+      case 429: return t('Too many requests. Wait a moment and try again.');
+      case 503: return t('This service isn’t available right now');
+      default: return t('Request failed ({status})', { status });
+    }
   }
 }
 
