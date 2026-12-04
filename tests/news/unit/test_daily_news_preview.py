@@ -146,3 +146,25 @@ def test_ticker_search_hits_need_the_upper_case_ticker():
     ticker = article("Tobacco maker results", "EAST shares rose. EAST raised prices.")
     assert DailyNewsPreviewSource.matches_ticker(middle_east, "EAST") is False
     assert DailyNewsPreviewSource.matches_ticker(ticker, "EAST") is True
+
+
+def test_body_is_the_post_text_without_the_related_articles_list():
+    """Phase 6: "You Might Also Like" headlines got TAQA linked to a Telecom Egypt story."""
+    post = (
+        "Telecom Egypt signed agreements to expand paediatric dialysis services "
+        "across governorates, the company said, adding remote monitoring for patients."
+    )
+    html = f"""
+    <html><head><meta property='og:title' content='Telecom Egypt signs deals'/></head>
+    <body><article>
+      <div class='breadcrumb'>Business Health</div>
+      <div class='entry-content rbct clearfix'><p>{post}</p></div>
+      <div class='share-action icon-facebook'>Share</div>
+      <div class='sfoter-sec single-related'><h4>You Might Also Like</h4>
+        <a>TAQA Arabia sets up joint venture in Saudi Arabia to expand gas business</a>
+        <a>Domestic liquidity in banking sector increases to EGP 8.14trn: CBE</a></div>
+    </article></body></html>
+    """
+    result = DailyNewsPreviewSource.extract_article(html, "https://dailynewsegypt.com/x")
+    assert result is not None
+    assert result.body_original == post

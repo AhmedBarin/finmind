@@ -84,7 +84,6 @@ def get_news_agent(
     session: AsyncSession = Depends(get_db_session),
     news_tools: NewsAgentTools = Depends(get_news_agent_tools),
     retrieval_tools: object = Depends(get_news_retrieval_tools),
-    analysis_tools: NewsAnalysisTools = Depends(get_news_analysis_tools),
 ) -> LangChainNewsAgent:
     if not settings.news_analysis_model:
         raise RuntimeError("NEWS_ANALYSIS_MODEL is not configured")
@@ -97,7 +96,6 @@ def get_news_agent(
         session=session,
         news_tools=news_tools,
         retrieval_tools=retrieval_tools,
-        analysis_tools=analysis_tools,
         model_name=settings.news_analysis_model,
         api_key=api_key,
     )

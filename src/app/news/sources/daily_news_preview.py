@@ -189,6 +189,39 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                 return parsed
         return None
 
+    # The post's own text. The wider <article> and <main> also hold the
+    # breadcrumb, share buttons, tags and a "You Might Also Like" list whose
+    # headlines named other companies and got linked to them.
+    BODY_SELECTORS = (
+        "[class*='entry-content']",
+        "[class*='article-content']",
+        "[class*='article-body']",
+    )
+    FALLBACK_SELECTORS = ("article", "main")
+    NOISE_SELECTORS = (
+        "script",
+        "style",
+        "[class*='related']",
+        "[class*='share-action']",
+        "[class*='sharedaddy']",
+        "[class*='jp-relatedposts']",
+    )
+
+    @classmethod
+    def extract_body(cls, soup: BeautifulSoup) -> str:
+        for element in soup.select(", ".join(cls.NOISE_SELECTORS)):
+            element.decompose()
+        for selectors in (cls.BODY_SELECTORS, cls.FALLBACK_SELECTORS):
+            candidates = [
+                text
+                for selector in selectors
+                for element in soup.select(selector)
+                if len(text := cls.clean_text(element.get_text(" ", strip=True))) >= 120
+            ]
+            if candidates:
+                return max(candidates, key=len)
+        return ""
+
     @classmethod
     def extract_article(cls, html: str, url: str) -> FetchedArticle | None:
         soup = BeautifulSoup(html, "html.parser")
@@ -200,19 +233,7 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         if not title:
             return None
 
-        candidates: list[str] = []
-        for selector in (
-            "article",
-            "[class*='entry-content']",
-            "[class*='article-content']",
-            "[class*='article-body']",
-            "main",
-        ):
-            for element in soup.select(selector):
-                text = cls.clean_text(element.get_text(" ", strip=True))
-                if len(text) >= 120:
-                    candidates.append(text)
-        body = max(candidates, key=len, default="")
+        body = cls.extract_body(soup)
         published_at = cls.extract_date(soup)
         raw_metadata = {
             "source_adapter": cls.source_key,

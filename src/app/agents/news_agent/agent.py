@@ -36,7 +36,6 @@ class LangChainNewsAgent:
         session,
         news_tools,
         retrieval_tools,
-        analysis_tools,
         model_name: str,
         api_key: str | None = None,
     ) -> None:
@@ -52,7 +51,6 @@ class LangChainNewsAgent:
             session=session,
             news_tools=news_tools,
             retrieval_tools=retrieval_tools,
-            analysis_tools=analysis_tools,
         )
         kwargs = {"model": model_name, "temperature": 0}
         if api_key:

@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.news_agent.agent import LangChainNewsAgent
 from app.agents.news_agent.agent_schemas import NewsAgentRequest
-from app.agents.news_agent.analysis_tools import NewsAnalysisTools
 from app.agents.news_agent.tools import NewsAgentTools
 from app.core.config import settings
 from app.core.dependencies import get_news_retrieval_tools
@@ -33,7 +32,6 @@ from app.explanation.stock_qa import StockQAAgent
 from app.explanation.tools import build_stock_qa_tools
 from app.monitoring.models.alert import Alert
 from app.monitoring.schemas.alerts import AlertResponse
-from app.news.analysis_service import NewsAnalysisService
 from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
 from app.orchestration.router_llm import SemanticRouter, _detect_indicators
@@ -599,7 +597,6 @@ class UnifiedCopilotService:
                     session=session,
                     news_tools=NewsAgentTools(news_service),
                     retrieval_tools=get_news_retrieval_tools(),
-                    analysis_tools=NewsAnalysisTools(NewsAnalysisService()),
                     model_name=settings.news_analysis_model or settings.groq_default_model,
                     api_key=settings.groq_api_key.get_secret_value() if settings.groq_api_key else None,
                 )

@@ -150,3 +150,57 @@ async def test_text_search_returns_the_newest_matches_with_all_their_companies()
         rows = await NewsToolRepository().list_articles(session, query=token, limit=2)
     assert [row.article.id for row in rows] == [ids[3], ids[2]]
     assert all(sorted(row.company_tickers) == sorted(tickers) for row in rows)
+
+
+async def test_agent_analysis_tool_reads_stored_analyses_and_never_calls_groq() -> None:
+    """Phase 6: the agent's tool ran Groq analysis for any signed-in user."""
+    import inspect
+
+    from app.agents.news_agent.analysis_tools import read_stored_analysis
+    from app.agents.news_agent.tool_registry import build_news_tools
+    from app.news.analysis_repository import NewsAnalysisRepository
+    from app.news.analysis_schemas import StructuredNewsAnalysis
+
+    assert "analysis_tools" not in inspect.signature(build_news_tools).parameters
+
+    token = uuid4().hex[:6]
+    (analysed, pending), _tickers = await _articles(token, 2, companies=1)
+    async with SessionLocal() as session:
+        await NewsAnalysisRepository().save_analysis(
+            session,
+            article_id=analysed,
+            company_id=None,
+            analysis=StructuredNewsAnalysis.model_validate(
+                {
+                    "event_type": "earnings_results",
+                    "direction": "unknown",
+                    "relevance_score": 0.9,
+                    "novelty_score": 0.5,
+                    "confidence": {
+                        "event_type": 0.9, "direction": 0.8,
+                        "relevance": 0.9, "novelty": 0.5,
+                    },
+                    "summary_ar": "نتائج أقوى.",
+                    "evidence_spans": [],
+                    "requires_human_review": True,
+                    "limitations": [],
+                }
+            ),
+            analysis_version="analysis-v1",
+            prompt_version="p",
+            taxonomy_version="t",
+            pipeline_version="pl",
+            model_provider="groq",
+            model_name="m",
+        )
+        await session.commit()
+
+    async with SessionLocal() as session:
+        stored = await read_stored_analysis(session, analysed)
+        missing = await read_stored_analysis(session, pending)
+        unknown = await read_stored_analysis(session, uuid4())
+
+    assert stored.status == "ok"
+    assert stored.data.items[0].analysis.event_type == "earnings_results"
+    assert missing.status == "not_analyzed"
+    assert unknown.status == "not_found"
