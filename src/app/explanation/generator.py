@@ -7,9 +7,8 @@ import json
 import logging
 from typing import Sequence
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.explanation.constants import ARABIC_RISK_DISCLAIMER, ENGLISH_RISK_DISCLAIMER
 from app.explanation.context_builder import ExplanationContext
 from app.explanation.interfaces import LLMClient
 from app.explanation.prompts import PROMPT_VERSION, retry_system_prompt, system_prompt
@@ -21,10 +20,6 @@ from app.recommendation.schemas import RecommendationDecision
 
 
 logger = logging.getLogger(__name__)
-
-
-def required_disclaimer(language: ExplanationLanguage) -> str:
-    return ARABIC_RISK_DISCLAIMER if language is ExplanationLanguage.ARABIC else ENGLISH_RISK_DISCLAIMER
 MAX_DRAFT_FACTS = 30
 MAX_DRAFT_CITATIONS = 30
 MAX_DRAFT_LIMITATIONS = 20
@@ -94,13 +89,11 @@ class ExplanationGenerator:
             )
         except asyncio.TimeoutError:
             raise
-        if isinstance(generated, BaseModel) and not isinstance(generated, ExplanationDraft):
+        if isinstance(generated, ExplanationDraft):
+            return generated
+        if isinstance(generated, BaseModel):
             generated = generated.model_dump(mode="python")
-        draft = (
-            generated
-            if isinstance(generated, ExplanationDraft)
-            else ExplanationDraft.model_validate(generated)
-        )
-        # The disclaimer is system-owned (the response always carries the fixed
-        # text), so a model that paraphrases it must not fail validation.
-        return draft.model_copy(update={"disclaimer": required_disclaimer(language)})
+        try:
+            return ExplanationDraft.model_validate(generated)
+        except ValidationError:
+            raise

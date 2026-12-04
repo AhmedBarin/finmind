@@ -58,38 +58,6 @@ _REASON_TEXT = {
     "bearish_technical_trigger": "A bearish technical condition was detected.",
 }
 
-_REASON_TEXT_AR = {
-    "trend": "يحتاج توافق السعر مع المتوسطات المتحركة إلى التحسن.",
-    "momentum": "يحتاج الزخم إلى التحسن لنقطة دخول أفضل.",
-    "volume": "يلزم تأكيد من حجم التداول.",
-    "support_resistance": "يحتاج السعر إلى مسافة أكبر عن المقاومة أو نقطة دخول أفضل قرب الدعم.",
-    "volatility": "يجب أن ينخفض التذبذب إلى حدود المخاطرة في ملفك.",
-    "extreme_volatility": "يجب أن ينخفض التذبذب دون مستوى المخاطرة الشديدة.",
-    "liquidity_rank_unavailable": "يلزم ترتيب سيولة صالح في البورصة المصرية.",
-    "volatility_percentile_unavailable": "يلزم ترتيب مئوي صالح للتذبذب.",
-    "valid_snapshot_missing": "تلزم لقطة فنية صالحة.",
-    "active_profile_missing": "يلزم ملف مستثمر مؤكد ونشط.",
-    "stale_snapshot": "آخر لقطة فنية قديمة؛ تلزم لقطة حديثة.",
-    "insufficient_history": "سجل الأسعار في آخر لقطة غير كافٍ.",
-    "flagged_snapshot": "آخر لقطة فنية لم تجتز فحص جودة البيانات.",
-    "sector_unavailable": "قطاع الشركة غير معروف، لذا لا يمكن تطبيق تفضيلات القطاعات.",
-    "liquidity_below_profile_minimum": "السهم لا يحقق الحد الأدنى للسيولة في ملفك.",
-    "ticker_excluded": "هذا السهم مستبعد في ملفك الاستثماري.",
-    "sector_restricted": "القطاع خارج تفضيلات ملفك الاستثماري.",
-    "trend_score_unavailable": "تلزم درجة الاتجاه لتقييم هذا السهم.",
-    "momentum_score_unavailable": "تلزم درجة الزخم لتقييم هذا السهم.",
-    "support_resistance_score_unavailable": "تلزم درجة الدعم والمقاومة لتقييم هذا السهم.",
-    "bearish_technical_trigger": "تم رصد إشارة فنية هبوطية.",
-}
-
-
-def reason_text(code: str, language: str = "en") -> str:
-    """Investor-facing sentence for a reason code, in Arabic or English."""
-    table = _REASON_TEXT_AR if language == "ar" else _REASON_TEXT
-    if code in table:
-        return table[code]
-    return code.replace("_", " ").capitalize() + "."
-
 
 def build_recommendation_result(
     inputs: RecommendationInputs,

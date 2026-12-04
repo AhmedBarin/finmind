@@ -26,15 +26,8 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed: str) -> bool:
-    """Return ``True`` when *password* matches the bcrypt *hashed* value.
-
-    Input bcrypt cannot check (over 72 bytes, or a malformed stored hash) is a
-    mismatch, never an error.
-    """
-    try:
-        return bcrypt.checkpw(password.encode(), hashed.encode())
-    except ValueError:
-        return False
+    """Return ``True`` when *password* matches the bcrypt *hashed* value."""
+    return bcrypt.checkpw(password.encode(), hashed.encode())
 
 
 # ---------------------------------------------------------------------------

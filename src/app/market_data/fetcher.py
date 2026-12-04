@@ -37,10 +37,7 @@ class _EodhdSettings(BaseSettings):
         validation_alias=AliasChoices("EODHD_API_TOKEN", "EODHD_TOKEN"),
     )
 
-    model_config = SettingsConfigDict(
-        env_file=os.environ.get("FINMIND_ENV_FILE", ".env") or None,
-        extra="ignore",
-    )
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 @dataclass(frozen=True)

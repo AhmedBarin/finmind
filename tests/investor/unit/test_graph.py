@@ -99,11 +99,6 @@ async def test_contradiction_triggers_clarification_before_safety_capped_complet
         session_id=session_id,
         message="حسناً هدفي تنمية رأس المال طويل الأجل، هذه أموال طوارئ لكن أقبل المخاطرة عالية، خبرتي مبتدئ",
     )
-    # The fifth dimension (restrictions) is still open.
-    assert turn2.state.missing_dimensions == ["restrictions"]
-    turn2 = await run_interview_turn(
-        graph, user_id=user_id, session_id=session_id, message="لا يوجد"
-    )
     assert turn2.state.is_complete is True
     assert turn2.state.detected_conflicts == []
     assert turn2.state.safety_cap_applied is True
@@ -124,29 +119,3 @@ async def test_off_topic_stock_query_redirects_without_recommendation() -> None:
     assert turn.state.is_complete is False
     assert turn.summary_card is None
     assert "لا يمكنني ترشيح أسهم" in turn.agent_message_ar
-
-
-@pytest.mark.asyncio
-async def test_restrictions_question_is_asked_last_and_accepts_none() -> None:
-    graph = build_interview_graph(checkpointer=create_memory_checkpointer())
-    user_id, session_id = uuid4(), uuid4()
-    for message in [
-        "هدفي تنمية رأس المال",
-        "متوسط الأجل",
-        "الأموال فائضة وأتحمل تقلبات معقولة",
-    ]:
-        await run_interview_turn(
-            graph, user_id=user_id, session_id=session_id, message=message
-        )
-    asked = await run_interview_turn(
-        graph, user_id=user_id, session_id=session_id, message="خبرتي متوسطة"
-    )
-    assert asked.state.current_step == "restrictions"
-    assert asked.summary_card is None
-
-    done = await run_interview_turn(
-        graph, user_id=user_id, session_id=session_id, message="مش عايز البنوك"
-    )
-    assert done.state.is_complete is True
-    assert done.summary_card is not None
-    assert done.summary_card.extracted_parameters.excluded_sectors == ["Banks"]

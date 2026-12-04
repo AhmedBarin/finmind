@@ -63,7 +63,7 @@ class TestRulesRouter:
             assert resp.status_code == 201
             data = resp.json()
             assert data["name"] == "RSI Alert"
-            assert data["ticker"] == "AAPL.CA"  # normalised like market data
+            assert data["ticker"] == "AAPL"
             assert data["rule_type"] == "rsi_threshold"
             assert data["is_active"] is True
             rule_id = data["id"]
@@ -96,15 +96,15 @@ class TestRulesRouter:
             resp = await client.get("/rules", headers=_headers())
             assert resp.status_code == 200
             tickers = {r["ticker"] for r in resp.json()}
-            assert "AAPL.CA" in tickers
-            assert "MSFT.CA" in tickers
+            assert "AAPL" in tickers
+            assert "MSFT" in tickers
 
             # Filter by ticker
             resp_filtered = await client.get(
                 "/rules", params={"ticker": "AAPL"}, headers=_headers()
             )
             assert resp_filtered.status_code == 200
-            assert {r["ticker"] for r in resp_filtered.json()} == {"AAPL.CA"}  # bare filter finds .CA
+            assert all(r["ticker"] == "AAPL" for r in resp_filtered.json())
 
         # Cleanup
         async with SessionLocal() as session, session.begin():
@@ -336,17 +336,7 @@ class TestAlertsRouter:
 # ═══════════════════════════════════════════════════════════════════════
 
 
-@pytest.fixture
-def as_admin():
-    from app.monitoring.dependencies import require_admin
-
-    app.dependency_overrides[require_admin] = lambda: uuid4()
-    yield
-    app.dependency_overrides.pop(require_admin, None)
-
-
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("as_admin")
 class TestAdminRouter:
     async def test_trigger_run_202(self):
         with patch(

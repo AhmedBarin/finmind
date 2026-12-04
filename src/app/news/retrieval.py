@@ -52,8 +52,12 @@ class ChromaNewsVectorIndex:
 
     @staticmethod
     def _sanitize_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
-        """Omit None and empty list values rejected by ChromaDB metadata validation."""
-        return _chroma_metadata(metadata)
+        """Omit empty list values rejected by ChromaDB metadata validation."""
+        return {
+            key: value
+            for key, value in metadata.items()
+            if not (isinstance(value, (list, tuple)) and len(value) == 0)
+        }
 
     def upsert(self, *, chunks: list[NewsChunk]) -> None:
         if not chunks:
@@ -61,7 +65,7 @@ class ChromaNewsVectorIndex:
         self.collection.upsert(
             ids=[chunk.chunk_id for chunk in chunks],
             documents=[chunk.text for chunk in chunks],
-            metadatas=[_chroma_metadata(chunk.metadata) for chunk in chunks],
+            metadatas=[self._sanitize_metadata(chunk.metadata) for chunk in chunks],
         )
 
     def query(self, text: str, *, limit: int = 5) -> list[tuple[NewsChunk, float]]:
@@ -308,12 +312,3 @@ class NewsRetrievalIndexer:
                 )
             )
         return results
-
-
-def _chroma_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
-    """Drop ``None`` and empty lists: Chroma rejects empty-list metadata values."""
-    return {
-        key: value
-        for key, value in metadata.items()
-        if value is not None and not (isinstance(value, list) and not value)
-    }

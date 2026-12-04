@@ -1,8 +1,7 @@
 """APScheduler background hook for the monitoring service.
 
 Schedules ``run_monitoring_cycle`` to run on EGX trading days
-(Sunday–Thursday) at 16:30 Cairo time, an hour after the 15:30 market-data
-job has stored the session's prices and technical snapshots.
+(Sunday–Thursday) at 15:30 Cairo time — shortly after market close.
 """
 
 from __future__ import annotations
@@ -18,9 +17,6 @@ from app.monitoring.services.job_runner import run_monitoring_cycle
 logger = logging.getLogger(__name__)
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
-MONITORING_HOUR = 16
-MONITORING_MINUTE = 30
-
 scheduler = AsyncIOScheduler(timezone=CAIRO_TZ)
 
 
@@ -33,8 +29,8 @@ def start_monitoring_scheduler() -> None:
         run_monitoring_cycle,
         trigger="cron",
         day_of_week="sun,mon,tue,wed,thu",
-        hour=MONITORING_HOUR,
-        minute=MONITORING_MINUTE,
+        hour=15,
+        minute=30,
         timezone=CAIRO_TZ,
         id="monitoring_cycle",
         replace_existing=True,
@@ -43,7 +39,7 @@ def start_monitoring_scheduler() -> None:
         args=[SessionLocal],
     )
     scheduler.start()
-    logger.info("Monitoring scheduler started — Sun-Thu at 16:30 Cairo time.")
+    logger.info("Monitoring scheduler started — Sun-Thu at 15:30 Cairo time.")
 
 
 def stop_monitoring_scheduler() -> None:

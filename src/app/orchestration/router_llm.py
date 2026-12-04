@@ -159,9 +159,7 @@ class SemanticRouter:
                     intents = ["stock_qa"]
 
                 needs_clarification = plan.needs_clarification
-                # alert_explain never needs a ticker: without an alert id the
-                # latest alert is explained.
-                if any(i in {"follow_up", "glossary", "general_help", "profile_help", "alert_explain"} for i in intents):
+                if any(i in {"follow_up", "glossary", "general_help", "profile_help"} for i in intents):
                     needs_clarification = False
                 elif explicit in {QuestionIntent.RECOMMENDATION, QuestionIntent.MIXED}:
                     needs_clarification = not bool(canonical_tickers)
@@ -179,9 +177,9 @@ class SemanticRouter:
                         "clarification_question": (
                             plan.clarification_question
                             or (
-                                "اذكر اسم الشركة أو رمز السهم (مثل COMI أو TMGH) من فضلك."
+                                "اذكر اسم الشركة أو رمز السهم (مثل COMI أو SWDY) من فضلك."
                                 if arabic
-                                else "Please mention a company name or EGX ticker (for example COMI or TMGH)."
+                                else "Please mention a company name or EGX ticker (for example COMI or SWDY)."
                             )
                         )
                         if needs_clarification
@@ -232,9 +230,9 @@ class SemanticRouter:
             language="ar" if arabic else "en",
             needs_clarification=needs_clarification,
             clarification_question=(
-                "اذكر اسم الشركة أو رمز السهم (مثل COMI أو TMGH) من فضلك."
+                "اذكر اسم الشركة أو رمز السهم (مثل COMI أو SWDY) من فضلك."
                 if arabic
-                else "Please mention a company name or EGX ticker (for example COMI or TMGH)."
+                else "Please mention a company name or EGX ticker (for example COMI or SWDY)."
             )
             if needs_clarification
             else None,

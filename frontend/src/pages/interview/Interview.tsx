@@ -7,22 +7,13 @@ import { EXPERIENCE, GOAL, HORIZON, RISK } from '../../lib/domain';
 import { useSession } from '../../lib/session';
 import { DIMENSIONS, QUICK, useInterview, WELCOME_AR } from './useInterview';
 
-/** Short draft label for the restrictions topic, e.g. "2 excluded · 1 preferred". */
-export function restrictionsLabel(p: { excluded_sectors: string[]; excluded_tickers: string[]; preferred_sectors: string[] }): string {
-  const excluded = p.excluded_sectors.length + p.excluded_tickers.length;
-  const parts = [excluded && `${excluded} excluded`, p.preferred_sectors.length && `${p.preferred_sectors.length} preferred`].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'None';
-}
-
 export function Interview() {
   usePageMeta(['Account', 'Interview']);
   const { profile } = useSession();
   const { toast, confirm } = useOverlays();
   const iv = useInterview();
   const [text, setText] = useState('');
-  // Only offer "resume or start over" for an interview left unfinished earlier,
-  // not after the first answer of a new one.
-  const [showResume, setShowResume] = useState(() => iv.log.length > 0);
+  const [showResume, setShowResume] = useState(true);
   const chat = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (chat.current) chat.current.scrollTop = chat.current.scrollHeight; }, [iv.log, iv.sending]);
@@ -38,7 +29,6 @@ export function Interview() {
   const values: Record<string, string | undefined> = p ? {
     investment_goal: GOAL[p.investment_goal], investment_horizon: HORIZON[p.investment_horizon],
     risk_profile: RISK[p.risk_profile], investment_experience: EXPERIENCE[p.investment_experience],
-    restrictions: restrictionsLabel(p),
   } : {};
   const lines = iv.log.length ? iv.log : [{ who: 'bot' as const, text: WELCOME_AR }];
   const options = iv.sending || done ? [] : QUICK[step] ?? [];

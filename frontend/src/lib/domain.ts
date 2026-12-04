@@ -1,6 +1,6 @@
 /** Domain labels and rules mirrored from the backend, kept in one place. */
 import type { Decision, Evaluation, Experience, Goal, Horizon, Profile, RecommendationResult, RiskProfile, Rule } from '../api/types';
-import { f0, fdy, num, ord, sentence } from './format';
+import { f0, fdy, num, sentence } from './format';
 
 export const GOAL: Record<Goal, string> = {
   growth: 'Capital growth',
@@ -15,14 +15,9 @@ export const HORIZON: Record<Horizon, string> = {
 };
 export const RISK: Record<RiskProfile, string> = { conservative: 'Conservative', moderate: 'Moderate', aggressive: 'Aggressive' };
 export const EXPERIENCE: Record<Experience, string> = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
-/** A ticker is fresh only when it has the latest close; one with no prices at all is not. */
-export const isFresh = (s: { sessions_behind?: number | null }) => s.sessions_behind === 0;
 export const RISK_RANK: Record<RiskProfile, number> = { conservative: 0, moderate: 1, aggressive: 2 };
 /** Mirrors investor.schemas.GATING_MATRIX: [liquidity floor pct, max ATR percentile]. */
 export const GATING: Record<RiskProfile, [number, number]> = { conservative: [50, 60], moderate: [70, 75], aggressive: [85, 90] };
-/** The liquidity floor is a "top X%" share of EGX30; ranks are percentiles where 100 is
- *  the most liquid, so top 85% means a rank of at least 15. Mirrors recommendation.decision. */
-export const liquidityMinRank = (floorPct: number | null | undefined) => Math.max(0, 100 - (floorPct ?? 0));
 
 /** Canonical sector names. Keep in sync with investor.extraction.SECTOR_KEYWORDS
  *  and companies.catalog.EGX_COMPANY_SECTORS: the engine compares them as text. */
@@ -129,7 +124,7 @@ export function gatesFor(r: RecommendationResult, profile: Profile | null | unde
     name: 'Liquidity',
     status: fp.includes('liquidity') ? 'pass' : has('liquidity_below_profile_minimum') || has('liquidity_rank_unavailable') ? 'fail' : 'skip',
     detail: liq !== null
-      ? `${ord(liq)} percentile in EGX30 · you need the top ${f0(profile?.liquidity_floor_pct)}% (${ord(liquidityMinRank(profile?.liquidity_floor_pct))} or above)`
+      ? `${f0(liq)}th percentile in EGX30 · your floor is ${f0(profile?.liquidity_floor_pct)}th`
       : has('liquidity_rank_unavailable') ? reasonText('liquidity_rank_unavailable') : 'Not checked',
   });
   const vol = r.families?.volatility ?? {};
@@ -154,7 +149,7 @@ export function gatesFor(r: RecommendationResult, profile: Profile | null | unde
 export const RULE_KINDS: Record<Rule['rule_type'], [string, string]> = {
   rsi_threshold: ['RSI threshold', 'RSI (14) goes above or below a level'],
   price_ma_cross: ['Price crosses moving average', 'Close crosses SMA 20 or SMA 50'],
-  volatility_threshold: ['Volatility threshold', 'ATR (14) as a % of the price rises above a level'],
+  volatility_threshold: ['Volatility threshold', 'ATR percentile rises above a level'],
   score_change: ['Setup score change', 'Setup score moves by a number of points'],
 };
 export function ruleText(r: { rule_type: Rule['rule_type']; parameters: Record<string, unknown> }): string {
@@ -162,7 +157,7 @@ export function ruleText(r: { rule_type: Rule['rule_type']; parameters: Record<s
   switch (r.rule_type) {
     case 'rsi_threshold': return `RSI (14) ${p.direction} ${p.threshold}`;
     case 'price_ma_cross': return `Price crosses ${p.direction} SMA ${p.ma_period}`;
-    case 'volatility_threshold': return `ATR above ${p.atr_pct_threshold}% of price`;
+    case 'volatility_threshold': return `ATR percentile above ${p.atr_pct_threshold}`;
     case 'score_change': return `Setup score ${p.direction === 'below' ? 'falls' : p.direction === 'above' ? 'rises' : 'moves'} by ${p.delta_threshold}+`;
   }
 }

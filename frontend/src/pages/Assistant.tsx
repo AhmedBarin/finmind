@@ -214,21 +214,13 @@ export function Assistant() {
   const threadKey = threadStorageKey(user?.id);
   const logKey = logStorageKey(user?.id);
   const [params] = useSearchParams();
-  // An alert link starts its own conversation. Resuming the stored thread at
-  // the same time let the loaded history replace the pending alert question,
-  // and the answer then overwrote the old thread's last message.
-  const isAlertLaunch = useRef(Boolean(params.get('alert')));
-  const [threadId, setThreadId] = useState(() => (isAlertLaunch.current ? '' : localStorage.getItem(threadKey) ?? ''));
-  const [log, setLog] = useState<ChatLogItem[]>(() => (isAlertLaunch.current ? [] : readStoredLog(logKey)));
+  const [threadId, setThreadId] = useState(() => localStorage.getItem(threadKey) ?? '');
+  const [log, setLog] = useState<ChatLogItem[]>(() => readStoredLog(logKey));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [log, busy]);
-  const prevKeysRef = useRef({ threadKey, logKey });
   useEffect(() => {
-    const keysChanged = prevKeysRef.current.threadKey !== threadKey || prevKeysRef.current.logKey !== logKey;
-    prevKeysRef.current = { threadKey, logKey };
-    if (!keysChanged || isAlertLaunch.current) return;
     setThreadId(localStorage.getItem(threadKey) ?? '');
     setLog(readStoredLog(logKey));
   }, [threadKey, logKey]);
@@ -253,7 +245,7 @@ export function Assistant() {
   }, [threadId, log.length, logKey]);
   useEffect(() => {
     const alertId = params.get('alert');
-    if (alertId && !log.length) void ask('Explain this alert', { alert_id: alertId });
+    if (alertId) void ask('Explain my latest alert', { alert_id: alertId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -272,7 +264,6 @@ export function Assistant() {
   };
   const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) { void ask(text.trim()); setText(''); } };
   const newChat = () => {
-    isAlertLaunch.current = false;
     localStorage.removeItem(threadKey);
     localStorage.removeItem(logKey);
     setThreadId('');

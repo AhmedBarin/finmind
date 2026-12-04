@@ -24,7 +24,8 @@ export function News() {
   );
 }
 function Feed({ symbols }: { symbols: string[] }) {
-  const feed = useQuery({ queryKey: ['news', 'recent', symbols], queryFn: () => api.news.recent(symbols, 24 * 7) });
+  const first20 = symbols.slice(0, 20); // the news tool accepts 20 tickers per call
+  const feed = useQuery({ queryKey: ['news', 'recent', first20], queryFn: () => api.news.recent(first20, 24 * 7) });
   const [filter, setFilter] = useState('all');
   if (feed.isPending) return <Skeleton height={320} />;
   if (feed.error) return <ErrorBox error={feed.error} onRetry={() => void feed.refetch()} />;
@@ -46,6 +47,7 @@ function Feed({ symbols }: { symbols: string[] }) {
             : <Empty icon="news" title={arts.length ? 'No articles with this direction' : 'No linked articles in the last 7 days'} text={arts.length ? 'Try another filter.' : 'News appears here after the ingestion job links articles to EGX30 companies.'} />}
         </div>
       </section>
+      {symbols.length > 20 && <p className="meta" style={{ marginTop: 8 }}>Showing the first 20 tickers of the universe. Use Search for the rest.</p>}
     </>
   );
 }

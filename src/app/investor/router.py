@@ -14,8 +14,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.middleware import NewsAgentRateLimiter
-from app.core.config import settings
 from app.investor import repository, service
 from app.investor.memory import (
     FoundationalPreferenceError,
@@ -75,22 +73,6 @@ Graph = Annotated[Any, Depends(get_interview_graph)]
 Memory = Annotated[PreferenceMemory, Depends(get_preference_memory)]
 
 
-def check_interview_rate_limit(request: Request, user_id: UserId) -> None:
-    """Per-user, process-local limit on interview turns (each may call the LLM)."""
-    limiter = getattr(request.app.state, "interview_rate_limiter", None)
-    if limiter is None:
-        limiter = NewsAgentRateLimiter(limit=settings.interview_rate_limit_per_minute)
-        request.app.state.interview_rate_limiter = limiter
-    try:
-        limiter.check(str(user_id))
-    except HTTPException as exc:
-        if exc.status_code == 429:
-            raise HTTPException(
-                status_code=429, detail="Interview rate limit exceeded"
-            ) from exc
-        raise
-
-
 def _raise_http(exc: service.InvestorServiceError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
@@ -98,11 +80,7 @@ def _raise_http(exc: service.InvestorServiceError) -> None:
 # --- Interview --------------------------------------------------------------
 
 
-@router.post(
-    "/interview/message",
-    response_model=InterviewMessageResponse,
-    dependencies=[Depends(check_interview_rate_limit)],
-)
+@router.post("/interview/message", response_model=InterviewMessageResponse)
 async def post_interview_message(
     req: InterviewMessageRequest,
     user_id: UserId,

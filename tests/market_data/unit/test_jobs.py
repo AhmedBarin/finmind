@@ -103,15 +103,10 @@ async def test_full_egx30_job_ranks_after_all_ticker_snapshots(monkeypatch) -> N
     async def fake_recalculate(_session, ticker, _earliest_date):
         return (as_of_date,)
 
-    async def fake_rank(_session, requested_date, **_kwargs):
+    async def fake_rank(_session, requested_date):
         ranked.append(requested_date)
         return SimpleNamespace(ranked_tickers=tickers, unavailable_tickers=())
 
-    async def fake_latest_price(_session, _ticker):
-        # Tickers already have stored history, so the job stays incremental.
-        return SimpleNamespace(date=as_of_date)
-
-    monkeypatch.setattr(jobs, "get_latest_stock_price", fake_latest_price)
     monkeypatch.setattr(jobs, "ingest_price_history", fake_ingest)
     monkeypatch.setattr(jobs, "_recalculate_affected_snapshots", fake_recalculate)
     monkeypatch.setattr(jobs, "rank_egx30_snapshots", fake_rank)
@@ -125,53 +120,3 @@ async def test_full_egx30_job_ranks_after_all_ticker_snapshots(monkeypatch) -> N
 
     assert len(results) == 2
     assert ranked == [as_of_date]
-
-
-@pytest.mark.asyncio
-async def test_job_loads_full_history_for_ticker_without_stored_prices(monkeypatch) -> None:
-    requested_periods: dict[str, str] = {}
-
-    class Context:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_exc_info):
-            return None
-
-    class FakeSession:
-        def begin(self):
-            return Context()
-
-    class ContextWithSession(Context):
-        async def __aenter__(self):
-            return FakeSession()
-
-    class FakeFetcher:
-        async def fetch(self, ticker: str, *, period: str) -> FetchedPriceHistory:
-            requested_periods[ticker] = period
-            return FetchedPriceHistory(ticker=ticker, source="test", prices=pd.DataFrame())
-
-    async def fake_latest_price(_session, ticker):
-        return None if ticker == "NEW.CA" else SimpleNamespace(date=date(2026, 11, 16))
-
-    async def fake_ingest(_session, history):
-        return IngestionReport(
-            ticker=history.ticker,
-            source=history.source,
-            inserted=0,
-            updated=0,
-            unchanged=0,
-            changed_dates=(),
-        )
-
-    monkeypatch.setattr(jobs, "get_latest_stock_price", fake_latest_price)
-    monkeypatch.setattr(jobs, "ingest_price_history", fake_ingest)
-
-    await jobs.run_market_data_job(
-        lambda: ContextWithSession(),
-        ("NEW.CA", "OLD.CA"),
-        period="1mo",
-        fetcher=FakeFetcher(),
-    )
-
-    assert requested_periods == {"NEW.CA": "max", "OLD.CA": "1mo"}

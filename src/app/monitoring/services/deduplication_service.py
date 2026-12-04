@@ -19,17 +19,12 @@ class AlertDeduplicationService:
         session: AsyncSession,
         rule: MonitoringRule,
     ) -> bool:
-        """Return ``True`` if an unacknowledged alert for *rule* is within the cooldown.
-
-        Acknowledging an alert ends its cooldown (spec 5.4); the daily unique
-        index still stops a second alert for the same rule on the same day.
-        """
+        """Return ``True`` if an alert for *rule* exists within the cooldown window."""
         cutoff = datetime.now(tz=UTC) - timedelta(minutes=rule.cooldown_minutes)
         stmt = (
             select(Alert.id)
             .where(
                 Alert.rule_id == rule.id,
-                Alert.acknowledged_at.is_(None),
                 Alert.created_at >= cutoff,
             )
             .limit(1)

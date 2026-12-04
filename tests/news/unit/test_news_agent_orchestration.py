@@ -94,20 +94,3 @@ def test_agent_collects_article_citations_from_tool_evidence():
             "published_at": "2026-11-10T00:00:00Z",
         }
     ]
-
-
-def test_agent_messages_carry_the_requested_reply_language():
-    """Phase 6: an English request got an Arabic answer (language was ignored)."""
-    from app.agents.news_agent.agent_schemas import NewsAgentRequest
-
-    english = LangChainNewsAgent.build_messages(
-        NewsAgentRequest(message="Latest COMI news?", language="en")
-    )
-    arabic = LangChainNewsAgent.build_messages(
-        NewsAgentRequest(message="آخر أخبار COMI؟", language="ar")
-    )
-    assert english == [
-        ("system", "Write the whole answer in English."),
-        ("user", "Latest COMI news?"),
-    ]
-    assert arabic[0] == ("system", "Write the whole answer in Arabic.")

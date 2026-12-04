@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/endpoints';
 import type { Evaluation, Feedback, MarketStock } from '../../api/types';
 import { useOverlays } from '../../components/overlays';
-import { CountUp, DecisionPill, Icon } from '../../components/ui';
+import { DecisionPill, Icon } from '../../components/ui';
 import { mainReason } from '../../lib/domain';
 import { f0, symbolOf, tickerOf } from '../../lib/format';
 
@@ -27,16 +27,16 @@ export function RecCard({ ev, stock, top }: { ev: Evaluation; stock?: MarketStoc
   const r = ev.result, sym = symbolOf(r.ticker);
   const fb = useFeedback(sym);
   return (
-    <article className={`card lift rcard${top ? ' top1 glow' : ''}`} data-anim="card" data-vt-scope="">
+    <article className={`card lift rcard${top ? ' top1' : ''}`} data-anim="card">
       <div className="top">
-        <div><span className="ticker">{sym}</span><div className="name" data-vt-hero="">{stock?.name_en ?? sym}</div></div>
+        <div><span className="ticker">{sym}</span><div className="name">{stock?.name_en ?? sym}</div></div>
         <div className="fb">
           <button className={`iconbtn${fb.given === 'good_timing' ? ' on' : ''}`} onClick={() => void fb.send('good_timing')} aria-label="Useful"><Icon name="thumbUp" /></button>
           <button className={`iconbtn${fb.given === 'not_interested' ? ' on' : ''}`} onClick={() => void fb.send('not_interested')} aria-label="Not for me"><Icon name="thumbDn" /></button>
         </div>
       </div>
       <div className="row" style={{ gap: 14, alignItems: 'baseline' }}>
-        <span className="score">{r.setup_score != null ? <CountUp value={r.setup_score} format={f0} /> : '—'}<small>setup</small></span>
+        <span className="score">{r.setup_score != null ? f0(r.setup_score) : '—'}<small>setup</small></span>
         <DecisionPill decision={r.decision} />
       </div>
       <p className="reason">{mainReason(ev)}</p>

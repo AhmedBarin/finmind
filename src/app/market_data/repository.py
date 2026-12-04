@@ -94,23 +94,6 @@ async def get_latest_stock_price(
     return await session.scalar(statement)
 
 
-async def get_market_session_dates(
-    session: AsyncSession,
-    start_date: date,
-    end_date: date,
-) -> list[date]:
-    """Dates in the inclusive range on which any stored ticker has a price."""
-    if start_date > end_date:
-        raise ValueError("start_date must be on or before end_date")
-    result = await session.scalars(
-        select(StockPrice.date)
-        .where(StockPrice.date >= start_date, StockPrice.date <= end_date)
-        .distinct()
-        .order_by(StockPrice.date)
-    )
-    return list(result.all())
-
-
 async def get_stock_price_history(
     session: AsyncSession,
     ticker: str,

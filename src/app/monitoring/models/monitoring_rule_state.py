@@ -17,6 +17,7 @@ class MonitoringRuleState(Base):
         PGUUID(as_uuid=True),
         ForeignKey("monitoring_rules.id"),
         primary_key=True,
+        unique=True,
     )
     last_evaluated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

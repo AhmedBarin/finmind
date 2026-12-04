@@ -33,7 +33,6 @@ INTERVIEW_DIMENSION_ORDER: tuple[str, ...] = (
     "investment_horizon",
     "risk_profile",
     "investment_experience",
-    "restrictions",
 )
 
 
@@ -94,20 +93,13 @@ def compute_missing_dimensions(
     investment_horizon: InvestmentHorizon | str | None,
     derived_risk_profile: RiskProfile | str | None,
     investment_experience: InvestmentExperience | str | None,
-    restrictions_answered: bool = True,
 ) -> tuple[str, ...]:
-    """Return missing profiling dimensions in the Spec Section 5.3 order.
-
-    ``restrictions`` (excluded/preferred sectors and tickers) is answered once
-    the user replied to that question, even with "none", or volunteered a
-    restriction earlier. Callers that do not track it leave the default.
-    """
+    """Return missing profiling dimensions in the Spec Section 5.3 order."""
     slot_values = {
         "investment_goal": investment_goal,
         "investment_horizon": investment_horizon,
         "risk_profile": derived_risk_profile,
         "investment_experience": investment_experience,
-        "restrictions": restrictions_answered,
     }
     return tuple(dim for dim in INTERVIEW_DIMENSION_ORDER if not slot_values[dim])
 
@@ -127,7 +119,6 @@ def validate_coherence(
     derived_risk_profile: RiskProfile | str | None,
     investment_experience: InvestmentExperience | str | None,
     zero_loss_high_return_claim: bool = False,
-    restrictions_answered: bool = True,
 ) -> CoherenceValidationResult:
     """Validate deterministic risk gating and detect contradictory user answers."""
     goal = _coerce_enum(InvestmentGoal, investment_goal)
@@ -185,7 +176,6 @@ def validate_coherence(
         investment_horizon=horizon,
         derived_risk_profile=resolved_profile,
         investment_experience=experience,
-        restrictions_answered=restrictions_answered,
     )
 
     return CoherenceValidationResult(

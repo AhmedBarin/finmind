@@ -93,52 +93,6 @@ def _normalize_string_list(values: list[str], *, uppercase: bool = False) -> lis
     return normalized
 
 
-# Sector names the Recommendation Engine compares against the company catalogue
-# (companies.catalog.EGX_COMPANY_SECTORS). Keep in sync with
-# investor.extraction.SECTOR_KEYWORDS and frontend/src/lib/domain.ts SECTORS.
-CANONICAL_SECTORS: tuple[str, ...] = (
-    "Banks",
-    "Non-Bank Financial Services",
-    "Real Estate",
-    "Telecommunications",
-    "Technology",
-    "Food & Beverages",
-    "Healthcare & Pharmaceuticals",
-    "Basic Resources",
-    "Chemicals & Fertilizers",
-    "Construction & Building Materials",
-    "Industrial Goods",
-    "Energy",
-    "Tourism & Leisure",
-    "Textiles",
-    "Tobacco",
-    "Gambling & Alcohol",
-)
-_SECTOR_BY_KEY = {name.casefold(): name for name in CANONICAL_SECTORS}
-
-
-def _canonical_sectors(values: list[str]) -> list[str]:
-    """Map user-supplied sectors to canonical names; reject unknown ones.
-
-    An unknown name would never match a company, so an exclusion would silently
-    do nothing and a misspelt preferred sector would exclude every stock.
-    """
-    result: list[str] = []
-    unknown: list[str] = []
-    for value in _normalize_string_list(values):
-        canonical = _SECTOR_BY_KEY.get(value.casefold())
-        if canonical is None:
-            unknown.append(value)
-        elif canonical not in result:
-            result.append(canonical)
-    if unknown:
-        raise ValueError(
-            f"Unknown sector(s): {', '.join(unknown)}. "
-            f"Use one of: {', '.join(CANONICAL_SECTORS)}"
-        )
-    return result
-
-
 class InvestorProfileBase(BaseModel):
     """Base fields shared across profile representations."""
 
@@ -216,13 +170,13 @@ class ConstraintsUpdateRequest(BaseModel):
         ):
             raise ValueError("At least one constraint list must be provided")
         if self.excluded_sectors is not None:
-            self.excluded_sectors = _canonical_sectors(self.excluded_sectors)
+            self.excluded_sectors = _normalize_string_list(self.excluded_sectors)
         if self.excluded_tickers is not None:
             self.excluded_tickers = _normalize_string_list(
                 self.excluded_tickers, uppercase=True
             )
         if self.preferred_sectors is not None:
-            self.preferred_sectors = _canonical_sectors(self.preferred_sectors)
+            self.preferred_sectors = _normalize_string_list(self.preferred_sectors)
         return self
 
 
@@ -380,14 +334,6 @@ class ProfileOverrides(BaseModel):
     preferred_sectors: list[str] | None = None
 
     model_config = ConfigDict(extra="forbid")
-
-    @model_validator(mode="after")
-    def _canonical_sector_lists(self) -> "ProfileOverrides":
-        if self.excluded_sectors is not None:
-            self.excluded_sectors = _canonical_sectors(self.excluded_sectors)
-        if self.preferred_sectors is not None:
-            self.preferred_sectors = _canonical_sectors(self.preferred_sectors)
-        return self
 
 
 class SessionConfirmRequest(BaseModel):

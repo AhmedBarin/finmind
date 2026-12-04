@@ -26,9 +26,6 @@ Formatting rules:
 """
 
 
-LANGUAGE_NAMES = {"ar": "Arabic", "en": "English"}
-
-
 class LangChainNewsAgent:
     def __init__(
         self,
@@ -36,6 +33,7 @@ class LangChainNewsAgent:
         session,
         news_tools,
         retrieval_tools,
+        analysis_tools,
         model_name: str,
         api_key: str | None = None,
     ) -> None:
@@ -51,6 +49,7 @@ class LangChainNewsAgent:
             session=session,
             news_tools=news_tools,
             retrieval_tools=retrieval_tools,
+            analysis_tools=analysis_tools,
         )
         kwargs = {"model": model_name, "temperature": 0}
         if api_key:
@@ -62,9 +61,17 @@ class LangChainNewsAgent:
         )
 
     async def ask(self, request: NewsAgentRequest) -> NewsAgentResponse:
+        language_hint = (
+            "Respond strictly in clear English (translate any Arabic article summaries into English)."
+            if request.language == "en"
+            else "Respond strictly in clear Arabic (translate any English article summaries into Arabic)."
+            if request.language == "ar"
+            else "Respond in the same language as the user's message."
+        )
+        user_message = f"{request.message}\n[Output language: {language_hint}]"
         try:
             result = await self.agent.ainvoke(
-                {"messages": self.build_messages(request)},
+                {"messages": [("user", user_message)]},
                 config={"recursion_limit": max(12, request.max_tool_calls * 2 + 4)},
             )
         except Exception as exc:
@@ -97,19 +104,6 @@ class LangChainNewsAgent:
             trace_id=uuid4(),
             generated_at=datetime.now(UTC),
         )
-
-    @staticmethod
-    def build_messages(request: NewsAgentRequest) -> list[tuple[str, str]]:
-        """The user's message plus the reply language they asked for.
-
-        The system prompt is Arabic-first, so without this an English request
-        still got an Arabic answer.
-        """
-        language = LANGUAGE_NAMES[request.language]
-        return [
-            ("system", f"Write the whole answer in {language}."),
-            ("user", request.message),
-        ]
 
     @staticmethod
     def _collect_tool_evidence(messages) -> tuple[list[dict], str | None, list[str]]:

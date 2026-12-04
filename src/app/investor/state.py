@@ -30,8 +30,6 @@ class InvestorAgentState(TypedDict, total=False):
     excluded_sectors: list[str]
     excluded_tickers: list[str]
     preferred_sectors: list[str]
-    # True once the restrictions question was answered (even with "none").
-    restrictions_answered: bool
 
     # Control and validation flags
     current_dimension: str | None

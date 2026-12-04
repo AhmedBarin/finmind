@@ -277,8 +277,7 @@ async def test_update_and_delete_account_cleans_user_data(transport):
         assert del_resp.status_code == 204
 
         me_after = await client.get("/api/v1/auth/me", headers=headers)
-        # A deleted account's token is rejected, so the web app signs out.
-        assert me_after.status_code == 401
+        assert me_after.status_code == 404
 
         async with SessionLocal() as db:
             assert (await db.execute(select(InvestorProfile).where(InvestorProfile.user_id == user_id))).scalar_one_or_none() is None

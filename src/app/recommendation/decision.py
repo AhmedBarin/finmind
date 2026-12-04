@@ -55,9 +55,7 @@ def evaluate_decision(
     family_scores = snapshot.scores.get("family_scores", {})
     filters_passed: list[str] = []
     unavailable_inputs: list[str] = []
-    # The loader may mark a snapshot saved as valid as stale at read time.
-    quality_status = inputs.snapshot_status or snapshot.data_quality_status
-    if quality_status == "valid":
+    if snapshot.data_quality_status == "valid":
         filters_passed.append("data_quality")
     else:
         unavailable_inputs.append(
@@ -65,7 +63,7 @@ def evaluate_decision(
                 "stale": "stale_snapshot",
                 "insufficient_history": "insufficient_history",
                 "flagged": "flagged_snapshot",
-            }.get(quality_status, "flagged_snapshot")
+            }.get(snapshot.data_quality_status, "flagged_snapshot")
         )
 
     exclusion_reasons: list[str] = []
@@ -80,10 +78,7 @@ def evaluate_decision(
     else:
         filters_passed.append("user_restrictions")
 
-    # The profile floor is the "top X%" share of the EGX universe a stock must
-    # be in (spec 4.5). Ranks are percentiles where 100 is the most liquid, so
-    # "top 85%" means rank >= 15, not rank >= 85.
-    rank_minimum = liquidity_rank_minimum(profile.liquidity_floor_pct)
+    rank_minimum = float(profile.liquidity_floor_pct)
     liquidity_rank = _finite_or_none(inputs.liquidity_rank_pct)
     if liquidity_rank is None:
         unavailable_inputs.append("liquidity_rank_unavailable")
@@ -170,11 +165,6 @@ def evaluate_decision(
         liquidity_rank_minimum=rank_minimum,
         atr_percentile_cap=atr_cap,
     )
-
-
-def liquidity_rank_minimum(liquidity_floor_pct: float) -> float:
-    """Lowest liquidity rank percentile inside the profile's top share."""
-    return max(0.0, 100.0 - float(liquidity_floor_pct))
 
 
 def _ticker_is_excluded(ticker: str, excluded: list[str]) -> bool:

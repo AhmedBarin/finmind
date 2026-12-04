@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.news_agent.agent import LangChainNewsAgent
@@ -11,7 +11,6 @@ from app.agents.news_agent.tools import NewsAgentTools
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.news.analysis_service import NewsAnalysisService
-from app.news.groq_client import GroqAnalysisClient, GroqAnalysisError
 from app.news.retrieval import build_persistent_news_indexer
 from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
@@ -39,15 +38,7 @@ def get_news_service() -> NewsService:
 
 
 def get_news_analysis_service() -> NewsAnalysisService:
-    try:
-        # A request waits for one rate-limit retry at most; the scheduled
-        # pipeline uses the client's full retry budget.
-        return NewsAnalysisService(
-            model_client=GroqAnalysisClient.from_settings(rate_limit_retries=1)
-        )
-    except GroqAnalysisError as exc:
-        # Missing GROQ_API_KEY / NEWS_ANALYSIS_MODEL: a configuration gap, not a crash.
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return NewsAnalysisService()
 
 
 def get_news_agent_tools() -> NewsAgentTools:
@@ -84,6 +75,7 @@ def get_news_agent(
     session: AsyncSession = Depends(get_db_session),
     news_tools: NewsAgentTools = Depends(get_news_agent_tools),
     retrieval_tools: object = Depends(get_news_retrieval_tools),
+    analysis_tools: NewsAnalysisTools = Depends(get_news_analysis_tools),
 ) -> LangChainNewsAgent:
     if not settings.news_analysis_model:
         raise RuntimeError("NEWS_ANALYSIS_MODEL is not configured")
@@ -96,6 +88,7 @@ def get_news_agent(
         session=session,
         news_tools=news_tools,
         retrieval_tools=retrieval_tools,
+        analysis_tools=analysis_tools,
         model_name=settings.news_analysis_model,
         api_key=api_key,
     )

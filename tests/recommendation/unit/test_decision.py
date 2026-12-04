@@ -193,8 +193,7 @@ def test_unreliable_volume_does_not_block_buy() -> None:
 
 
 def test_low_liquidity_rank_excludes_stock_and_missing_rank_fails_closed() -> None:
-    # Moderate: top 70% of the universe, so the lowest passing rank is 30.
-    low = evaluate_decision(_inputs(liquidity_rank_pct=29.99))
+    low = evaluate_decision(_inputs(liquidity_rank_pct=69.99))
     missing = evaluate_decision(_inputs(liquidity_rank_pct=None))
 
     assert low.decision == RecommendationDecision.EXCLUDED

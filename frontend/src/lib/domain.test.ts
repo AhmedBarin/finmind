@@ -1,5 +1,5 @@
 import type { Profile, RecommendationResult } from '../api/types';
-import { arSummary, gatesFor, isFresh, mainReason, ruleText } from './domain';
+import { arSummary, gatesFor, mainReason, ruleText } from './domain';
 
 const profile = { liquidity_floor_pct: 70, max_atr_pctl_cap: 75 } as Profile;
 const family = (score: number, min: number) => ({ score, state: null, min_required: min, passed: score >= min, reliable: true });
@@ -20,8 +20,7 @@ describe('gatesFor', () => {
   it('passes every gate for a clean BUY', () => {
     const gates = gatesFor(base({}), profile);
     expect(gates.map((g) => g.status)).toEqual(Array(8).fill('pass'));
-    // Top 70% of EGX30 means a rank of at least 30, not 70.
-    expect(gates[2]!.detail).toBe('90th percentile in EGX30 · you need the top 70% (30th or above)');
+    expect(gates[2]!.detail).toContain('your floor is 70th');
   });
 
   it('stops at the exclusion gate and leaves later gates unchecked', () => {
@@ -60,21 +59,5 @@ describe('text helpers', () => {
     const s = arSummary({ investment_goal: 'growth', investment_horizon: 'long', risk_profile: 'moderate', investment_experience: 'beginner', preferred_sectors: [], excluded_sectors: ['Tobacco'], excluded_tickers: [] });
     expect(s).toContain('تنمية رأس المال');
     expect(s).toContain('التبغ');
-  });
-});
-
-describe('isFresh', () => {
-  it('counts a ticker with no stored prices as not fresh', () => {
-    expect(isFresh({ sessions_behind: 0 })).toBe(true);
-    expect(isFresh({ sessions_behind: 2 })).toBe(false);
-    expect(isFresh({ sessions_behind: null })).toBe(false);
-  });
-});
-
-describe('volatility rule wording', () => {
-  it('describes ATR as a % of price, which is what the backend compares', () => {
-    // It said "ATR percentile above 75": a percentile, so users picked 75 and the
-    // rule never fired (EGX30 ATR is usually 2–5% of the price).
-    expect(ruleText({ rule_type: 'volatility_threshold', parameters: { atr_pct_threshold: 4 } })).toBe('ATR above 4% of price');
   });
 });

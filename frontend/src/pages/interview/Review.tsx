@@ -7,8 +7,6 @@ import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
 import { ErrorBox, Icon, Notice, PageHead, PageSkeleton } from '../../components/ui';
 import { arSummary, EXPERIENCE, GATING, GOAL, HORIZON, RISK, RISK_RANK, SECTORS } from '../../lib/domain';
-import { ord } from '../../lib/format';
-import { prefersReducedMotion } from '../../lib/motion';
 import { useSession } from '../../lib/session';
 import { SectorChips } from '../profile/SectorChips';
 import { useInterview } from './useInterview';
@@ -50,7 +48,6 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
   const [tickers, setTickers] = useState((extracted.excluded_tickers ?? []).join(', '));
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [celebrate, setCelebrate] = useState(false);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
 
   const raised = RISK_RANK[d.risk_profile] > RISK_RANK[extracted.risk_profile];
@@ -70,14 +67,6 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
     setBusy(true);
     try {
       const res = await api.investor.confirm({ session_id: sessionId, user_overrides: Object.keys(overrides).length ? overrides : null, accept_risk_disclaimer: raised, reason: null });
-      if (firstTime) {
-        // A short moment for the first confirmation. It plays before the
-        // profile is stored because storing it swaps the shell and unmounts
-        // this page. No browser (tests): no pause.
-        setCelebrate(true);
-        const hold = typeof matchMedia === 'undefined' ? 0 : prefersReducedMotion() ? 500 : 1400;
-        await new Promise((r) => setTimeout(r, hold));
-      }
       onConfirmed();
       setProfile(res.profile);
       toast(firstTime ? 'Profile confirmed. Your first recommendations are ready.' : `Profile v${res.profile.profile_version} confirmed.`);
@@ -91,14 +80,6 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
 
   return (
     <>
-      {celebrate && (
-        <div className="celebrate" role="status">
-          <div className="burst" aria-hidden="true">{Array.from({ length: 16 }, (_, k) => <i key={k} style={{ ['--k' as string]: k }} />)}</div>
-          <svg className="celebrate-mark" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23" pathLength={1} /><path d="M15.5 27.5l7 7 14-15" pathLength={1} /></svg>
-          <b className="h2">Profile confirmed</b>
-          <span className="sub">Preparing your first recommendations…</span>
-        </div>
-      )}
       <PageHead eyebrow={profile ? 'New version' : 'Step 4 of 4'} title="Review your profile" back={['/interview', 'Back to interview']}
         lead="This is what FinMind understood. Change anything that’s wrong, then confirm. Until you do, nothing uses it." />
       <div className="grid g-side" style={{ alignItems: 'start' }}>
@@ -116,7 +97,7 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
           </div>
           <div className="banner" style={{ background: 'var(--accent-tint)', borderColor: 'transparent' }}>
             <div><div className="eyebrow">Gates for this risk profile</div><div className="big" style={{ marginTop: 6 }}>{RISK[d.risk_profile]}</div></div>
-            <div className="meta" style={{ maxWidth: '34ch' }}>Stocks must be in the <b>top {floor}%</b> of EGX30 by liquidity and at or below the <b>{ord(cap)}</b> ATR percentile.</div>
+            <div className="meta" style={{ maxWidth: '34ch' }}>Stocks must be at or above the <b>{floor}th</b> EGX30 liquidity percentile and at or below the <b>{cap}th</b> ATR percentile.</div>
           </div>
           {raised && (
             <label className="row" style={{ gap: 10, fontSize: 14 }}>

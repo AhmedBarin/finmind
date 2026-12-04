@@ -4,7 +4,6 @@ import { Link, NavLink } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import type { Decision } from '../api/types';
 import { DEC, type Gate } from '../lib/domain';
-import { useCountUp } from '../lib/motion';
 import { ICONS, type IconName } from './icon-paths';
 
 export function Icon({ name, className = 'i' }: { name: IconName; className?: string }) {
@@ -57,7 +56,7 @@ export const Pill = ({ tone = '', large, children }: { tone?: string; large?: bo
 
 export function DecisionPill({ decision, large }: { decision: Decision; large?: boolean }) {
   const [label, tone, glyph] = DEC[decision];
-  return <span className={`pill dec ${tone}${large ? ' lg' : ''}`}>{glyph} {label}</span>;
+  return <Pill tone={tone} large={large}>{glyph} {label}</Pill>;
 }
 
 export function Spark({ data, tone, height = 40 }: { data: (number | null | undefined)[]; tone?: string; height?: number }) {
@@ -69,20 +68,19 @@ export function Spark({ data, tone, height = 40 }: { data: (number | null | unde
   const col = tone === 'neg' ? 'var(--neg)' : tone === 'pos' ? 'var(--pos)' : 'var(--muted)';
   return (
     <svg className="spark" style={{ height }} viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-      <path d={`M${pts.join(' L')}`} style={{ stroke: col }} vectorEffect="non-scaling-stroke" pathLength={1} />
+      <path d={`M${pts.join(' L')}`} style={{ stroke: col }} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
 export function Ring({ value, size = 64, stroke = 6 }: { value: number | null | undefined; size?: number; stroke?: number }) {
   const v = Math.max(0, Math.min(100, Math.round(value ?? 0)));
-  const shown = useCountUp(v, { duration: 1100 });
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, h = size / 2;
   return (
     <svg className="ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`Score ${v} of 100`}>
       <circle className="trk" cx={h} cy={h} r={r} fill="none" strokeWidth={stroke} />
-      <circle className="val" cx={h} cy={h} r={r} fill="none" strokeWidth={stroke} strokeDasharray={c.toFixed(2)} strokeDashoffset={(c * (1 - v / 100)).toFixed(2)} transform={`rotate(-90 ${h} ${h})`} style={{ ['--c' as string]: c.toFixed(2) }} />
-      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.round(size / 4) }}>{Math.round(shown ?? v)}</text>
+      <circle className="val" cx={h} cy={h} r={r} fill="none" strokeWidth={stroke} strokeDasharray={c.toFixed(2)} strokeDashoffset={(c * (1 - v / 100)).toFixed(2)} transform={`rotate(-90 ${h} ${h})`} />
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.round(size / 4) }}>{v}</text>
     </svg>
   );
 }
@@ -91,17 +89,15 @@ export const Notice = ({ tone = '', children }: { tone?: string; children: React
   <div className={`notice ${tone}`}><Icon name="info" /><span>{children}</span></div>
 );
 
-export function PageHead({ eyebrow, title, lead, actions, back, hero }: {
+export function PageHead({ eyebrow, title, lead, actions, back }: {
   eyebrow?: ReactNode; title: ReactNode; lead?: ReactNode; actions?: ReactNode; back?: [string, string];
-  /** The title is the target of a view-transition morph from a list. */
-  hero?: boolean;
 }) {
   return (
     <header className="phead" data-anim="head">
       <div>
         {back && <Link className="back" to={back[0]}><Icon name="arrowL" />{back[1]}</Link>}
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <h1 className={`h1${hero ? ' vt-hero' : ''}`} id="page-title">{title}</h1>
+        <h1 className="h1" id="page-title">{title}</h1>
         {lead && <p className="lead">{lead}</p>}
       </div>
       {actions && <div className="actions">{actions}</div>}
@@ -115,10 +111,7 @@ export function Tabs({ items }: { items: { to: string; label: string; count?: nu
     <nav className="tabs" aria-label="Sections">
       {items.map((t) => (
         <NavLink key={t.to} to={t.to} end className="tab">
-          {({ isActive }) => <>
-            {t.label}{t.count != null && <span className="count">{t.count}</span>}
-            {isActive && <i className="tab-hl" aria-hidden="true" />}
-          </>}
+          {t.label}{t.count != null && <span className="count">{t.count}</span>}
         </NavLink>
       ))}
     </nav>
@@ -140,13 +133,6 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
       {onRetry && <button className="btn" onClick={onRetry}><Icon name="refresh" />Try again</button>}
     </div>
   );
-}
-
-/** A number that counts up to its value (under a second); `format` renders
- * each frame. With reduced motion it shows the final value at once. */
-export function CountUp({ value, format = (n) => String(Math.round(n)) }: { value: number | null | undefined; format?: (n: number) => string }) {
-  const shown = useCountUp(value);
-  return <span className="countup">{format((typeof value === 'number' && Number.isFinite(value) ? shown ?? value : value) as number)}</span>;
 }
 
 export const Skeleton = ({ height = 120, width }: { height?: number; width?: string }) => (

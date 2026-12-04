@@ -26,12 +26,7 @@ from app.monitoring.services.deduplication_service import AlertDeduplicationServ
 from app.monitoring.services.freshness_validator import DataFreshnessValidator
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-    from app.monitoring.models.monitoring_rule import MonitoringRule
-    from app.monitoring.schemas.market_data import MarketDataPoint, TechnicalSignals
 
 logger = logging.getLogger(__name__)
 
@@ -104,28 +99,88 @@ async def run_monitoring_cycle(
                 assert signals is not None
 
                 for rule in rules:
+                    rules_evaluated += 1
                     try:
-                        # A savepoint per rule: a database error in one rule
-                        # rolls back only that rule. Without it the whole
-                        # transaction is aborted, every later rule fails and
-                        # the run record itself cannot be saved.
-                        async with session.begin_nested():
-                            outcome = await _evaluate_rule(
-                                session, rule, market_data, signals, run.id
+                        # Parse stored JSON params into typed schema
+                        params_dict = (
+                            dict(rule.parameters)
+                            if isinstance(rule.parameters, dict)
+                            else {}
+                        )
+                        if "rule_type" not in params_dict:
+                            params_dict["rule_type"] = rule.rule_type
+                        rule_params = _rule_params_adapter.validate_python(params_dict)
+
+                        # Fetch previous state for stateful evaluators
+                        prev_state = await state_repository.get_state(session, rule.id)
+
+                        # Evaluate
+                        result = evaluate_rule(
+                            rule_params, market_data, signals, prev_state
+                        )
+
+                        if result.error:
+                            rules_errored += 1
+                            logger.warning(
+                                "Rule %s (%s) errored: %s",
+                                rule.id,
+                                rule.name,
+                                result.error_message,
                             )
+
+                        if result.triggered:
+                            # Cooldown check
+                            is_dup = await AlertDeduplicationService.is_duplicate(
+                                session, rule
+                            )
+                            if not is_dup:
+                                alert = await AlertService.create_alert(
+                                    session, rule, result, run_id=run.id
+                                )
+                                if alert is not None:
+                                    rules_triggered += 1
+                                    logger.info(
+                                        "Alert created: rule=%s ticker=%s",
+                                        rule.id,
+                                        rule.ticker,
+                                    )
+                            else:
+                                logger.debug(
+                                    "Alert suppressed (cooldown): rule=%s",
+                                    rule.id,
+                                )
+
+                        # Upsert state
+                        consecutive = (
+                            (prev_state.consecutive_triggers if prev_state else 0)
+                            + (1 if result.triggered else 0)
+                            if result.triggered
+                            else 0
+                        )
+                        state_data = (
+                            prev_state.state_data.copy()
+                            if prev_state and prev_state.state_data
+                            else {}
+                        )
+                        # For MA cross evaluator, persist crossover state
+                        if "currently_above_sma" in result.evidence:
+                            state_data["price_above_sma"] = result.evidence[
+                                "currently_above_sma"
+                            ]
+
+                        await state_repository.upsert_state(
+                            session,
+                            rule.id,
+                            last_value=result.current_value,
+                            last_threshold_value=result.threshold_value,
+                            last_triggered=result.triggered,
+                            consecutive_triggers=consecutive,
+                            state_data=state_data,
+                        )
+
                     except Exception:
-                        rules_evaluated += 1
                         rules_errored += 1
                         logger.exception("Unexpected error evaluating rule %s", rule.id)
-                        continue
-                    if outcome == "same_data":
-                        rules_skipped += 1
-                        continue
-                    rules_evaluated += 1
-                    if outcome == "errored":
-                        rules_errored += 1
-                    elif outcome == "alerted":
-                        rules_triggered += 1
 
             # ── Finalise run ───────────────────────────────────────
             run.status = "completed"
@@ -153,60 +208,3 @@ async def run_monitoring_cycle(
             run.rules_errored = rules_errored
             run.error_message = str(exc)
             logger.exception("Monitoring cycle failed")
-
-
-async def _evaluate_rule(
-    session: AsyncSession,
-    rule: MonitoringRule,
-    market_data: MarketDataPoint,
-    signals: TechnicalSignals,
-    run_id: UUID,
-) -> str:
-    """Evaluate one rule; return ``same_data``, ``errored``, ``alerted`` or ``evaluated``."""
-    prev_state = await state_repository.get_state(session, rule.id)
-    data_date = str(signals.date)
-    if prev_state is not None and (prev_state.state_data or {}).get("data_date") == data_date:
-        # Already checked against this session's data (a second run the same
-        # day, or a holiday where the last bar was fetched again). Checking
-        # again would repeat its alert once the cooldown ends, on old data.
-        logger.debug("Rule %s already evaluated on %s data", rule.id, data_date)
-        return "same_data"
-
-    params_dict = dict(rule.parameters) if isinstance(rule.parameters, dict) else {}
-    params_dict.setdefault("rule_type", rule.rule_type)
-    rule_params = _rule_params_adapter.validate_python(params_dict)
-
-    result = evaluate_rule(rule_params, market_data, signals, prev_state)
-    outcome = "evaluated"
-    if result.error:
-        outcome = "errored"
-        logger.warning("Rule %s (%s) errored: %s", rule.id, rule.name, result.error_message)
-
-    if result.triggered:
-        if await AlertDeduplicationService.is_duplicate(session, rule):
-            logger.debug("Alert suppressed (cooldown): rule=%s", rule.id)
-        else:
-            alert = await AlertService.create_alert(session, rule, result, run_id=run_id)
-            if alert is not None:
-                outcome = "alerted"
-                logger.info("Alert created: rule=%s ticker=%s", rule.id, rule.ticker)
-
-    consecutive = (
-        (prev_state.consecutive_triggers if prev_state else 0) + 1 if result.triggered else 0
-    )
-    state_data = dict(prev_state.state_data) if prev_state and prev_state.state_data else {}
-    if "currently_above_sma" in result.evidence:
-        state_data["price_above_sma"] = result.evidence["currently_above_sma"]
-    if not result.error:
-        state_data["data_date"] = data_date
-
-    await state_repository.upsert_state(
-        session,
-        rule.id,
-        last_value=result.current_value,
-        last_threshold_value=result.threshold_value,
-        last_triggered=result.triggered,
-        consecutive_triggers=consecutive,
-        state_data=state_data,
-    )
-    return outcome

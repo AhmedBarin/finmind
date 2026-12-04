@@ -165,7 +165,6 @@ async def test_input_adapter_reads_profile_and_newest_snapshot(
         session=FakeSession(),  # type: ignore[arg-type]
         user_id=user_id,
         ticker=" comi.ca ",
-        as_of=snapshot.date,
     )
 
     assert loaded.user_id == user_id

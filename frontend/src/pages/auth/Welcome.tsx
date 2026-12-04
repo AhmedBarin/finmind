@@ -44,21 +44,16 @@ const SLIDES = [
 export function Welcome() {
   usePageMeta(['Welcome']);
   const { user } = useSession();
-  const [i, setIndex] = useState(0);
-  const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
-  const setI = (n: number) => { setDir(n < i ? 'back' : 'fwd'); setIndex(n); };
+  const [i, setI] = useState(0);
   const s = SLIDES[i]!, last = i === SLIDES.length - 1;
   return (
     <div className="welcome">
       <div className="card solid slide reveal" style={{ padding: 56 }}>
-        {/* Keyed by slide so each one plays its entrance, in the direction of travel. */}
-        <div className={`art slide-in ${dir}`} key={`art-${i}`}>{s.art}</div>
+        <div className="art">{s.art}</div>
         <div className="stack" style={{ gap: 20 }}>
-          <div className={`stack slide-in ${dir}`} style={{ gap: 20 }} key={`copy-${i}`}>
-            <div className="eyebrow">{s.eyebrow}</div>
-            <h1 className="h1">{i === 0 && `Hi ${firstName(user)}. `}{s.title}</h1>
-            <p className="lead">{s.text}</p>
-          </div>
+          <div className="eyebrow">{s.eyebrow}</div>
+          <h1 className="h1">{i === 0 && `Hi ${firstName(user)}. `}{s.title}</h1>
+          <p className="lead">{s.text}</p>
           <div className="row between" style={{ marginTop: 16 }}>
             <div className="dots" aria-label={`Slide ${i + 1} of ${SLIDES.length}`}>{SLIDES.map((_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>
             <div className="row">

@@ -42,10 +42,6 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
-asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
-# Several test modules share a basename (test_router.py, test_api.py, ...).
-addopts = "--import-mode=importlib"
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.params.Depends"]

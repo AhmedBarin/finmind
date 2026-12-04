@@ -19,7 +19,6 @@ export const useOverlays = () => {
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [toastId, setToastId] = useState(0);
   const [drawer, setDrawer] = useState<{ title: string; content: ReactNode } | null>(null);
   const [modal, setModal] = useState<ConfirmOptions | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -29,7 +28,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   const toast = useCallback((m: string) => {
     setToastMsg(m);
-    setToastId((n) => n + 1);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), 3600);
   }, []);
@@ -72,7 +70,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
             onClick={() => { const m = modal; setModal(null); void m?.onOk(); }}>{modal?.okLabel}</button>
         </div>
       </div>
-      <div className={`toast${toastMsg ? ' show' : ''}`} role="status" aria-live="polite">{toastMsg}{toastMsg && <i className="life" key={toastId} aria-hidden="true" />}</div>
+      <div className={`toast${toastMsg ? ' show' : ''}`} role="status" aria-live="polite">{toastMsg}</div>
     </Ctx.Provider>
   );
 }

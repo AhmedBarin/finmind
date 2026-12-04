@@ -314,26 +314,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/monitoring/alerts/{alert_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Alert
-         * @description One alert with its full evidence (owner only).
-         */
-        get: operations["get_alert_api_v1_monitoring_alerts__alert_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/monitoring/alerts/{alert_id}/acknowledge": {
         parameters: {
             query?: never;
@@ -365,7 +345,7 @@ export interface paths {
         put?: never;
         /**
          * Trigger Run
-         * @description Trigger a monitoring cycle in the background (409 while one is running).
+         * @description Trigger a monitoring cycle in the background.
          */
         post: operations["trigger_run_api_v1_monitoring_admin_run_post"];
         delete?: never;
@@ -860,40 +840,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Chat */
-        post: operations["chat_api_v1_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/chat/threads/{thread_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Chat History */
-        get: operations["chat_history_api_v1_chat_threads__thread_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/market/overview": {
         parameters: {
             query?: never;
@@ -924,31 +870,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Health
-         * @description Liveness: the process is up and serving requests.
-         */
+        /** Health */
         get: operations["health_health_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/health/ready": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Health Ready
-         * @description Readiness: the database answers. Also reports schedulers and AI setup.
-         */
-        get: operations["health_ready_health_ready_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -985,12 +908,6 @@ export interface components {
             language: components["schemas"]["ExplanationLanguage"];
             /** Thread Id */
             thread_id?: string | null;
-            /**
-             * Style Hint
-             * @default normal
-             * @enum {string}
-             */
-            style_hint: "normal" | "simpler" | "more_detailed" | "concise";
         };
         /** AlertResponse */
         AlertResponse: {
@@ -1054,77 +971,8 @@ export interface components {
             /** Google */
             google: boolean;
         };
-        /** ChatHistoryResponse */
-        ChatHistoryResponse: {
-            /** Thread Id */
-            thread_id: string;
-            /** Turns */
-            turns: components["schemas"]["ChatTurn"][];
-        };
-        /** ChatRequest */
-        ChatRequest: {
-            /** Message */
-            message: string;
-            /** Thread Id */
-            thread_id?: string | null;
-            /** Context Hint */
-            context_hint?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ChatResponse */
-        ChatResponse: {
-            /** Thread Id */
-            thread_id: string;
-            /**
-             * Language
-             * @enum {string}
-             */
-            language: "ar" | "en";
-            /** Intents */
-            intents: ("stock_qa" | "recommendation" | "news" | "alert_explain" | "follow_up" | "glossary" | "profile_help" | "general_help")[];
-            /** Resolved Tickers */
-            resolved_tickers: string[];
-            /** Reply */
-            reply: string;
-            /** Recommendation */
-            recommendation: unknown | null;
-            /** Explanation */
-            explanation: unknown | null;
-            /** Stock Qa */
-            stock_qa: unknown | null;
-            /** News */
-            news: unknown | null;
-            /** Alert */
-            alert: unknown | null;
-            /** Follow Up Suggestions */
-            follow_up_suggestions: string[];
-            /** Limitations */
-            limitations: string[];
-            /** Disclaimer */
-            disclaimer: string | null;
-            /**
-             * Generated At
-             * Format: date-time
-             */
-            generated_at: string;
-        };
-        /** ChatTurn */
-        ChatTurn: {
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "user" | "assistant";
-            /** Message */
-            message: string;
-            response: components["schemas"]["ChatResponse"] | null;
-        };
-        /**
-         * CompanyNewsBody
-         * @description Filters for the company route; the company always comes from the path.
-         */
-        CompanyNewsBody: {
+        /** CompanyNewsRequest */
+        CompanyNewsRequest: {
             /** Tickers */
             tickers?: string[];
             /** Company Id */
@@ -1325,12 +1173,6 @@ export interface components {
             language: components["schemas"]["ExplanationLanguage"];
             /** Thread Id */
             thread_id: string;
-            /**
-             * Style Hint
-             * @default normal
-             * @enum {string}
-             */
-            style_hint: "normal" | "simpler" | "more_detailed" | "concise";
         };
         /**
          * HITLSummaryCard
@@ -1884,9 +1726,8 @@ export interface components {
             /**
              * Ma Period
              * @description 20 or 50
-             * @enum {integer}
              */
-            ma_period: 20 | 50;
+            ma_period: number;
             direction: components["schemas"]["Direction"];
         };
         /**
@@ -2133,12 +1974,6 @@ export interface components {
             language: components["schemas"]["ExplanationLanguage"];
             /** Thread Id */
             thread_id?: string | null;
-            /**
-             * Style Hint
-             * @default normal
-             * @enum {string}
-             */
-            style_hint: "normal" | "simpler" | "more_detailed" | "concise";
         };
         /** RecommendationFamilies */
         RecommendationFamilies: {
@@ -2300,10 +2135,7 @@ export interface components {
          * @enum {string}
          */
         RuleType: "rsi_threshold" | "price_ma_cross" | "volatility_threshold" | "score_change";
-        /**
-         * RuleUpdateRequest
-         * @description Partial update. Changing ``parameters`` resets the rule's saved state.
-         */
+        /** RuleUpdateRequest */
         RuleUpdateRequest: {
             /** Name */
             name?: string | null;
@@ -2475,12 +2307,6 @@ export interface components {
              * @default 5
              */
             max_tool_calls: number;
-            /**
-             * Style Hint
-             * @default normal
-             * @enum {string}
-             */
-            style_hint: "normal" | "simpler" | "more_detailed" | "concise";
         };
         /** StockQAResponse */
         StockQAResponse: {
@@ -3266,9 +3092,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["CompanyNewsBody"] | null;
+                "application/json": components["schemas"]["CompanyNewsRequest"];
             };
         };
         responses: {
@@ -3564,39 +3390,6 @@ export interface operations {
             };
         };
     };
-    get_alert_api_v1_monitoring_alerts__alert_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-User-ID"?: string | null;
-            };
-            path: {
-                alert_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AlertResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     acknowledge_alert_api_v1_monitoring_alerts__alert_id__acknowledge_post: {
         parameters: {
             query?: never;
@@ -3633,9 +3426,7 @@ export interface operations {
     trigger_run_api_v1_monitoring_admin_run_post: {
         parameters: {
             query?: never;
-            header?: {
-                "X-User-ID"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3652,15 +3443,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     list_runs_api_v1_monitoring_admin_runs_get: {
@@ -3668,9 +3450,7 @@ export interface operations {
             query?: {
                 limit?: number;
             };
-            header?: {
-                "X-User-ID"?: string | null;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -4555,74 +4335,6 @@ export interface operations {
             };
         };
     };
-    chat_api_v1_chat_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-User-ID"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    chat_history_api_v1_chat_threads__thread_id__get: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-User-ID"?: string | null;
-            };
-            path: {
-                thread_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatHistoryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     read_market_overview_api_v1_market_overview_get: {
         parameters: {
             query?: never;
@@ -4672,26 +4384,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
-                };
-            };
-        };
-    };
-    health_ready_health_ready_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };
