@@ -163,14 +163,15 @@ def _grounded_snapshot_answer(
                     "sma50": "sma_50",
                 }.get(key, key)
                 add(label, indicators.get(key, snapshot.get(top_level_key)))
-            for family, label in (
-                ("trend", "Trend"), ("momentum", "Momentum"),
-                ("volume", "Volume"), ("support_resistance", "Support/resistance"),
+            for family, label, label_ar in (
+                ("trend", "Trend", "الاتجاه"), ("momentum", "Momentum", "الزخم"),
+                ("volume", "Volume", "الحجم"),
+                ("support_resistance", "Support/resistance", "الدعم والمقاومة"),
             ):
                 family_score = families.get(family)
                 if isinstance(family_score, Mapping):
-                    add(f"{label} score", family_score.get("score"))
-                    add(f"{label} state", family_score.get("state"))
+                    add(f"درجة {label_ar}" if is_arabic else f"{label} score", family_score.get("score"))
+                    add(f"حالة {label_ar}" if is_arabic else f"{label} state", family_score.get("state"))
 
         if trend_question and not overview_question:
             add("الحالة الفنية" if is_arabic else "Technical regime", snapshot.get("regime") or scores.get("regime"))
@@ -211,7 +212,7 @@ def _grounded_snapshot_answer(
             continue
         rendered: list[str] = []
         for label, value, tool_name in requested[:10]:
-            rendered_value = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+            rendered_value = _readable_value(value, is_arabic)
             fact_label = f"{ticker} {label}" if multi_ticker else label
             facts.append(
                 StockQAFact(label=fact_label, value=rendered_value, source_tool=tool_name)
@@ -225,6 +226,39 @@ def _grounded_snapshot_answer(
             )
 
     return " ".join(sentences)
+
+
+# Stored states and labels, as words in the reply's language.
+_STATE_WORDS_AR = {
+    "strongly_bullish": "صاعد بقوة",
+    "bullish": "صاعد",
+    "neutral": "محايد",
+    "bearish": "هابط",
+    "strongly_bearish": "هابط بقوة",
+    "trending": "اتجاهي",
+    "transition": "انتقالي",
+    "ranging": "عرضي",
+    "low": "منخفضة",
+    "medium": "متوسطة",
+    "high": "مرتفعة",
+    "very_high": "مرتفعة جدًا",
+}
+
+
+def _readable_value(value: Any, is_arabic: bool) -> str:
+    """A stored value as a reader would write it: 31.46003958 → 31.46,
+    "strongly_bullish" → "strongly bullish" (or its Arabic word)."""
+    if isinstance(value, bool):
+        return json.dumps(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return f"{value:.2f}".rstrip("0").rstrip(".")
+    if isinstance(value, str):
+        if is_arabic and value in _STATE_WORDS_AR:
+            return _STATE_WORDS_AR[value]
+        return value.replace("_", " ") if re.fullmatch(r"[a-z_]+", value) else value
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _grounded_glossary_answer(

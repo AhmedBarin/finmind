@@ -13,6 +13,18 @@ describe('format', () => {
     expect(fdy('2026-12-03')).toBe('03 Dec 2026');
     expect(fdy(null)).toBe('—');
   });
+  it('shows a timestamp on the local day it happened', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'Africa/Cairo';
+    try {
+      // 00:55 on 5 December in Cairo; still 4 December in UTC.
+      expect(fdy('2026-12-04T22:55:00Z')).toBe('05 Dec 2026');
+      expect(fd('2026-12-04T22:55:00Z')).toBe('05 Dec');
+      expect(fdy('2026-12-05')).toBe('05 Dec 2026');
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
   it('maps between EGX symbols and price tickers', () => {
     expect(symbolOf('comi.ca')).toBe('COMI');
     expect(tickerOf('COMI')).toBe('COMI.CA');

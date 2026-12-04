@@ -9,7 +9,7 @@ import { Chart, RangeButtons, RangeChange, useChartRange } from '../../component
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
 import { CountUp, DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
-import { companyName, confidenceText, enumText, FAMILIES, HAS_RESULT, mainReason, notAdvice, sectorName } from '../../lib/domain';
+import { companyName, confidenceText, enumText, FAMILIES, HAS_RESULT, mainReason, notAdvice, qualityFlagText, sectorName } from '../../lib/domain';
 import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { currentLocale, t, tx } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
@@ -110,7 +110,7 @@ function Technicals({ sym }: { sym: string }) {
   const ind = x.indicators as Record<string, number | null | undefined>, valid = x.data_quality_status === 'valid';
   return (
     <>
-      {!valid && <Notice tone="warn">{t('The newest snapshot ({date}) is', { date: fdy(x.date) })} <b>{enumText(x.data_quality_status)}</b>{x.quality_flags.length ? `: ${x.quality_flags.join(', ')}` : ''}. {t('FinMind won’t use it for recommendations or alerts.')}</Notice>}
+      {!valid && <Notice tone="warn">{t('The newest snapshot ({date}) is', { date: fdy(x.date) })} <b>{enumText(x.data_quality_status)}</b>{x.quality_flags.length ? `: ${x.quality_flags.map(qualityFlagText).join(t(', '))}` : ''}. {t('FinMind won’t use it for recommendations or alerts.')}</Notice>}
       <div className="stats four">
         {FAMILIES.map(([k, n]) => {
           const sc = fam[k]?.score;
@@ -136,7 +136,7 @@ function Technicals({ sym }: { sym: string }) {
           <dl className="kv">
             <div><dt>{t('Trading date')}</dt><dd>{fdy(x.date)}</dd></div><div><dt>{t('Calculated')}</dt><dd>{fdt(x.calculated_at)}</dd></div>
             <div><dt>{t('Configuration')}</dt><dd>{x.config_version}</dd></div><div><dt>{t('Sessions used')}</dt><dd>{String((x.input_data as Record<string, unknown>).calculation_window_sessions ?? '—')}</dd></div>
-            <div><dt>{t('Quality flags')}</dt><dd>{x.quality_flags.length ? x.quality_flags.join(', ') : t('None')}</dd></div>
+            <div><dt>{t('Quality flags')}</dt><dd>{x.quality_flags.length ? x.quality_flags.map(qualityFlagText).join(t(', ')) : t('None')}</dd></div>
             <div><dt>{t('Input hash')}</dt><dd style={{ fontFamily: 'monospace', fontSize: 12 }}>{x.input_hash.slice(0, 12)}…</dd></div>
           </dl></section>
       </div>

@@ -15,6 +15,11 @@ uv run python -m app.companies.seed
 uv run python -m app.dev_server
 ```
 
+The Mubasher news source and the browser end-to-end tests drive Chromium
+through Playwright, which `uv sync` doesn't download. Install it once with
+`uv run playwright install chromium`. Without it the news pipeline skips
+Mubasher and logs the failure.
+
 Open <http://127.0.0.1:8000/>. It redirects to the web app at `/app/`. The API
 docs are at `/docs`.
 

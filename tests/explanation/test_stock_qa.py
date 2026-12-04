@@ -283,7 +283,7 @@ async def test_current_trend_question_fallback_uses_latest_snapshot() -> None:
         {"ticker": "COMI.CA", "to_date": "2026-11-25", "limit": 1}
     ]
     assert "trending" in response.answer
-    assert response.facts[0].value == '"trending"'
+    assert response.facts[0].value == "trending"
     assert response.status == "partial"
 
 
@@ -435,9 +435,37 @@ def test_fallback_answers_every_ticker_under_its_own_name() -> None:
         {"get_snapshot_history": [history("COMI.CA", "trending"), history("HRHO.CA", "range")]},
     )
 
-    assert "COMI.CA" in draft.answer and '"trending"' in draft.answer
-    assert "HRHO.CA" in draft.answer and '"range"' in draft.answer
+    assert "COMI.CA" in draft.answer and 'trending' in draft.answer
+    assert "HRHO.CA" in draft.answer and 'range' in draft.answer
     assert [fact.label for fact in draft.facts] == [
         "COMI.CA Technical regime",
         "HRHO.CA Technical regime",
     ]
+
+
+@pytest.mark.asyncio
+async def test_fallback_writes_values_as_a_reader_would() -> None:
+    # Live, the Arabic fallback read "RSI14: 49.59836041022832 … حالة الزخم: "bearish"".
+    payload = {
+        "ticker": "COMI.CA",
+        "regime": "ranging",
+        "indicators": {"rsi14": 49.59836041022832, "macd": -0.21210562618577455},
+        "scores": {"family_scores": {"momentum": {"score": 42.700819794885845, "state": "bearish"}}},
+    }
+    # No date in the question, so the agent reads the latest stored snapshot.
+    tool = FakeTool(
+        "get_snapshot_history",
+        {**_tool_result(), "tool": "get_snapshot_history", "payload": {"snapshots": [payload]}},
+    )
+    llm = FakeLLM([_draft(answer="قيمتها 99.9."), _draft(answer="قيمتها 99.8.")])
+
+    response = await _agent(llm, tool).ainvoke(
+        StockQARequest(question="كام مؤشر RSI لسهم COMI؟", tickers=["COMI.CA"])
+    )
+
+    assert "RSI14: 49.6" in response.answer
+    assert "42.7" in response.answer and "هابط" in response.answer
+    assert "49.598" not in response.answer and "bearish" not in response.answer
+    assert '"' not in response.answer
+    # The chat hides fact chips already written in the answer.
+    assert all(f"{f.label}: {f.value}" in response.answer for f in response.facts)

@@ -51,13 +51,21 @@ export const toDate = (v: string | null | undefined): Date | null => {
   const d = new Date(v.length === 10 ? `${v}T00:00:00Z` : v);
   return Number.isNaN(d.getTime()) ? null : d;
 };
-export const fd = (v: string | null | undefined) => {
+/** Day, month and year of an API value: a date-only value is that calendar
+ * day; a timestamp is the local day it happened (00:30 in Cairo is already
+ * the next day in local time, though still the previous one in UTC). */
+const dayParts = (v: string | null | undefined): [number, number, number] | null => {
   const d = toDate(v);
-  return d ? `${String(d.getUTCDate()).padStart(2, '0')} ${mon(d.getUTCMonth())}` : '—';
+  if (!d || !v) return null;
+  return v.length === 10 ? [d.getUTCDate(), d.getUTCMonth(), d.getUTCFullYear()] : [d.getDate(), d.getMonth(), d.getFullYear()];
+};
+export const fd = (v: string | null | undefined) => {
+  const p = dayParts(v);
+  return p ? `${String(p[0]).padStart(2, '0')} ${mon(p[1])}` : '—';
 };
 export const fdy = (v: string | null | undefined) => {
-  const d = toDate(v);
-  return d ? `${fd(v)} ${d.getUTCFullYear()}` : '—';
+  const p = dayParts(v);
+  return p ? `${fd(v)} ${p[2]}` : '—';
 };
 /** Local date and time for timestamps. */
 export const fdt = (v: string | null | undefined) => {

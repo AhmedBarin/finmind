@@ -7,7 +7,7 @@ import { keys, useMarket } from '../../api/hooks';
 import type { Evaluation, Explanation } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { DecisionPill, ErrorBox, GateList, Icon, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
-import { companyName, enumText, FAMILIES, gatesFor, HAS_RESULT, notAdvice, RISK, sectorName } from '../../lib/domain';
+import { companyName, enumText, FAMILIES, gatesFor, HAS_RESULT, limitationText, notAdvice, RISK, sectorName } from '../../lib/domain';
 import { currentLocale, t, tx } from '../../lib/i18n';
 import { f0, f1, f2, fdy, isArabic, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
@@ -128,7 +128,7 @@ export function ExplanationText({ x }: { x: Explanation }) {
     <>
       <p className={ar(body)} style={{ fontSize: 17 }}>{body}</p>
       {x.facts.length > 0 && <ul className={ar(x.facts.join(' '), 'why')}>{x.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
-      {x.limitations.length > 0 && <p className="meta">{x.limitations.join(' ')}</p>}
+      {x.limitations.length > 0 && <p className="meta">{x.limitations.map(limitationText).join(' ')}</p>}
       <p className={ar(x.disclaimer, 'meta')}>{x.disclaimer}</p>
     </>
   );

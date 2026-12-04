@@ -5,7 +5,7 @@ import { api } from '../api/endpoints';
 import type { ChatResponse } from '../api/types';
 import { usePageMeta } from '../components/Layout';
 import { DecisionPill, PageHead, Typing } from '../components/ui';
-import { confidenceText } from '../lib/domain';
+import { confidenceText, limitationText } from '../lib/domain';
 import { isArabic, symbolOf } from '../lib/format';
 import { currentLocale, t } from '../lib/i18n';
 
@@ -177,7 +177,7 @@ function CopilotCard({ response }: { response: ChatResponse }) {
           )}
         </div>
       )}
-      {response.limitations.length > 0 && <span className="disc" dir="auto">{response.limitations.join(' ')}</span>}
+      {response.limitations.length > 0 && <span className="disc" dir="auto">{response.limitations.map(limitationText).join(' ')}</span>}
       {response.disclaimer && <span className="disc" dir="auto">{response.disclaimer}</span>}
     </div>
   );

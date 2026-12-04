@@ -6,7 +6,7 @@ import type { Alert, Rule } from '../../api/types';
 import { useOverlays } from '../../components/overlays';
 import { Icon } from '../../components/ui';
 import { alertReason, coolText, enumText, RULE_KINDS, ruleText, severityText } from '../../lib/domain';
-import { f2, fdt, symbolOf } from '../../lib/format';
+import { f2, fdt, fdy, symbolOf } from '../../lib/format';
 import { t } from '../../lib/i18n';
 
 function AlertBody({ a, rule, onAck, onExplain }: { a: Alert; rule?: Rule; onAck: () => void; onExplain: () => void }) {
@@ -41,7 +41,7 @@ function AlertBody({ a, rule, onAck, onExplain }: { a: Alert; rule?: Rule; onAck
         <div><dt>{t('Severity')}</dt><dd>{severityText(a.severity)}</dd></div>
         <div><dt>{t('Monitoring run')}</dt><dd>{a.run_id ? a.run_id.slice(0, 8) : '—'}</dd></div>
         <div><dt>{t('Cooldown')}</dt><dd>{rule ? coolText(rule.cooldown_minutes) : '—'}</dd></div>
-        <div><dt>{t('Data date')}</dt><dd>{String(ev.snapshot_date ?? ev.date ?? '—')}</dd></div>
+        <div><dt>{t('Data date')}</dt><dd>{fdy(typeof (ev.snapshot_date ?? ev.date) === 'string' ? String(ev.snapshot_date ?? ev.date) : null)}</dd></div>
       </dl>
       {Object.keys(ev).length > 0 && (
         <details><summary className="meta" style={{ cursor: 'pointer' }}>{t('Evidence stored with the alert')}</summary>

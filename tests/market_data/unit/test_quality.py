@@ -134,3 +134,21 @@ def test_invalid_settings_and_missing_columns_are_rejected() -> None:
         inspect_price_history(_prices(["2024-01-01"]), minimum_history=0)
     with pytest.raises(ValueError, match="missing columns"):
         inspect_price_history(_prices(["2024-01-01"]).drop(columns="Volume"))
+
+
+def test_a_bar_outside_its_own_range_is_flagged_without_blocking() -> None:
+    # ETEL on 16 Feb 2026 opened at 112.98 above its high of 110.50 (O-11).
+    prices = _prices(pd.date_range("2024-01-01", periods=220).astype(str).tolist())
+    prices.loc[10, ["Open", "High", "Low", "Close"]] = [112.98, 110.50, 108.0, 109.0]
+    prices.loc[20, "Close"] = prices.loc[20, "Low"] - 0.5
+    result = inspect_price_history(
+        prices,
+        as_of_date=prices["Date"].iloc[-1],
+        expected_trading_sessions=prices["Date"],
+    )
+    assert result.inconsistent_price_dates == (
+        prices["Date"].iloc[10],
+        prices["Date"].iloc[20],
+    )
+    assert "inconsistent_ohlc" in result.flags
+    assert result.status is DataQualityStatus.VALID

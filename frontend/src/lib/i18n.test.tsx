@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Locked } from '../pages/Locked';
-import { RISK, ruleText } from './domain';
+import { limitationText, qualityFlagText, RISK, ruleText } from './domain';
 import { fd, fdy, ord } from './format';
 import { currentLocale, detectLocale, LocaleProvider, t, tn, tx, useLocale, type Locale } from './i18n';
 
@@ -49,6 +49,17 @@ describe('i18n', () => {
     expect(tx('Not a known string')).toBe('Not a known string');
     expect(RISK.moderate).toBe('معتدل');
     expect(ruleText({ rule_type: 'rsi_threshold', parameters: { threshold: 70, direction: 'above' } })).toContain('70');
+  });
+
+  it('translates server limitations and data-quality flags', () => {
+    expect(limitationText('Recommendation price data is stale.')).toBe('Recommendation price data is stale.');
+    expect(qualityFlagText('zero_volume_sessions')).toBe('Zero volume sessions');
+    switchTo('ar');
+    expect(limitationText('Recommendation price data is stale.')).toBe('بيانات الأسعار لهذه التوصية: قديمة.');
+    expect(limitationText('The new technical snapshot is unavailable.')).toBe('أحدث لقطة فنية غير متاحة.');
+    expect(limitationText('Similarity is not a probability and does not predict future returns.')).toBe('التشابه ليس احتمالًا ولا يتنبأ بالعوائد المستقبلية.');
+    expect(limitationText('Something new from the server.')).toBe('Something new from the server.');
+    expect(qualityFlagText('inconsistent_ohlc')).toBe('سعر فتح أو إغلاق خارج نطاق اليوم');
   });
 
   it('uses the six Arabic plural forms', () => {

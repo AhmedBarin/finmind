@@ -229,6 +229,23 @@ export function alertReason(reason: string): string {
   if (m) return t('Setup score changed by {d} (threshold {th})', { d: m[1], th: m[2] });
   return tx(reason);
 }
+/** A limitation the explanation service attached, in the UI language. The
+ * server writes fixed English sentences, a few with a status filled in. */
+export function limitationText(text: string): string {
+  if (currentLocale() === 'en') return text;
+  let m = /^Recommendation price data is (\w+)\.$/.exec(text);
+  if (m) return t('The price data for this recommendation is {status}.', { status: enumText(m[1]) });
+  m = /^The (old|new) technical snapshot is unavailable\.$/.exec(text);
+  if (m) return m[1] === 'old' ? t('The earlier technical snapshot is unavailable.') : t('The latest technical snapshot is unavailable.');
+  m = /^The (old|new) technical snapshot is (\w+)\.$/.exec(text);
+  if (m) return t(m[1] === 'old' ? 'The earlier technical snapshot is {status}.' : 'The latest technical snapshot is {status}.', { status: enumText(m[2]) });
+  return tx(text);
+}
+
+/** A snapshot data-quality flag ("zero_volume_sessions") as words. */
+export const qualityFlagText = (f: string) =>
+  f === 'inconsistent_ohlc' ? t('Open or close outside the day’s range') : enumText(f);
+
 export const severityText = (s: string) => tx(sentence(s.toLowerCase()));
 
 export const notAdvice = () => t('Recommendations come from fixed technical and profile rules. They are information, not personal investment advice. Check the snapshot date before acting.');
