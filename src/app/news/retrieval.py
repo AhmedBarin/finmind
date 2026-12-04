@@ -50,13 +50,22 @@ class ChromaNewsVectorIndex:
     def __init__(self, collection: Any) -> None:
         self.collection = collection
 
+    @staticmethod
+    def _sanitize_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+        """Omit empty list values rejected by ChromaDB metadata validation."""
+        return {
+            key: value
+            for key, value in metadata.items()
+            if not (isinstance(value, (list, tuple)) and len(value) == 0)
+        }
+
     def upsert(self, *, chunks: list[NewsChunk]) -> None:
         if not chunks:
             return
         self.collection.upsert(
             ids=[chunk.chunk_id for chunk in chunks],
             documents=[chunk.text for chunk in chunks],
-            metadatas=[chunk.metadata for chunk in chunks],
+            metadatas=[self._sanitize_metadata(chunk.metadata) for chunk in chunks],
         )
 
     def query(self, text: str, *, limit: int = 5) -> list[tuple[NewsChunk, float]]:
@@ -160,6 +169,7 @@ class NewsChunker:
         article: Any,
         source_name: str,
         ticker_links: list[str] | tuple[str, ...] = (),
+        company_ids: list[str] | tuple[str, ...] = (),
     ) -> list[NewsChunk]:
         policy = str(article.content_rights or "").casefold()
         if policy not in PERMITTED_POLICIES:
@@ -200,7 +210,10 @@ class NewsChunker:
                     "page": getattr(article, "page", None),
                     "section": getattr(article, "section", None),
                     "company_ids": [
-                        str(value) for value in getattr(article, "company_ids", ())
+                        str(value)
+                        for value in (
+                            company_ids or getattr(article, "company_ids", ())
+                        )
                     ],
                 }
                 chunks.append(
@@ -253,9 +266,13 @@ class NewsRetrievalIndexer:
         article: Any,
         source_name: str,
         ticker_links: list[str] | tuple[str, ...] = (),
+        company_ids: list[str] | tuple[str, ...] = (),
     ) -> IndexingResult:
         chunks = self.chunker.chunk_article(
-            article=article, source_name=source_name, ticker_links=ticker_links
+            article=article,
+            source_name=source_name,
+            ticker_links=ticker_links,
+            company_ids=company_ids,
         )
         if not chunks:
             reason = (

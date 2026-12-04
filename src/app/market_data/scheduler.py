@@ -29,8 +29,10 @@ def start_market_data_scheduler(
     session_factory: async_sessionmaker[AsyncSession] = SessionLocal,
     fetcher: PriceFetcher | None = None,
 ) -> None:
-    """Schedule the daily fetch at 15:30 Cairo time, including holidays.
+    """Schedule the daily fetch at 15:15 Cairo time, including holidays.
 
+    Runs 15 minutes before the 15:30 monitoring cycle so daily prices, technical
+    snapshots, and EGX30 liquidity ranks are ready before alerts evaluate.
     Yahoo returns no new rows on non-trading days; that is treated as a normal
     empty result by the fetcher. Holiday-specific stale checks remain in the
     market-data quality calendar.
@@ -44,7 +46,7 @@ def start_market_data_scheduler(
         run_daily_market_data_ingestion,
         trigger="cron",
         hour=15,
-        minute=30,
+        minute=15,
         timezone=CAIRO_TZ,
         id="market_data_daily_ingestion",
         replace_existing=True,
@@ -57,7 +59,7 @@ def start_market_data_scheduler(
         },
     )
     scheduler.start()
-    logger.info("Market-data ingestion scheduled daily at 15:30 Cairo time.")
+    logger.info("Market-data ingestion scheduled daily at 15:15 Cairo time.")
 
 
 def stop_market_data_scheduler() -> None:

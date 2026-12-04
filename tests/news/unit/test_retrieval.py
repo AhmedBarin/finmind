@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from app.news.retrieval import (
+    ChromaNewsVectorIndex,
     InMemoryNewsVectorIndex,
     NewsChunker,
     NewsRetrievalIndexer,
@@ -86,3 +87,19 @@ def test_batch_indexing_preserves_partial_article_statuses():
         articles=[article(), article(policy="metadata_only")], source_name="Example"
     )
     assert [result.status for result in results] == ["ok", "not_found"]
+
+
+def test_chroma_upsert_omits_empty_list_metadata():
+    captured = {}
+
+    class FakeCollection:
+        def upsert(self, *, ids, documents, metadatas):
+            captured["metadatas"] = metadatas
+
+    index = ChromaNewsVectorIndex(FakeCollection())
+    chunks = NewsChunker().chunk_article(
+        article=article(), source_name="Example", ticker_links=["COMI"], company_ids=[]
+    )
+    index.upsert(chunks=chunks)
+    assert captured["metadatas"][0]["ticker_links"] == ["COMI"]
+    assert "company_ids" not in captured["metadatas"][0]
