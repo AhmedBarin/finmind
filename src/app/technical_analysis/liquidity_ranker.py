@@ -79,11 +79,14 @@ async def rank_egx30_snapshots(
     *,
     universe_tickers: Sequence[str] = EGX30_TICKERS,
     universe_version: str = EGX30_UNIVERSE_VERSION,
+    include_non_valid: bool = False,
 ) -> LiquidityRankReport:
-    """Persist ranked snapshot variants for available valid EGX30 snapshots.
+    """Persist rank variants for enough available EGX30 snapshots.
 
     This does not mutate existing snapshots. It saves a new immutable snapshot
-    whose input data and hash include the cross-sectional ranking inputs.
+    whose input data and hash include the cross-sectional ranking inputs. When
+    fewer than half the universe is available, ranks are withheld to avoid
+    misleading percentiles from a tiny sample.
     """
     universe = _normalize_universe(universe_tickers)
     if not universe_version.strip():
@@ -93,7 +96,9 @@ async def rank_egx30_snapshots(
     values: dict[str, float] = {}
     for ticker in universe:
         snapshot = await get_snapshot_by_date(session, ticker, as_of_date)
-        if snapshot is None or snapshot.data_quality_status != "valid":
+        if snapshot is None or (
+            snapshot.data_quality_status != "valid" and not include_non_valid
+        ):
             continue
         traded_value = _finite_value(snapshot.indicators.get("avg_traded_value_20d"))
         if traded_value is None or traded_value < 0:
@@ -101,7 +106,12 @@ async def rank_egx30_snapshots(
         snapshots[ticker] = snapshot
         values[ticker] = traded_value
 
-    ranks = rank_liquidity_values(values, universe_tickers=universe)
+    minimum_coverage = (len(universe) + 1) // 2
+    ranks = (
+        rank_liquidity_values(values, universe_tickers=universe)
+        if len(values) >= minimum_coverage
+        else {}
+    )
     ranked_tickers = tuple(sorted(ranks))
     unavailable = tuple(sorted(set(universe) - set(ranked_tickers)))
     ranked_value_payload = {ticker: values[ticker] for ticker in sorted(values)}

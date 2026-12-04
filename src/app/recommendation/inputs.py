@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.companies.models import Company
 from app.investor.repository import get_active_profile_payload
 from app.recommendation.schemas import RecommendationInputs
@@ -35,9 +36,11 @@ async def load_recommendation_inputs(
     snapshot_status = (
         snapshot_record.data_quality_status if snapshot_record is not None else None
     )
+    include_non_valid = settings.allow_non_valid_recommendation_data
     snapshot = (
         TechnicalSnapshotRead.model_validate(snapshot_record)
-        if snapshot_record is not None and snapshot_status == "valid"
+        if snapshot_record is not None
+        and (snapshot_status == "valid" or include_non_valid)
         else None
     )
     company_ticker = normalized_ticker.removesuffix(".CA")
@@ -58,6 +61,7 @@ async def load_recommendation_inputs(
         profile=profile,
         snapshot=snapshot,
         snapshot_status=snapshot_status,
+        allow_non_valid_snapshot=include_non_valid,
         sector=company.sector if company is not None else None,
         liquidity_rank_pct=liquidity_rank_pct,
     )

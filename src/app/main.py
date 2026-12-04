@@ -24,6 +24,10 @@ from app.investor.graph import build_interview_graph
 from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
 from app.market.router import router as market_router
+from app.market_data.scheduler import (
+    start_market_data_scheduler,
+    stop_market_data_scheduler,
+)
 from app.monitoring.routers import monitoring_router
 from app.orchestration.router import router as chat_router
 from app.orchestration.service import UnifiedCopilotService
@@ -35,6 +39,7 @@ from app.news.router import router as news_router
 from app.news.scheduler import start_scheduler, stop_scheduler
 from app.recommendation.router import router as recommendation_router
 from app.technical_analysis.router import router as technical_router
+from app.technical_analysis.config import EGX30_TICKERS
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +84,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         start_scheduler()
         start_monitoring_scheduler()
+        start_market_data_scheduler(EGX30_TICKERS)
         try:
             yield
         finally:
+            stop_market_data_scheduler()
             stop_monitoring_scheduler()
             stop_scheduler()
             await engine.dispose()

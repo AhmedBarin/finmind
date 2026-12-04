@@ -35,8 +35,9 @@ def evaluate_decision(
 ) -> DecisionEvaluation:
     """Apply suitability filters and technical BUY gates to loaded inputs.
 
-    A missing liquidity percentile or volatility percentile blocks evaluation
-    safely; it is never assumed to pass. News is not an input in this version.
+    Evaluate all available gates before choosing an outcome. Missing inputs
+    block strict-mode recommendations; with the local override they force at
+    least WATCH rather than being assumed to pass.
     """
     profile = inputs.profile
     snapshot = inputs.snapshot
@@ -52,44 +53,43 @@ def evaluate_decision(
 
     indicators = snapshot.indicators
     family_scores = snapshot.scores.get("family_scores", {})
-    filters_passed: list[str] = ["data_quality"]
+    filters_passed: list[str] = []
+    unavailable_inputs: list[str] = []
+    if snapshot.data_quality_status == "valid":
+        filters_passed.append("data_quality")
+    else:
+        unavailable_inputs.append(
+            {
+                "stale": "stale_snapshot",
+                "insufficient_history": "insufficient_history",
+                "flagged": "flagged_snapshot",
+            }.get(snapshot.data_quality_status, "flagged_snapshot")
+        )
 
+    exclusion_reasons: list[str] = []
     if _ticker_is_excluded(inputs.ticker, profile.excluded_tickers):
-        return _excluded("ticker_excluded", filters_passed)
+        exclusion_reasons.append("ticker_excluded")
 
     sector_result = _sector_restriction(inputs.sector, profile)
     if sector_result == "missing":
-        return _no_recommendation("sector_unavailable")
-    if sector_result == "excluded":
-        return _excluded("sector_restricted", filters_passed)
-    filters_passed.append("user_restrictions")
+        unavailable_inputs.append("sector_unavailable")
+    elif sector_result == "excluded":
+        exclusion_reasons.append("sector_restricted")
+    else:
+        filters_passed.append("user_restrictions")
 
     rank_minimum = float(profile.liquidity_floor_pct)
     liquidity_rank = _finite_or_none(inputs.liquidity_rank_pct)
     if liquidity_rank is None:
-        return _no_recommendation(
-            "liquidity_rank_unavailable",
-            filters_passed=filters_passed,
-            rank_minimum=rank_minimum,
-            atr_cap=float(profile.max_atr_pctl_cap),
-        )
-    if liquidity_rank < rank_minimum:
-        return _excluded(
-            "liquidity_below_profile_minimum",
-            filters_passed,
-            rank_minimum=rank_minimum,
-            atr_cap=float(profile.max_atr_pctl_cap),
-        )
-    filters_passed.append("liquidity")
+        unavailable_inputs.append("liquidity_rank_unavailable")
+    elif liquidity_rank < rank_minimum:
+        exclusion_reasons.append("liquidity_below_profile_minimum")
+    else:
+        filters_passed.append("liquidity")
 
     atr_percentile = _finite_or_none(indicators.get("atr_pct_percentile_1y"))
     if atr_percentile is None:
-        return _no_recommendation(
-            "volatility_percentile_unavailable",
-            filters_passed=filters_passed,
-            rank_minimum=rank_minimum,
-            atr_cap=float(profile.max_atr_pctl_cap),
-        )
+        unavailable_inputs.append("volatility_percentile_unavailable")
 
     mins = family_minimums(profile.risk_profile, profile.investment_horizon)
     required = {
@@ -106,23 +106,18 @@ def evaluate_decision(
         if name == "volume" and not reliable:
             gates[name] = FamilyGate(score, minimum, None, False)
         elif score is None:
-            return _no_recommendation(
-                f"{name}_score_unavailable",
-                filters_passed=filters_passed,
-                gates=gates,
-                rank_minimum=rank_minimum,
-                atr_cap=float(profile.max_atr_pctl_cap),
-            )
+            unavailable_inputs.append(f"{name}_score_unavailable")
+            gates[name] = FamilyGate(None, minimum, None, False)
         else:
             gates[name] = FamilyGate(score, minimum, score >= minimum, reliable)
 
     atr_cap = float(profile.max_atr_pctl_cap)
-    atr_passed = atr_percentile <= atr_cap
+    atr_passed = atr_percentile <= atr_cap if atr_percentile is not None else None
     gates["volatility"] = FamilyGate(
         score=atr_percentile,
         minimum=atr_cap,
         passed=atr_passed,
-        reliable=True,
+        reliable=atr_percentile is not None,
     )
 
     blockers = [name for name, gate in gates.items() if gate.passed is False]
@@ -143,15 +138,21 @@ def evaluate_decision(
         )
     )
 
-    if avoid:
+    if exclusion_reasons:
+        decision = RecommendationDecision.EXCLUDED
+        reasons = [*exclusion_reasons, *blockers, *unavailable_inputs]
+    elif unavailable_inputs and not inputs.allow_non_valid_snapshot:
+        decision = RecommendationDecision.NO_RECOMMENDATION
+        reasons = [*blockers, *unavailable_inputs]
+    elif avoid:
         decision = RecommendationDecision.AVOID
-        reasons = ["bearish_technical_trigger", *blockers]
-    elif atr_percentile > EXTREME_ATR_PERCENTILE:
+        reasons = ["bearish_technical_trigger", *blockers, *unavailable_inputs]
+    elif atr_percentile is not None and atr_percentile > EXTREME_ATR_PERCENTILE:
         decision = RecommendationDecision.WATCH
-        reasons = ["extreme_volatility", *blockers]
-    elif blockers:
+        reasons = ["extreme_volatility", *blockers, *unavailable_inputs]
+    elif blockers or unavailable_inputs:
         decision = RecommendationDecision.WATCH
-        reasons = blockers
+        reasons = [*blockers, *unavailable_inputs]
     else:
         decision = RecommendationDecision.BUY
         reasons = []
