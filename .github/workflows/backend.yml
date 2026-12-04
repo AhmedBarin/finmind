@@ -1,0 +1,44 @@
+name: Backend
+
+on:
+  pull_request:
+    paths-ignore: ["frontend/**", "docs/**", "*.md"]
+  push:
+    branches: [main]
+    paths-ignore: ["frontend/**", "docs/**", "*.md"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finmind
+          POSTGRES_PASSWORD: finmind
+          POSTGRES_DB: finmind_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U finmind -d finmind_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+asyncpg://finmind:finmind@localhost:5432/finmind_test
+      TEST_DATABASE_URL: postgresql+asyncpg://finmind:finmind@localhost:5432/finmind_test
+      JWT_SECRET_KEY: ci-only-jwt-secret-not-for-production-use
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Migrations apply, roll back and re-apply
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+      - name: Models match the migrated schema
+        run: uv run alembic check
+      - run: uv run pytest -q

@@ -89,6 +89,8 @@ running. Yahoo Finance is tried first and EODHD is the fallback. VLMR.CA is not
 available from Yahoo Finance; its EODHD fallback requires a valid
 `EODHD_API_TOKEN` in `.env`. If a ticker has no saved prices, the shared scraper
 loads its full available history; later runs use the recent daily window.
+Monitoring rules are evaluated an hour later, at 16:30 Cairo time
+(Sunday–Thursday), so alerts use that day's prices.
 
 To manually backfill maximum available history for all EGX30 tickers, run from
 the repository root:

@@ -17,6 +17,9 @@ from app.monitoring.services.job_runner import run_monitoring_cycle
 logger = logging.getLogger(__name__)
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
+MONITORING_HOUR = 16
+MONITORING_MINUTE = 30
+
 scheduler = AsyncIOScheduler(timezone=CAIRO_TZ)
 
 
@@ -29,8 +32,8 @@ def start_monitoring_scheduler() -> None:
         run_monitoring_cycle,
         trigger="cron",
         day_of_week="sun,mon,tue,wed,thu",
-        hour=15,
-        minute=30,
+        hour=MONITORING_HOUR,
+        minute=MONITORING_MINUTE,
         timezone=CAIRO_TZ,
         id="monitoring_cycle",
         replace_existing=True,
@@ -39,7 +42,7 @@ def start_monitoring_scheduler() -> None:
         args=[SessionLocal],
     )
     scheduler.start()
-    logger.info("Monitoring scheduler started — Sun-Thu at 15:30 Cairo time.")
+    logger.info("Monitoring scheduler started — Sun-Thu at 16:30 Cairo time.")
 
 
 def stop_monitoring_scheduler() -> None:

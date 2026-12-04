@@ -109,5 +109,6 @@ def test_analyze_article_endpoint_maps_groq_failure_to_bad_gateway():
         app.dependency_overrides.clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": "Groq unavailable"}
+    assert response.json()["detail"] == "Groq unavailable"
+    assert response.json()["error"]["code"] == "upstream_error"
     assert session.committed is False

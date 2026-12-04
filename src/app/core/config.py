@@ -1,3 +1,5 @@
+import os
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -41,14 +43,14 @@ class Settings(BaseSettings):
     investor_llm_num_ctx: int = 8192
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # FINMIND_ENV_FILE="" disables the .env file (the test suite does this
+        # so a developer's real keys never reach tests).
+        env_file=os.environ.get("FINMIND_ENV_FILE", ".env") or None,
         extra="ignore",
     )
 
 
 settings = Settings()
-
-import os
 
 if settings.groq_api_key and not os.environ.get("GROQ_API_KEY"):
     os.environ["GROQ_API_KEY"] = settings.groq_api_key.get_secret_value()

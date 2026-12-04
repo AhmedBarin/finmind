@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -6,9 +7,16 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
+from sqlalchemy import text
 
-from app.api.error_handlers import safe_unhandled_error
+from app.api.error_handlers import register_error_handlers
 from app.api.middleware import TraceIdMiddleware
 from app.auth.router import router as auth_router
 from app.core.config import settings
@@ -24,6 +32,7 @@ from app.investor.graph import build_interview_graph
 from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
 from app.market.router import router as market_router
+from app.market_data.scheduler import scheduler as market_data_scheduler
 from app.market_data.scheduler import (
     start_market_data_scheduler,
     stop_market_data_scheduler,
@@ -31,11 +40,13 @@ from app.market_data.scheduler import (
 from app.monitoring.routers import monitoring_router
 from app.orchestration.router import router as chat_router
 from app.orchestration.service import UnifiedCopilotService
+from app.monitoring.scheduler import scheduler as monitoring_scheduler
 from app.monitoring.scheduler import (
     start_monitoring_scheduler,
     stop_monitoring_scheduler,
 )
 from app.news.router import router as news_router
+from app.news.scheduler import scheduler as news_scheduler
 from app.news.scheduler import start_scheduler, stop_scheduler
 from app.recommendation.router import router as recommendation_router
 from app.technical_analysis.router import router as technical_router
@@ -50,6 +61,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if jwt_problem is not None:
         raise RuntimeError(f"Refusing to start: {jwt_problem}")
     async with AsyncExitStack() as stack:
+        # Callbacks run in reverse order on shutdown, and also when a later
+        # startup step fails, so nothing is left running or connected.
+        stack.push_async_callback(engine.dispose)
         checkpointer = await stack.enter_async_context(
             open_postgres_checkpointer(settings.database_url, setup=True)
         )
@@ -83,15 +97,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             explanation_service=app.state.explanation_core_service,
         )
         start_scheduler()
+        stack.callback(stop_scheduler)
         start_monitoring_scheduler()
+        stack.callback(stop_monitoring_scheduler)
         start_market_data_scheduler(EGX30_TICKERS)
-        try:
-            yield
-        finally:
-            stop_market_data_scheduler()
-            stop_monitoring_scheduler()
-            stop_scheduler()
-            await engine.dispose()
+        stack.callback(stop_market_data_scheduler)
+        yield
 
 
 app = FastAPI(
@@ -114,7 +125,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(TraceIdMiddleware)
-app.add_exception_handler(Exception, safe_unhandled_error)
+register_error_handlers(app)
 
 app.include_router(auth_router)
 app.include_router(news_router)
@@ -177,4 +188,45 @@ async def investor_chat_page() -> FileResponse:
 
 @app.get("/health")
 async def health() -> dict[str, str]:
+    """Liveness: the process is up and serving requests."""
     return {"status": "ok"}
+
+
+_READY_DB_TIMEOUT_SECONDS = 3.0
+
+
+async def _database_reachable() -> bool:
+    async def ping() -> None:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+
+    try:
+        await asyncio.wait_for(ping(), timeout=_READY_DB_TIMEOUT_SECONDS)
+    except Exception:
+        logger.warning("Readiness check: database is unreachable")
+        return False
+    return True
+
+
+@app.get("/health/ready")
+async def health_ready() -> JSONResponse:
+    """Readiness: the database answers. Also reports schedulers and AI setup."""
+    database_ok = await _database_reachable()
+    groq_key = settings.groq_api_key
+    body = {
+        "status": "ok" if database_ok else "unavailable",
+        "checks": {
+            "database": "ok" if database_ok else "unavailable",
+            "schedulers": {
+                "news": news_scheduler.running,
+                "monitoring": monitoring_scheduler.running,
+                "market_data": market_data_scheduler.running,
+            },
+            "ai": (
+                "configured"
+                if groq_key is not None and groq_key.get_secret_value().strip()
+                else "not_configured"
+            ),
+        },
+    }
+    return JSONResponse(body, status_code=200 if database_ok else 503)

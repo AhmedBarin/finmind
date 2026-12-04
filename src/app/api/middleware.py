@@ -1,5 +1,6 @@
 """Request-level protections shared by API routes."""
 
+import re
 from collections import defaultdict, deque
 from time import monotonic
 from uuid import uuid4
@@ -10,9 +11,15 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 
 
+# A client may pass its own trace ID; anything else is replaced so arbitrary
+# header text never reaches logs or response headers.
+_TRACE_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
 class TraceIdMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        trace_id = request.headers.get("X-Trace-ID") or str(uuid4())
+        supplied = request.headers.get("X-Trace-ID", "")
+        trace_id = supplied if _TRACE_ID_RE.fullmatch(supplied) else str(uuid4())
         request.state.trace_id = trace_id
         response = await call_next(request)
         response.headers["X-Trace-ID"] = trace_id
@@ -20,13 +27,28 @@ class TraceIdMiddleware(BaseHTTPMiddleware):
 
 
 class NewsAgentRateLimiter:
+    # Above this many tracked clients, idle entries are dropped so the table
+    # cannot grow without bound.
+    _SWEEP_THRESHOLD = 10_000
+
     def __init__(self, *, limit: int = 30, window_seconds: int = 60) -> None:
         self.limit = limit
         self.window_seconds = window_seconds
         self._requests: dict[str, deque[float]] = defaultdict(deque)
 
+    def _sweep(self, now: float) -> None:
+        stale = [
+            key
+            for key, timestamps in self._requests.items()
+            if not timestamps or now - timestamps[-1] >= self.window_seconds
+        ]
+        for key in stale:
+            del self._requests[key]
+
     def check(self, client_key: str) -> None:
         now = monotonic()
+        if len(self._requests) >= self._SWEEP_THRESHOLD:
+            self._sweep(now)
         timestamps = self._requests[client_key]
         while timestamps and now - timestamps[0] >= self.window_seconds:
             timestamps.popleft()
