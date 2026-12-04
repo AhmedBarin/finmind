@@ -68,7 +68,7 @@ export function NewsRow({ n }: { n: NewsArticle }) {
           {n.event_type && <span className="meta">{sentence(n.event_type)}</span>}
         </div>
         <h3>{n.title}</h3>
-        <div className="meta">{n.source_name} · {fdt(n.published_at)}{n.analysis_status !== 'analyzed' && ' · not analysed yet'}</div>
+        <div className="meta">{n.source_name} · {fdt(n.published_at)}{n.analysis_status === 'not_analyzed' && ' · not analysed yet'}</div>
       </div>
       <div className="side-m">
         <div className="row between"><span className="meta">Relevance</span><b className="num">{rel != null ? `${rel}%` : '—'}</b></div>

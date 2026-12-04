@@ -61,9 +61,17 @@ class LangChainNewsAgent:
         )
 
     async def ask(self, request: NewsAgentRequest) -> NewsAgentResponse:
+        language_hint = (
+            "Respond strictly in clear English (translate any Arabic article summaries into English)."
+            if request.language == "en"
+            else "Respond strictly in clear Arabic (translate any English article summaries into Arabic)."
+            if request.language == "ar"
+            else "Respond in the same language as the user's message."
+        )
+        user_message = f"{request.message}\n[Output language: {language_hint}]"
         try:
             result = await self.agent.ainvoke(
-                {"messages": [("user", request.message)]},
+                {"messages": [("user", user_message)]},
                 config={"recursion_limit": max(12, request.max_tool_calls * 2 + 4)},
             )
         except Exception as exc:
@@ -85,6 +93,7 @@ class LangChainNewsAgent:
         )
         if not isinstance(answer, str):
             answer = str(answer)
+        answer = answer.replace("\\n", "\n")
         citations, coverage_status, warnings = self._collect_tool_evidence(messages)
         return NewsAgentResponse(
             status="ok",

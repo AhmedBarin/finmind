@@ -1,6 +1,8 @@
 """Async Groq chat-completions client for structured news analysis."""
 
+import asyncio
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -11,6 +13,8 @@ from app.news.analysis_prompt import SYSTEM_PROMPT
 from app.news.analysis_schemas import StructuredNewsAnalysis
 
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+logger = logging.getLogger(__name__)
 
 
 class GroqAnalysisError(RuntimeError):
@@ -24,6 +28,8 @@ class GroqAnalysisClient:
         api_key: str | SecretStr,
         model: str,
         timeout_seconds: float = 30.0,
+        max_rate_limit_retries: int = 4,
+        base_backoff_seconds: float = 5.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if isinstance(api_key, SecretStr):
@@ -36,7 +42,20 @@ class GroqAnalysisClient:
         self._api_key = SecretStr(api_key)
         self.model_name = model.strip()
         self._timeout_seconds = timeout_seconds
+        self._max_rate_limit_retries = max(0, max_rate_limit_retries)
+        self._base_backoff_seconds = max(0.0, base_backoff_seconds)
         self._transport = transport
+
+    def _retry_after_seconds(self, response: httpx.Response, attempt: int) -> float:
+        raw_header = response.headers.get("retry-after")
+        if raw_header:
+            try:
+                parsed = float(raw_header.strip())
+                if parsed > 0:
+                    return min(max(parsed, 1.0), 65.0)
+            except ValueError:
+                pass
+        return min(self._base_backoff_seconds * (2**attempt), 60.0)
 
     @classmethod
     def from_settings(cls, config: Settings = settings) -> "GroqAnalysisClient":
@@ -82,26 +101,50 @@ class GroqAnalysisClient:
         ) as client:
             for attempt in range(2):
                 content = ""
-                try:
-                    response = await client.post(
-                        GROQ_CHAT_COMPLETIONS_URL,
-                        headers=headers,
-                        json={
-                            "model": self.model_name,
-                            "messages": messages,
-                            "response_format": {"type": "json_object"},
-                        },
-                    )
-                    response.raise_for_status()
-                except httpx.HTTPStatusError as exc:
-                    status = exc.response.status_code
-                    raise GroqAnalysisError(
-                        f"Groq returned HTTP {status} while analyzing the article"
-                    ) from None
-                except httpx.TimeoutException:
-                    raise GroqAnalysisError("Groq analysis request timed out") from None
-                except httpx.RequestError:
-                    raise GroqAnalysisError("Could not reach the Groq API") from None
+                response: httpx.Response | None = None
+                for rate_attempt in range(self._max_rate_limit_retries + 1):
+                    try:
+                        response = await client.post(
+                            GROQ_CHAT_COMPLETIONS_URL,
+                            headers=headers,
+                            json={
+                                "model": self.model_name,
+                                "messages": messages,
+                                "response_format": {"type": "json_object"},
+                            },
+                        )
+                        if (
+                            response.status_code == 429
+                            and rate_attempt < self._max_rate_limit_retries
+                        ):
+                            wait_seconds = self._retry_after_seconds(
+                                response, rate_attempt
+                            )
+                            logger.warning(
+                                "Groq rate limited (HTTP 429); retrying in %.1fs (attempt %d/%d)",
+                                wait_seconds,
+                                rate_attempt + 1,
+                                self._max_rate_limit_retries,
+                            )
+                            await asyncio.sleep(wait_seconds)
+                            continue
+                        response.raise_for_status()
+                        break
+                    except httpx.HTTPStatusError as exc:
+                        status = exc.response.status_code
+                        raise GroqAnalysisError(
+                            f"Groq returned HTTP {status} while analyzing the article"
+                        ) from None
+                    except httpx.TimeoutException:
+                        raise GroqAnalysisError(
+                            "Groq analysis request timed out"
+                        ) from None
+                    except httpx.RequestError:
+                        raise GroqAnalysisError(
+                            "Could not reach the Groq API"
+                        ) from None
+
+                assert response is not None
 
                 try:
                     payload = response.json()

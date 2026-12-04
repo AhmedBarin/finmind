@@ -17,13 +17,17 @@ unavailable information plainly. Return only the requested structured output.
 
 _MODE_PROMPTS = {
     ExplanationMode.RECOMMENDATION: (
-        "Explain the prepared Recommendation Engine result. Preserve its exact decision and explain its stated reasons and risks. Do not re-evaluate or change the decision."
+        "Explain the prepared Recommendation Engine result in a warm, natural, human-friendly tone. "
+        "Preserve its exact decision and explain its stated reasons, risks, and any supplied news evidence in plain everyday language. "
+        "Never output raw internal code keys (such as bearish_technical_trigger, support_resistance, or flagged_snapshot) or sound like a robotic database readout ('النتيجة المسجلة' / 'recorded fields'). "
+        "Frame the guidance gently as a suggestion or recommendation (e.g., 'أقترح' / 'أرشّح' / 'أنصح' in Arabic, or 'I suggest' / 'I recommend' in English) rather than commanding the user what to do (avoid imperative orders like 'اشترِ' / 'لا تشترِ' / 'Buy now' / 'Do not buy'). "
+        "Do not re-evaluate or change the decision."
     ),
     ExplanationMode.ALERT: (
-        "Explain the stored monitoring alert, including its rule, observed value, threshold, timestamp, and supplied snapshots. Do not imply a new trading decision."
+        "Explain the stored monitoring alert in clear, human-friendly language, including its rule, observed value, threshold, timestamp, and supplied snapshots. Do not imply a new trading decision."
     ),
     ExplanationMode.FOLLOW_UP: (
-        "Answer the follow-up using the current request and authorized conversation history. Keep older context separate from current evidence; current supplied data takes precedence. Do not change any earlier decision."
+        "Answer the follow-up naturally and clearly using the current request and authorized conversation history. Keep older context separate from current evidence; current supplied data takes precedence. Do not change any earlier decision."
     ),
 }
 

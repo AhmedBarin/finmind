@@ -44,6 +44,16 @@ async def run_daily_news_ingestion() -> None:
                 source.source_key,
             )
 
+    try:
+        analyzed, analysis_failed = await service.analyze_unanalyzed_articles(limit=50)
+        logger.info(
+            "Automatic news analysis finished: analyzed=%d failed=%d",
+            analyzed,
+            analysis_failed,
+        )
+    except Exception:
+        logger.exception("Automatic news analysis failed")
+
 
 def start_scheduler() -> None:
     if scheduler.running:
