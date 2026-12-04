@@ -5,7 +5,7 @@ import { api } from '../../api/endpoints';
 import type { Profile as ProfileT } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
-import { Empty, Icon, Motif, Notice, PageHead, PageSkeleton, Tabs } from '../../components/ui';
+import { Empty, ErrorBox, Icon, Motif, Notice, PageHead, PageSkeleton, Tabs } from '../../components/ui';
 import { arSummary, EXPERIENCE, GOAL, HORIZON, RISK, SECTORS } from '../../lib/domain';
 import { f0, fdt, ord, sentence } from '../../lib/format';
 import { useSession } from '../../lib/session';
@@ -37,6 +37,9 @@ export function Profile() {
     </>
   );
   if (audit.isPending || prefs.isPending) return <PageSkeleton />;
+  // A failed load showed empty history and preferences, as if there were none.
+  const loadError = audit.error ?? prefs.error;
+  if (loadError) return <ErrorBox error={loadError} onRetry={() => { void audit.refetch(); void prefs.refetch(); }} />;
   const auditList = audit.data ?? [], prefList = prefs.data ?? [];
   const p = profile;
 

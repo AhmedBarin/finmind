@@ -25,7 +25,7 @@ export function RuleBuilder({ rule, stocks, onDone, onError }: { rule?: Rule; st
   const [value, setValue] = useState(String(p.threshold ?? p.atr_pct_threshold ?? p.delta_threshold ?? 70));
   const [dir, setDir] = useState<Dir>((p.direction as Dir) ?? 'above');
   const [scoreDir, setScoreDir] = useState<'any' | Dir>((p.direction as Dir) ?? 'any');
-  const [ma, setMa] = useState<number>(Number(p.ma_period ?? 20));
+  const [ma, setMa] = useState<20 | 50>(Number(p.ma_period) === 50 ? 50 : 20);
   const [cooldown, setCooldown] = useState(rule?.cooldown_minutes ?? 1440);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

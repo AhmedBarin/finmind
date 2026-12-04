@@ -75,6 +75,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 ollama_base_url=settings.ollama_base_url,
                 model=settings.investor_llm_model,
                 timeout_seconds=settings.investor_llm_timeout_seconds,
+                groq_timeout_seconds=settings.investor_groq_timeout_seconds,
                 think=settings.investor_llm_think,
                 num_ctx=settings.investor_llm_num_ctx,
             ),
@@ -159,6 +160,12 @@ _FRONTEND_MISSING = HTMLResponse(
 async def root() -> RedirectResponse:
     """Open the FinMind web app."""
     return RedirectResponse(url="/app/")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> RedirectResponse:
+    """Pages outside the app (API docs) ask for /favicon.ico."""
+    return RedirectResponse(url="/app/favicon.svg", status_code=308)
 
 
 @app.get("/app", include_in_schema=False)

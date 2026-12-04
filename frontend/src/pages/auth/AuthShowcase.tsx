@@ -14,6 +14,7 @@ interface ShowcaseStock {
   bars: readonly number[];
 }
 
+/** Decorative sample figures for the sign-in page, not market data. */
 const SHOWCASE_STOCKS: readonly ShowcaseStock[] = [
   {
     ticker: 'COMI.CA',
@@ -236,7 +237,7 @@ export function AuthShowcase({ pointer }: { pointer: { x: number; y: number } })
           }}
         >
           <div className="auth-card-head">
-            <span className="auth-live"><i />EGX30 · {stock.ticker}</span>
+            <span className="auth-live"><i />Sample · {stock.symbol}</span>
             <div className="auth-card-meta">
               <span className="auth-price num">{stock.price} EGP <em>{stock.change}</em></span>
               <span className="auth-tag">Score {stock.score} · {stock.setup}</span>

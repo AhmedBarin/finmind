@@ -179,16 +179,49 @@ Reviewed and fine: `/chat` needs a login (401); threads are keyed by user, so an
 
 Checked in Phase 8: 760 backend tests pass (2 e2e skips); frontend typecheck, lint, 25 tests and build pass. Every new test was run against the old code first and failed (the cases that should keep working, such as `comi` and "How is WE doing?", passed both times). Live, through the API and the Assistant page, in English and Arabic: before the fixes every stock answer and explanation was the canned fallback, history was 404, "we" picked Telecom Egypt, a bad alert id showed DBAPIError and "What is RSI?" repeated itself. After: COMI's RSI, Elsewedy's state ("no stored data"), "Should I buy CIB?" and "explain more" come back as grounded model answers in the question's language; the conversation survives a reload; news answers cite their articles. Not confirmed live: the alert explanation itself. The key reached its daily cap (O-18) before it could run, so the alert replies were the safe fallback with "HTTP 429" in the log; the routing fix (P8-6) is checked live (the reply no longer asks which alert) and the explanation path is covered by tests.
 
+## Phase 9: Frontend-wide checks
+
+| ID | Severity | Finding | Root cause | Status |
+|----|----------|---------|------------|--------|
+| P9-1 | low | After regenerating `openapi.json` and `schema.d.ts`, the rule builder no longer type-checked | The backend now only accepts SMA 20 or 50 for a price/MA rule (Phase 7) and the generated type says so; the builder kept the period as any number | fixed: the builder holds `20 \| 50`. Every path the UI calls exists in the regenerated schema |
+| P9-2 | low | When an explanation fell back, the chat's recommendation summary printed raw codes ("bearish_technical_trigger، trend"), "AVOID" and "Low", and English "what would change it" sentences inside an Arabic reply (was O-20) | The summary joined the reason codes as they are and copied the English `what_would_change_it` text | fixed: each code becomes a sentence in the reply's language (new Arabic table next to the English one, same codes), with Arabic decision and confidence words and no `.CA` |
+| P9-3 | low | "Explain this alert" answered only "A reliable explanation could not be generated" whenever the model was unavailable | The chat passed the explanation graph's generic fallback through, although it had the stored alert | fixed: the reply states the alert from the record (ticker, data date, indicator, observed value and your threshold) and that it isn't a recommendation, in the reply's language |
+| P9-4 | low | After a reload the Assistant page showed only the last 5 questions (was O-21) | The chat kept 10 turns per thread | fixed: 40 turns (20 exchanges), one constant. A turn is about 1.5 KB of checkpoint, so a full thread is about 60 KB |
+| P9-5 | low | Opening "Explain this alert" while a chat was already open showed the old history without the alert question, and the answer then overwrote the old chat's last message | The page loaded the stored thread's history and sent the alert question at the same time; the history replaced the pending question and the answer replaced "the last item" | fixed: an alert link starts its own conversation; the question reads "Explain this alert" (it said "my latest alert" while naming a specific one) |
+| P9-6 | low | On the recommendation page, an English follow-up answer (the suggested questions are English, so the answers are) was laid out right-to-left, right-aligned with the full stop on the left | Every explanation and follow-up answer had the Arabic class | fixed: right-to-left only when the text is Arabic |
+| P9-7 | low | When your session expired, signing in again always went to Home, so an alert link or a deep page was lost | The sign-in guard saved the page (without its query) but the login page ignored it | fixed: it saves path and query, and both the login page and the signed-in redirect return there; only same-app paths are accepted |
+| P9-8 | low | If the profile audit log or learned preferences failed to load, the profile showed empty history and "no preferences" as if there were none | Errors fell through to `data ?? []` | fixed: an error box with Retry |
+| P9-9 | low | When Google sign-in isn't configured, the login page offered "Continue with Google" and then told end users to add `GOOGLE_CLIENT_ID` to `.env` and restart the backend (was O-8) | The button always showed and the message was written for developers | fixed: the page asks the server first and shows the button only when Google is configured |
+| P9-10 | low | The login hero showed made-up prices (COMI 124.25 EGP +2.4%, "Score 84 · Buy setup") under a pulsing "EGX30 · COMI.CA" badge that reads as live data (was O-5) | Decorative figures with a live-looking label | fixed: the badge reads "Sample · COMI" and the data is marked decorative in the code. The figures stay, as decoration |
+| P9-11 | low | `/favicon.ico` was a 404 and the app had no icon (was O-6) | No icon file or link | fixed: an SVG icon of the logo, linked from the app, and `/favicon.ico` redirects to it for pages outside the app (API docs) |
+| P9-12 | low | A stuck Groq call could hold an interview turn for 3 minutes (was O-12) | The Groq extractor got `INVESTOR_LLM_TIMEOUT_SECONDS` (180 s, sized for local Ollama) | fixed: its own `INVESTOR_GROQ_TIMEOUT_SECONDS`, 30 s by default |
+
+Reviewed and fine:
+- Endpoints: every method and path in `endpoints.ts` matches the regenerated schema. The hand-written chat types match what the backend returns; the schema types `recommendation`, `stock_qa` and `news` as untyped, so those hand-written shapes stay.
+- Data loading: every page has loading, error and empty states. Each change refreshes the data it affects. Profile changes reload the batch evaluations, and pages that depend on the profile reload when opened.
+- Batch evaluation: it runs on most full page loads, but it reuses audit rows with identical inputs, so it doesn't add rows.
+- Admin: the page shows "no access" to non-admins without calling the admin API, and the backend returns 403.
+- Arabic text is right-to-left in the interview, profile summary, explanations and chat. Numbers use one English format across the app.
+- The Markets table scrolls sideways inside its card on narrow windows.
+- An expired token (60 minutes) sends you to sign in.
+
+Checked in Phase 9:
+- Tests: 768 backend tests pass (2 e2e skips). Frontend typecheck, lint, 32 tests and the build pass. Every new test failed against the old code first.
+- Live: I opened every page in the browser pane (Home, Recommendations and their detail, Markets and a stock, News, Alerts, Profile, Preferences, Interview, Admin) with no new console errors and no failed requests. Then:
+  - an English follow-up on a recommendation is now left-to-right
+  - "Explain this alert" from the inbox, with a chat already open, starts a new thread with one exchange
+  - the login page has no Google button on this server and labels the hero as a sample
+  - the favicon loads
+- Not confirmed live:
+  - The Groq key was still over its daily cap (HTTP 429, O-18), so the explanations were fallbacks. The new alert summary (P9-3) is covered by tests only, because the server restart that loaded it came after the session token had expired.
+  - The return-after-login flow (P9-7) is covered by its test. Running it live needs a sign-in in the pane.
+
 ## Open items for later phases
 
 | ID | Severity | Finding | Phase |
 |----|----------|---------|-------|
-| O-5 | low | The login page hero shows hard-coded tickers and prices (COMI 124.25, etc.); confirm it's meant as decoration | 9 |
-| O-6 | low | `/favicon.ico` returns 404 | 9 |
-| O-8 | low | When Google sign-in isn't configured, the login page tells end users to edit `.env` and restart the backend | 9 |
 | O-10 | low | The stale check still uses a weekday calendar, so for a day or two after a multi-day holiday (e.g. Eid) a ticker can show as stale. A proper fix needs the official EGX holiday list (the verified-calendar tables exist but are empty) | 10 |
 | O-11 | low | No check that each day's prices make sense (open or close outside the day's low–high range); ETEL on 16 Feb 2026 has open 112.98 above high 110.50 | 10 |
-| O-12 | low | The Groq interview extractor uses `INVESTOR_LLM_TIMEOUT_SECONDS` (180 s, sized for local Ollama), so a stuck Groq call can hold an interview turn for 3 minutes | 9 |
 | O-13 | low | An unhandled 500 is logged twice (the app's "Unhandled error" line plus uvicorn's "Exception in ASGI application" traceback) | 10 |
 | O-14 | low | VLMR (in the EGX30 list) returns no data from Yahoo, and the EODHD fallback needs a token we don't have, so it never gets a snapshot | 10 |
 | O-15 | low | 12 of the 29 loaded EGX30 stocks are `flagged` for one-day jumps with no recorded corporate action, so they never get a recommendation. This follows the spec, but several look like bonus shares or splits Yahoo doesn't record (HELI −68%, ORHD −70%). Needs a corporate-action source or a manual override list | 10 |
@@ -196,5 +229,4 @@ Checked in Phase 8: 760 backend tests pass (2 e2e skips); frontend typecheck, li
 | O-17 | low | 2 of 10 live articles failed analysis with "evidence quote does not match the referenced article offsets": Groq quoted real text but gave wrong character positions, and the check rejects it. Failed articles are never retried, so they stay unanalysed. The check could find the quote in the text itself instead of trusting the model's offsets | 10 |
 | O-18 | medium | The Groq key is on the free tier (8,000 tokens a minute, 200,000 a day). A stock Q&A chat turn makes 3–5 model calls, each sending the tool results and output schema, so two quick questions hit 429 and fall back, and a day of testing used up the daily cap. Needs a paid tier, or smaller prompts and fewer calls per turn | 10 |
 | O-19 | low | SWDY, MASR and TAQA are in the company catalog (the chat resolves them, news links them) but not in the 30 tracked tickers, so they never have prices or snapshots. Decide whether to track them | 10 |
-| O-20 | low | When the explanation falls back, the chat's recommendation summary prints raw codes ("bearish_technical_trigger; trend") and English "what would change it" text inside Arabic replies | 9 |
-| O-21 | low | The chat keeps only the last 10 turns, so after a reload the Assistant page shows only the last 5 questions and answers | 9 |
+| O-22 | low | News titles keep the source suffix (" - Dailynewsegypt") in the feed and citations | 10 |

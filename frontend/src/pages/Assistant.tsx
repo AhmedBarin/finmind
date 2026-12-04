@@ -184,7 +184,10 @@ function CopilotCard({ response }: { response: ChatResponse }) {
 export function Assistant() {
   usePageMeta(['Assistant']);
   const [params] = useSearchParams();
-  const [threadId, setThreadId] = useState(() => sessionStorage.getItem(THREAD_KEY) ?? '');
+  // An alert link starts its own conversation. Resuming the stored thread at
+  // the same time let the loaded history replace the pending alert question,
+  // and the answer then overwrote the old thread's last message.
+  const [threadId, setThreadId] = useState(() => (params.get('alert') ? '' : sessionStorage.getItem(THREAD_KEY) ?? ''));
   const [log, setLog] = useState<Array<{ q: string; a?: ChatResponse; err?: unknown }>>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -208,7 +211,7 @@ export function Assistant() {
   }, [threadId, log.length]);
   useEffect(() => {
     const alertId = params.get('alert');
-    if (alertId && !log.length) void ask('Explain my latest alert', { alert_id: alertId });
+    if (alertId && !log.length) void ask('Explain this alert', { alert_id: alertId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

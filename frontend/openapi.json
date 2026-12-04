@@ -535,11 +535,18 @@
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompanyNewsRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CompanyNewsBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
               }
             }
           }
@@ -1177,6 +1184,72 @@
         }
       }
     },
+    "/api/v1/monitoring/alerts/{alert_id}": {
+      "get": {
+        "tags": [
+          "monitoring",
+          "alerts"
+        ],
+        "summary": "Get Alert",
+        "description": "One alert with its full evidence (owner only).",
+        "operationId": "get_alert_api_v1_monitoring_alerts__alert_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Alert Id"
+            }
+          },
+          {
+            "name": "X-User-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/monitoring/alerts/{alert_id}/acknowledge": {
       "post": {
         "tags": [
@@ -1250,19 +1323,52 @@
           "admin"
         ],
         "summary": "Trigger Run",
-        "description": "Trigger a monitoring cycle in the background.",
+        "description": "Trigger a monitoring cycle in the background (409 while one is running).",
         "operationId": "trigger_run_api_v1_monitoring_admin_run_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-User-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
         "responses": {
           "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "type": "object",
                   "title": "Response Trigger Run Api V1 Monitoring Admin Run Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1279,6 +1385,11 @@
         "summary": "List Runs",
         "description": "List recent monitoring runs.",
         "operationId": "list_runs_api_v1_monitoring_admin_runs_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "limit",
@@ -1290,6 +1401,22 @@
               "minimum": 1,
               "default": 10,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "X-User-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
             }
           }
         ],
@@ -3108,6 +3235,133 @@
         }
       }
     },
+    "/api/v1/chat": {
+      "post": {
+        "tags": [
+          "copilot"
+        ],
+        "summary": "Chat",
+        "operationId": "chat_api_v1_chat_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-User-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/threads/{thread_id}": {
+      "get": {
+        "tags": [
+          "copilot"
+        ],
+        "summary": "Chat History",
+        "operationId": "chat_history_api_v1_chat_threads__thread_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          },
+          {
+            "name": "X-User-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/market/overview": {
       "get": {
         "tags": [
@@ -3166,6 +3420,7 @@
     "/health": {
       "get": {
         "summary": "Health",
+        "description": "Liveness: the process is up and serving requests.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -3179,6 +3434,23 @@
                   "type": "object",
                   "title": "Response Health Health Get"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "summary": "Health Ready",
+        "description": "Readiness: the database answers. Also reports schedulers and AI setup.",
+        "operationId": "health_ready_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -3257,6 +3529,17 @@
               }
             ],
             "title": "Thread Id"
+          },
+          "style_hint": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "simpler",
+              "more_detailed",
+              "concise"
+            ],
+            "title": "Style Hint",
+            "default": "normal"
           }
         },
         "additionalProperties": false,
@@ -3414,7 +3697,240 @@
         ],
         "title": "AuthProvidersResponse"
       },
-      "CompanyNewsRequest": {
+      "ChatHistoryResponse": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/ChatTurn"
+            },
+            "type": "array",
+            "title": "Turns"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id",
+          "turns"
+        ],
+        "title": "ChatHistoryResponse"
+      },
+      "ChatRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "context_hint": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Hint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ChatRequest"
+      },
+      "ChatResponse": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ],
+            "title": "Language"
+          },
+          "intents": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "stock_qa",
+                "recommendation",
+                "news",
+                "alert_explain",
+                "follow_up",
+                "glossary",
+                "profile_help",
+                "general_help"
+              ]
+            },
+            "type": "array",
+            "title": "Intents"
+          },
+          "resolved_tickers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Resolved Tickers"
+          },
+          "reply": {
+            "type": "string",
+            "title": "Reply"
+          },
+          "recommendation": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "explanation": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "stock_qa": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Qa"
+          },
+          "news": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "News"
+          },
+          "alert": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert"
+          },
+          "follow_up_suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Follow Up Suggestions"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          },
+          "disclaimer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disclaimer"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "thread_id",
+          "language",
+          "intents",
+          "resolved_tickers",
+          "reply",
+          "recommendation",
+          "explanation",
+          "stock_qa",
+          "news",
+          "alert",
+          "follow_up_suggestions",
+          "limitations",
+          "disclaimer",
+          "generated_at"
+        ],
+        "title": "ChatResponse"
+      },
+      "ChatTurn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "message",
+          "response"
+        ],
+        "title": "ChatTurn"
+      },
+      "CompanyNewsBody": {
         "properties": {
           "tickers": {
             "items": {
@@ -3515,8 +4031,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 20,
-                "minLength": 1
+                "maxLength": 20
               },
               {
                 "type": "null"
@@ -3527,7 +4042,8 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "title": "CompanyNewsRequest"
+        "title": "CompanyNewsBody",
+        "description": "Filters for the company route; the company always comes from the path."
       },
       "ConfidenceLevel": {
         "type": "string",
@@ -4091,6 +4607,17 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Thread Id"
+          },
+          "style_hint": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "simpler",
+              "more_detailed",
+              "concise"
+            ],
+            "title": "Style Hint",
+            "default": "normal"
           }
         },
         "additionalProperties": false,
@@ -5546,6 +6073,10 @@
           },
           "ma_period": {
             "type": "integer",
+            "enum": [
+              20,
+              50
+            ],
             "title": "Ma Period",
             "description": "20 or 50"
           },
@@ -6218,6 +6749,17 @@
               }
             ],
             "title": "Thread Id"
+          },
+          "style_hint": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "simpler",
+              "more_detailed",
+              "concise"
+            ],
+            "title": "Style Hint",
+            "default": "normal"
           }
         },
         "additionalProperties": false,
@@ -6611,6 +7153,7 @@
           },
           "cooldown_minutes": {
             "type": "integer",
+            "maximum": 10080.0,
             "minimum": 1.0,
             "title": "Cooldown Minutes",
             "default": 60
@@ -6772,6 +7315,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 10080.0,
                 "minimum": 1.0
               },
               {
@@ -6782,7 +7326,8 @@
           }
         },
         "type": "object",
-        "title": "RuleUpdateRequest"
+        "title": "RuleUpdateRequest",
+        "description": "Partial update. Changing ``parameters`` resets the rule's saved state."
       },
       "ScoreChangeParams": {
         "properties": {
@@ -7275,6 +7820,17 @@
             "minimum": 1.0,
             "title": "Max Tool Calls",
             "default": 5
+          },
+          "style_hint": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "simpler",
+              "more_detailed",
+              "concise"
+            ],
+            "title": "Style Hint",
+            "default": "normal"
           }
         },
         "additionalProperties": false,
@@ -8240,7 +8796,8 @@
           "full_name": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 100
               },
               {
                 "type": "null"

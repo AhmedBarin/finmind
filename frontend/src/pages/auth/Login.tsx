@@ -1,9 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { api } from '../../api/endpoints';
 import { useOverlays } from '../../components/overlays';
 import { Logo, Motif, Wordmark } from '../../components/ui';
+import { returnTo } from '../../lib/returnTo';
 import { useSession } from '../../lib/session';
 import { AuthShowcase } from './AuthShowcase';
 
@@ -22,6 +24,8 @@ export function Login() {
   const { signIn, signInWithToken } = useSession();
   const { toast } = useOverlays();
   const navigate = useNavigate();
+  // The page the session expired on, so signing in again returns there.
+  const back = returnTo(useLocation().state);
   const [mode, setMode] = useState<'signin' | 'create'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -32,6 +36,10 @@ export function Login() {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [pointer, setPointer] = useState({ x: 0, y: 0 });
+  // Offer Google only when the server has it configured; setup steps are
+  // for whoever runs the server, not for the person signing in.
+  const providers = useQuery({ queryKey: ['auth-providers'], queryFn: api.auth.providers, staleTime: Infinity, retry: false });
+  const googleEnabled = providers.data?.google === true;
   const create = mode === 'create';
   document.title = 'FinMind Workspace';
 
@@ -84,7 +92,7 @@ export function Login() {
       if (create) await api.auth.register(email.trim(), password, name.trim());
       await signIn(email.trim(), password, remember);
       toast(create ? `Account created. Welcome, ${name.trim().split(/\s+/)[0]}.` : `Signed in as ${email.trim()}`);
-      navigate(create ? '/welcome' : '/', { replace: true });
+      navigate(create ? '/welcome' : back ?? '/', { replace: true });
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
       setError(status === 401 ? 'That email and password don’t match an account.'
@@ -95,21 +103,10 @@ export function Login() {
     }
   }
 
-  async function continueWithGoogle() {
+  function continueWithGoogle() {
     setGoogleBusy(true);
     setError(null);
-    try {
-      const providers = await api.auth.providers();
-      if (!providers.google) {
-        setError('Google sign-in is not configured on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env and restart the backend.');
-        setGoogleBusy(false);
-        return;
-      }
-      window.location.assign('/api/v1/auth/google/login?next=/app/');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not check Google sign-in availability.');
-      setGoogleBusy(false);
-    }
+    window.location.assign('/api/v1/auth/google/login?next=/app/');
   }
 
   return (
@@ -149,10 +146,12 @@ export function Login() {
                 <button data-auth="signin" aria-pressed={!create} onClick={() => { setMode('signin'); setError(null); }}>Sign in</button>
                 <button data-auth="create" aria-pressed={create} onClick={() => { setMode('create'); setError(null); }}>Create account</button>
               </div>
-              <button className="btn lg block" type="button" id="au-google" onClick={() => void continueWithGoogle()} disabled={busy || googleBusy} aria-busy={googleBusy}>
-                <GoogleMark />{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
-              </button>
-              <div className="or">or</div>
+              {googleEnabled && <>
+                <button className="btn lg block" type="button" id="au-google" onClick={continueWithGoogle} disabled={busy || googleBusy} aria-busy={googleBusy}>
+                  <GoogleMark />{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
+                </button>
+                <div className="or">or</div>
+              </>}
               <form className="stack" style={{ gap: 18 }} noValidate onSubmit={submit}>
                 {create && (
                   <div className="field"><label htmlFor="au-name">Full name</label>

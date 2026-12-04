@@ -8,7 +8,7 @@ import type { Evaluation, Explanation } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { DecisionPill, ErrorBox, GateList, Icon, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
 import { FAMILIES, gatesFor, HAS_RESULT, NOT_ADVICE, RISK } from '../../lib/domain';
-import { f0, f1, f2, fdy, sentence, symbolOf, tickerOf } from '../../lib/format';
+import { f0, f1, f2, fdy, isArabic, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { useFeedback } from './RecCard';
 
@@ -111,18 +111,23 @@ export function RecDetail() {
   );
 }
 
-function ExplanationText({ x }: { x: Explanation }) {
+/** Right-to-left only for Arabic text: English answers (an English follow-up
+ * question gets one) read left-to-right. */
+const ar = (text: string, base = '') => [base, isArabic(text) ? 'ar' : ''].filter(Boolean).join(' ');
+
+export function ExplanationText({ x }: { x: Explanation }) {
+  const body = x.explanation || x.summary;
   return (
     <>
-      <p className="ar" style={{ fontSize: 17 }}>{x.explanation || x.summary}</p>
-      {x.facts.length > 0 && <ul className="why ar">{x.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
+      <p className={ar(body)} style={{ fontSize: 17 }}>{body}</p>
+      {x.facts.length > 0 && <ul className={ar(x.facts.join(' '), 'why')}>{x.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
       {x.limitations.length > 0 && <p className="meta">{x.limitations.join(' ')}</p>}
-      <p className="ar meta">{x.disclaimer}</p>
+      <p className={ar(x.disclaimer, 'meta')}>{x.disclaimer}</p>
     </>
   );
 }
 
-function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
+export function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
   const [log, setLog] = useState<{ q: string; a?: Explanation; err?: unknown }[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -146,7 +151,7 @@ function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
         {log.map((m, i) => (
           <div key={i} style={{ display: 'contents' }}>
             <div className="msg me">{m.q}</div>
-            {m.a && <div className="msg ar">{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
+            {m.a && <div className={ar(m.a.explanation || m.a.summary, 'msg')}>{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
             {m.err !== undefined && <div className="msg">{m.err instanceof ApiError && m.err.status === 503 ? 'Follow-ups need the explanation agent, which isn’t configured on this server.' : m.err instanceof Error ? m.err.message : 'Failed'}</div>}
           </div>
         ))}

@@ -346,6 +346,7 @@ def build_default_extractor(
     ollama_base_url: str | None = None,
     model: str = "qwen3.5:4b",
     timeout_seconds: float = 180.0,
+    groq_timeout_seconds: float = 30.0,
     think: bool = True,
     num_ctx: int | None = 8192,
 ) -> InterviewTurnExtractor:
@@ -360,7 +361,7 @@ def build_default_extractor(
             return GroqArabicExtractor(
                 api_key=groq_api_key,
                 model=groq_model,
-                timeout_seconds=timeout_seconds,
+                timeout_seconds=groq_timeout_seconds,
             )
     if ollama_base_url:
         return OllamaArabicExtractor(

@@ -45,7 +45,7 @@ from app.orchestration.ticker_resolver import (
 from app.recommendation import repository as recommendation_repository
 from app.recommendation.decision import evaluate_decision
 from app.recommendation.inputs import load_recommendation_inputs
-from app.recommendation.results import build_recommendation_result
+from app.recommendation.results import build_recommendation_result, reason_text
 
 logger = logging.getLogger(__name__)
 
@@ -187,25 +187,74 @@ def _filter_news_citations(news_payload: dict[str, Any], *, question: str, now: 
     return {**news_payload, "citations": citations[:5]}
 
 
+# Turns kept per thread (user and assistant each count): the Assistant page
+# rebuilds the conversation from these after a reload. Each full checkpoint
+# holds them all, so the cap bounds row size (~1.5 KB a turn).
+MAX_CHAT_TURNS = 40
+
+_DECISION_AR = {
+    "BUY": "شراء",
+    "WATCH": "مراقبة",
+    "AVOID": "تجنب",
+    "EXCLUDED": "مستبعد",
+    "NO_RECOMMENDATION": "لا توصية",
+}
+_CONFIDENCE_AR = {"High": "مرتفعة", "Medium": "متوسطة", "Low": "منخفضة"}
+
+
 def _deterministic_rec_summary(recommendation: dict[str, Any], language: str) -> str:
-    ticker = recommendation.get("ticker", "")
-    decision = recommendation.get("decision", "NO_RECOMMENDATION")
-    confidence = recommendation.get("confidence", "Low")
-    reasons = recommendation.get("reasons") or recommendation.get("watch_reasons") or []
-    what_changes = recommendation.get("what_would_change_it") or []
+    """Plain summary of the stored result, used when the explanation fell back.
+
+    Reason codes become sentences and "what would change it" is rebuilt from
+    the codes, so Arabic replies carry no raw codes or English text.
+    """
+    ticker = str(recommendation.get("ticker", "")).removesuffix(".CA")
+    decision = str(recommendation.get("decision", "NO_RECOMMENDATION"))
+    confidence = str(recommendation.get("confidence", "Low"))
+    codes = [str(r) for r in (recommendation.get("reasons") or recommendation.get("watch_reasons") or [])]
+    reasons = list(dict.fromkeys(reason_text(code, language) for code in codes))[:5]
     if language == "ar":
-        parts = [f"النتيجة المسجلة لسهم {ticker}: {decision} (درجة الثقة: {confidence})."]
+        decision_ar = _DECISION_AR.get(decision, decision)
+        confidence_ar = _CONFIDENCE_AR.get(confidence, confidence)
+        parts = [f"النتيجة المسجلة لسهم {ticker}: {decision_ar} (درجة الثقة: {confidence_ar})."]
         if reasons:
-            parts.append("الأسباب المسجلة: " + "، ".join(str(r) for r in reasons[:5]) + ".")
-        if what_changes:
-            parts.append("ما يغيّر النتيجة: " + " ".join(str(w) for w in what_changes[:3]))
+            parts.append("الأسباب وما قد يغيّر النتيجة:")
+            parts.extend(f"- {r}" for r in reasons)
         return "\n".join(parts)
-    parts = [f"Deterministic recommendation for {ticker}: {decision} ({confidence} confidence)."]
+    parts = [f"Recorded result for {ticker}: {decision} ({confidence} confidence)."]
     if reasons:
-        parts.append("Reasons: " + "; ".join(str(r) for r in reasons[:5]) + ".")
-    if what_changes:
-        parts.append("What would change it: " + " ".join(str(w) for w in what_changes[:3]))
+        parts.append("Reasons and what would change it:")
+        parts.extend(f"- {r}" for r in reasons)
     return "\n".join(parts)
+
+
+def _is_generic_explanation(text: str) -> bool:
+    """The explanation graph's safe fallback, which says nothing about the subject."""
+    return not text or "تعذر إنشاء شرح موثوق" in text or "could not be generated" in text
+
+
+# Arabic names for alert types; English replies use the alert's stored reason.
+_ALERT_KIND_AR = {
+    "rsi_threshold": "مؤشر القوة النسبية RSI (14)",
+    "price_ma_cross": "السعر مقابل المتوسط المتحرك",
+    "volatility_threshold": "متوسط المدى الحقيقي ATR (% من السعر)",
+    "score_change": "تغير درجة الإعداد",
+}
+
+
+def _deterministic_alert_summary(alert: AlertResponse, language: str) -> str:
+    """Plain summary of the stored alert, used when the explanation fell back."""
+    ticker = alert.ticker.removesuffix(".CA")
+    kind_ar = _ALERT_KIND_AR.get(alert.alert_type, alert.alert_type.replace("_", " "))
+    data_date = str(alert.evidence.get("date") or alert.created_at.date())
+    has_values = alert.current_value is not None and alert.threshold_value is not None
+    if language == "ar":
+        text = f"تنبيه {ticker} بتاريخ {data_date}: {kind_ar}"
+        if has_values:
+            text += f" سجّل {alert.current_value:.2f} مقابل الحد الذي حددته {alert.threshold_value:.2f}"
+        return text + ". هذا رصد لشرط في قاعدتك، وليس توصية بالشراء أو البيع."
+    text = f"{ticker} alert for {data_date}: {alert.reason.rstrip('.')}"
+    return text + ". It records that your rule's condition was met; it is not a buy or sell recommendation."
 
 
 class UnifiedCopilotService:
@@ -244,7 +293,7 @@ class UnifiedCopilotService:
         key = f"chat:{user_id}:{thread_id}"
 
         async def run_turn(state: OrchestratorState) -> dict[str, Any]:
-            previous = state.get("turns", [])[-10:]
+            previous = state.get("turns", [])[-MAX_CHAT_TURNS:]
             candidates = await self.resolver.resolve(
                 session, request.message, active_tickers=state.get("active_tickers", [])
             )
@@ -308,7 +357,7 @@ class UnifiedCopilotService:
                         ChatTurn(role="user", message=request.message).model_dump(mode="json"),
                         ChatTurn(role="assistant", message=response.reply, response=response).model_dump(mode="json"),
                     ]
-                )[-10:],
+                )[-MAX_CHAT_TURNS:],
                 "active_tickers": plan.resolved_tickers or state.get("active_tickers", []),
                 "last_mentioned_indicators": mentioned_indicators[:10],
                 "last_mode": plan.intents[0] if plan.intents[0] != "follow_up" else state.get("last_mode", "follow_up"),
@@ -629,6 +678,7 @@ class UnifiedCopilotService:
         market_tickers = [to_market_ticker(t) for t in base_tickers]
 
         news = stock_qa = recommendation = explanation_payload = alert_payload = None
+        alert_record: AlertResponse | None = None
         limitations: list[str] = []
 
         if "news" in plan.intents:
@@ -733,10 +783,11 @@ class UnifiedCopilotService:
                         else "No alerts found for your account yet."
                     )
                 elif self.explanation_service is not None:
+                    alert_record = AlertResponse.model_validate(alert)
                     alert_payload = (
                         await self.explanation_service.explain_alert(
                             AlertExplanationRequest(
-                                alert=AlertResponse.model_validate(alert),
+                                alert=alert_record,
                                 language=ExplanationLanguage(plan.language),
                                 style_hint=plan.style_hint,
                             ),
@@ -755,18 +806,15 @@ class UnifiedCopilotService:
                 or (explanation_payload or {}).get("summary")
                 or ""
             )
-            is_generic_fallback = (
-                not exp_text
-                or "تعذر إنشاء شرح موثوق" in exp_text
-                or "could not be generated" in exp_text
-            )
-            if is_generic_fallback:
+            if _is_generic_explanation(exp_text):
                 reply_parts.append(_deterministic_rec_summary(recommendation, plan.language))
             else:
                 reply_parts.append(exp_text)
         if alert_payload:
             alert_text = alert_payload.get("explanation") or alert_payload.get("summary") or ""
-            if alert_text:
+            if _is_generic_explanation(alert_text) and alert_record is not None:
+                reply_parts.append(_deterministic_alert_summary(alert_record, plan.language))
+            elif alert_text:
                 reply_parts.append(alert_text)
         if stock_qa:
             qa_text = stock_qa.get("answer") or ""

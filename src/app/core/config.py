@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     ollama_base_url: str | None = None
     investor_llm_model: str = "qwen3.5:4b"
     investor_llm_timeout_seconds: float = 180.0
+    # Groq answers in seconds; a stuck call shouldn't hold an interview turn
+    # for the 180 s sized for a local Ollama model.
+    investor_groq_timeout_seconds: float = 30.0
     # Let reasoning models think before answering (slower, more accurate).
     investor_llm_think: bool = True
     # Ollama context window (tokens). Ollama's default can be huge and spill a
