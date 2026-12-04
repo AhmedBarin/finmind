@@ -19,7 +19,7 @@ class Alert(Base):
             "uq_alert_daily",
             "rule_id",
             "ticker",
-            text("date_trunc('day', created_at)"),
+            text("CAST(created_at AT TIME ZONE 'UTC' AS date)"),
             unique=True,
         ),
     )

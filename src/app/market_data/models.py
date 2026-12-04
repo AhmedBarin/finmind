@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Index,
     Numeric,
     String,
     UniqueConstraint,
@@ -79,6 +80,7 @@ class EGXCalendarCoverage(Base):
             name="ck_egx_calendar_coverage_verified_range",
         ),
         UniqueConstraint("coverage_start", name="uq_egx_calendar_coverage_start"),
+        Index("ix_egx_calendar_coverage_range", "coverage_start", "verified_through"),
     )
 
     id: Mapped[UUID] = mapped_column(
