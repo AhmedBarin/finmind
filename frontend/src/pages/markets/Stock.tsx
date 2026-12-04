@@ -8,7 +8,7 @@ import type { MarketStock, RoutedQuestion, Snapshot } from '../../api/types';
 import { Chart, RangeButtons, RangeChange, useChartRange } from '../../components/Chart';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
-import { DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
+import { CountUp, DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
 import { FAMILIES, HAS_RESULT, mainReason, NOT_ADVICE } from '../../lib/domain';
 import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
@@ -38,13 +38,13 @@ export function Stock() {
 
   return (
     <>
-      <PageHead back={['/markets', 'Markets']} eyebrow={`${s.sector ?? 'EGX'} · EGX · ${sym}`} title={s.name_en ?? sym}
+      <PageHead back={['/markets', 'Markets']} eyebrow={`${s.sector ?? 'EGX'} · EGX · ${sym}`} title={s.name_en ?? sym} hero
         actions={<>
           <button className={`btn${watching ? ' on' : ''}`} onClick={() => { const added = watch.toggle(sym); setWatching(added); toast(added ? `${sym} added to your watchlist on this device` : `${sym} removed from your watchlist`); }}><Icon name="star" />{watching ? 'Watching' : 'Watch'}</button>
           <Link className="btn primary" to={`/markets/${sym}/ask`}><Icon name="asst" />Ask about {sym}</Link>
         </>} />
       <div className="row wrap" style={{ gap: 18, alignItems: 'baseline', marginTop: -8 }}>
-        <span className="display">{f2(s.last_close)}</span><span className="meta">EGP</span>
+        <span className="display"><CountUp value={s.last_close} format={f2} /></span><span className="meta">EGP</span>
         <span className={`delta ${stale ? '' : dcls(s.change_pct)}`} style={{ fontSize: 18 }}>{s.last_price_date == null ? 'No price data yet' : stale ? `No close since ${fdy(s.last_price_date)}` : `${pct(s.change_pct)} on ${fd(s.last_price_date)}`}</span>
         {ev && <DecisionPill decision={ev.result.decision} />}
       </div>

@@ -4,7 +4,7 @@ import { api } from '../api/endpoints';
 import { useAlerts, useEvaluations, useMarket, useRules } from '../api/hooks';
 import { Chart, RangeButtons, RangeChange, useChartRange } from '../components/Chart';
 import { usePageMeta } from '../components/Layout';
-import { Empty, ErrorBox, Icon, PageHead, PageSkeleton } from '../components/ui';
+import { CountUp, Empty, ErrorBox, Icon, PageHead, PageSkeleton } from '../components/ui';
 import { HAS_RESULT, RISK } from '../lib/domain';
 import { f2, fdt, fdy, symbolOf } from '../lib/format';
 import { firstName, useSession } from '../lib/session';
@@ -57,12 +57,12 @@ export function Home() {
           </div>
         </section>
       )}
-      <section className="surface-main" data-anim="hero">
+      <section className="surface-main glow" data-anim="hero">
         <div className="row between wrap" style={{ alignItems: 'flex-end', gap: 20, marginBottom: 20 }}>
           <div>
             <div className="meta">{m.index.label} · close {fdy(m.as_of)}</div>
             <div className="row wrap" style={{ gap: 16, alignItems: 'baseline', marginTop: 10 }}>
-              <span className="display">{f2(m.index.values[m.index.values.length - 1])}</span><RangeChange series={series} range={range} />
+              <span className="display"><CountUp value={m.index.values[m.index.values.length - 1]} format={f2} /></span><RangeChange series={series} range={range} />
             </div>
           </div>
           <RangeButtons value={range} onChange={setRange} />
@@ -72,8 +72,8 @@ export function Home() {
       </section>
       {profile && (
         <div className="stats">
-          <Link to="/recommendations"><div className="lbl">Buy setups today</div><div className="big">{buys.length}<small>of {list.length}</small></div><div className="meta" style={{ marginTop: 6 }}>{withResult} with a result · {list.length - withResult} blocked or without data</div></Link>
-          <Link to="/alerts"><div className="lbl">Unread alerts</div><div className="big">{unread}<small>of {alertList.length}</small></div><div className="meta" style={{ marginTop: 6 }}>{activeRules} active rule{activeRules === 1 ? '' : 's'}</div></Link>
+          <Link to="/recommendations"><div className="lbl">Buy setups today</div><div className="big"><CountUp value={buys.length} /><small>of {list.length}</small></div><div className="meta" style={{ marginTop: 6 }}>{withResult} with a result · {list.length - withResult} blocked or without data</div></Link>
+          <Link to="/alerts"><div className="lbl">Unread alerts</div><div className="big"><CountUp value={unread} /><small>of {alertList.length}</small></div><div className="meta" style={{ marginTop: 6 }}>{activeRules} active rule{activeRules === 1 ? '' : 's'}</div></Link>
           <Link to="/profile"><div className="lbl">Your profile</div><div className="big">{RISK[profile.risk_profile]}</div><div className="meta" style={{ marginTop: 6 }}>Version {profile.profile_version} · confirmed {fdy(profile.confirmed_at)}</div></Link>
         </div>
       )}

@@ -21,7 +21,8 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename="/app">
+      {/* Synchronous route updates so view transitions can capture the new page. */}
+      <BrowserRouter basename="/app" useTransitions={false}>
         <SessionProvider>
           <OverlayProvider>
             <App />

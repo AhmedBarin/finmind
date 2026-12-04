@@ -32,12 +32,18 @@ export function RecDetail() {
       qc.setQueryData<Record<string, Evaluation>>(keys.evaluations, (m) => (m ? { ...m, [sym]: ev } : m));
       return ev;
     },
+    // Show the list's evaluation at once (so the page, and its title for the
+    // view-transition morph, render immediately) while the fresh one loads.
+    placeholderData: () => qc.getQueryData<Record<string, Evaluation>>(keys.evaluations)?.[sym],
   });
   const ev = evaluation.data;
-  const thread = ev ? `rec-${ev.recommendation_id}` : '';
+  // The explanation and follow-ups wait for the fresh record, so the model is
+  // asked once, about the record the page settles on.
+  const fresh = !!ev && !evaluation.isPlaceholderData;
+  const thread = fresh ? `rec-${ev.recommendation_id}` : '';
   const explanation = useQuery({
     queryKey: ['explanation', ev?.recommendation_id],
-    enabled: !!ev,
+    enabled: fresh,
     retry: false,
     staleTime: Infinity,
     queryFn: () => api.explain.recommendation(ev!.result, thread),
@@ -50,7 +56,7 @@ export function RecDetail() {
   return (
     <>
       <PageHead back={['/recommendations', 'Recommendations']} eyebrow={`${s?.sector ?? 'EGX'} · data ${fdy(r.trading_date)} · record ${ev!.recommendation_id.slice(0, 8)}`}
-        title={s?.name_en ?? sym} lead={has ? 'Why FinMind reached this result, with every input it used.' : 'Why this stock has no recommendation today.'}
+        title={s?.name_en ?? sym} hero lead={has ? 'Why FinMind reached this result, with every input it used.' : 'Why this stock has no recommendation today.'}
         actions={<>
           <Link className="btn" to={`/markets/${sym}`}>Stock page</Link>
           {has && <>
@@ -104,7 +110,7 @@ export function RecDetail() {
           <div className="row between"><h2 className="h2">الشرح</h2><span className="pill acc">Explanation agent · Arabic</span></div>
           {explanation.isPending ? <Skeleton height={90} /> : explanation.error ? <ExplainUnavailable error={explanation.error} /> : <ExplanationText x={explanation.data!} />}
         </div>
-        <FollowUps ev={ev!} thread={thread} />
+        {fresh ? <FollowUps ev={ev!} thread={thread} /> : <Skeleton height={160} />}
       </div></section>
       <Notice>{NOT_ADVICE}</Notice>
     </>
