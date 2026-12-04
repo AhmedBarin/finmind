@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.news_agent.agent import LangChainNewsAgent
@@ -11,6 +11,7 @@ from app.agents.news_agent.tools import NewsAgentTools
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.news.analysis_service import NewsAnalysisService
+from app.news.groq_client import GroqAnalysisClient, GroqAnalysisError
 from app.news.retrieval import build_persistent_news_indexer
 from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
@@ -38,7 +39,15 @@ def get_news_service() -> NewsService:
 
 
 def get_news_analysis_service() -> NewsAnalysisService:
-    return NewsAnalysisService()
+    try:
+        # A request waits for one rate-limit retry at most; the scheduled
+        # pipeline uses the client's full retry budget.
+        return NewsAnalysisService(
+            model_client=GroqAnalysisClient.from_settings(rate_limit_retries=1)
+        )
+    except GroqAnalysisError as exc:
+        # Missing GROQ_API_KEY / NEWS_ANALYSIS_MODEL: a configuration gap, not a crash.
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def get_news_agent_tools() -> NewsAgentTools:

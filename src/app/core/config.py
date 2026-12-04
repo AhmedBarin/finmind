@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     interview_rate_limit_per_minute: int = 20
     news_vector_store_path: str = "./data/chroma"
     news_vector_collection: str = "finmind_news"
+    # Pending articles the scheduled news pipeline analyses with Groq per run.
+    news_analysis_batch_limit: int = 25
 
     # JWT Authentication. No default: the app refuses to start without a secret.
     jwt_secret_key: SecretStr | None = None

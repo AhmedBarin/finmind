@@ -1,4 +1,8 @@
+import asyncio
 from datetime import UTC, datetime
+from unittest.mock import patch
+
+import httpx
 
 from app.news.schemas import FetchedArticle
 from app.news.sources.daily_news_preview import DailyNewsPreviewSource
@@ -103,3 +107,42 @@ def test_page_metadata_is_preferred_and_future_dates_are_rejected():
     )
     assert published_at is None
     assert source == "future_date"
+
+
+def test_old_search_results_are_skipped_before_downloading_the_page():
+    """Phase 6: every search hit was downloaded before the date check (~1,200 pages)."""
+    fetched: list[str] = []
+    old = "https://www.dailynewsegypt.com/2025/01/05/old-cib-story/"
+    new = "https://www.dailynewsegypt.com/2026/12/03/new-cib-story/"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/wp-json/" in str(request.url):
+            return httpx.Response(200, json=[
+                {"link": new, "date": "2026-12-03T10:00:00"},
+                {"link": old, "date": "2025-01-05T10:00:00"},
+            ])
+        fetched.append(str(request.url))
+        return httpx.Response(404)
+
+    source = DailyNewsPreviewSource(tickers=("COMI",), per_ticker=3)
+    original = httpx.AsyncClient
+
+    def client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return original(*args, **kwargs)
+
+    with patch("app.news.sources.daily_news_preview.httpx.AsyncClient", client):
+        asyncio.run(source.fetch_articles(since=datetime(2026, 12, 1, tzinfo=UTC)))
+
+    assert fetched == [new]
+
+
+def test_ticker_search_hits_need_the_upper_case_ticker():
+    """Phase 6: "Middle East" twice in a body counted as two EAST hits."""
+    middle_east = article(
+        "Egypt's FM discusses regional de-escalation",
+        "Talks on the Middle East. Peace in the Middle East needs work.",
+    )
+    ticker = article("Tobacco maker results", "EAST shares rose. EAST raised prices.")
+    assert DailyNewsPreviewSource.matches_ticker(middle_east, "EAST") is False
+    assert DailyNewsPreviewSource.matches_ticker(ticker, "EAST") is True

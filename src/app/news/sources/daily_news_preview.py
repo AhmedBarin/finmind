@@ -99,6 +99,18 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
             return None
 
     @classmethod
+    def clearly_before(
+        cls, api_date: str | None, url: str, cutoff: datetime
+    ) -> bool:
+        """True when the search date (or URL date) is a full day before ``cutoff``.
+
+        The page can still move the date within the same day, so keep a day of
+        slack and only skip results that are certainly too old.
+        """
+        known = cls.parse_date(api_date) or cls.extract_url_date(url)
+        return known is not None and known < cutoff - timedelta(days=1)
+
+    @classmethod
     def resolve_published_at(
         cls,
         *,
@@ -223,12 +235,14 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         body = article.body_original or ""
         pattern = rf"(?<![A-Za-z]){re.escape(alias)}(?![A-Za-z])"
         ticker_pattern = rf"(?<![A-Za-z]){re.escape(ticker)}(?![A-Za-z])"
+        # Tickers match in upper case only: "EAST" is Eastern Company, while
+        # "Middle East" is not.
         if re.search(pattern, title, re.IGNORECASE) or re.search(
-            ticker_pattern, title, re.IGNORECASE
+            ticker_pattern, title
         ):
             return True
         body_hits = len(re.findall(pattern, body, re.IGNORECASE))
-        body_hits += len(re.findall(ticker_pattern, body, re.IGNORECASE))
+        body_hits += len(re.findall(ticker_pattern, body))
         return body_hits >= 2
 
     async def _search(
@@ -273,7 +287,9 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                         print(f"Search failed for {ticker}: {exc}")
                         break
                 for url, api_date in candidates.items():
-                    if url in seen:
+                    if url in seen or self.clearly_before(api_date, url, cutoff):
+                        # Search results carry a date; skip old ones before
+                        # downloading the page (most of the ~40 per ticker).
                         continue
                     try:
                         response = await client.get(url)
@@ -311,13 +327,7 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                     )
                     seen.add(url)
                     results.append(article)
-                    print(
-                        json.dumps(
-                            article.model_dump(mode="json"),
-                            ensure_ascii=False,
-                            indent=2,
-                        )
-                    )
+                    print(f"  {published_at:%Y-%m-%d} {article.title_original[:90]}")
                     if (
                         sum(
                             1

@@ -56,7 +56,7 @@ class ChromaNewsVectorIndex:
         self.collection.upsert(
             ids=[chunk.chunk_id for chunk in chunks],
             documents=[chunk.text for chunk in chunks],
-            metadatas=[chunk.metadata for chunk in chunks],
+            metadatas=[_chroma_metadata(chunk.metadata) for chunk in chunks],
         )
 
     def query(self, text: str, *, limit: int = 5) -> list[tuple[NewsChunk, float]]:
@@ -295,3 +295,12 @@ class NewsRetrievalIndexer:
                 )
             )
         return results
+
+
+def _chroma_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Drop ``None`` and empty lists: Chroma rejects empty-list metadata values."""
+    return {
+        key: value
+        for key, value in metadata.items()
+        if value is not None and not (isinstance(value, list) and not value)
+    }

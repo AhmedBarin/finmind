@@ -26,6 +26,9 @@ Formatting rules:
 """
 
 
+LANGUAGE_NAMES = {"ar": "Arabic", "en": "English"}
+
+
 class LangChainNewsAgent:
     def __init__(
         self,
@@ -63,7 +66,7 @@ class LangChainNewsAgent:
     async def ask(self, request: NewsAgentRequest) -> NewsAgentResponse:
         try:
             result = await self.agent.ainvoke(
-                {"messages": [("user", request.message)]},
+                {"messages": self.build_messages(request)},
                 config={"recursion_limit": max(12, request.max_tool_calls * 2 + 4)},
             )
         except Exception as exc:
@@ -95,6 +98,19 @@ class LangChainNewsAgent:
             trace_id=uuid4(),
             generated_at=datetime.now(UTC),
         )
+
+    @staticmethod
+    def build_messages(request: NewsAgentRequest) -> list[tuple[str, str]]:
+        """The user's message plus the reply language they asked for.
+
+        The system prompt is Arabic-first, so without this an English request
+        still got an Arabic answer.
+        """
+        language = LANGUAGE_NAMES[request.language]
+        return [
+            ("system", f"Write the whole answer in {language}."),
+            ("user", request.message),
+        ]
 
     @staticmethod
     def _collect_tool_evidence(messages) -> tuple[list[dict], str | None, list[str]]:

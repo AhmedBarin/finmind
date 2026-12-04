@@ -19,7 +19,7 @@ export function Home() {
   const evals = useEvaluations(!!profile);
   const alerts = useAlerts(!!profile);
   const rules = useRules(!!profile);
-  const symbols = market.data?.stocks.slice(0, 20).map((s) => s.symbol) ?? [];
+  const symbols = market.data?.stocks.map((s) => s.symbol) ?? [];
   const news = useQuery({ queryKey: ['news', 'recent', symbols], queryFn: () => api.news.recent(symbols, 24 * 7), enabled: symbols.length > 0 });
   const [range, setRange] = useChartRange();
   const openArticle = useArticleDrawer();

@@ -57,12 +57,20 @@ def match_companies(
 ) -> list[CompanyMatch]:
     """Find companies from exact text aliases and optional source context."""
     normalized_text = normalize_company_text(text)
+    # Ticker aliases match the original text in upper case only, so the ticker
+    # EAST doesn't link "Middle East" stories to Eastern Company.
+    cased_text = unicodedata.normalize("NFKC", text)
 
     aliases_by_phrase: dict[str, dict[UUID, CompanyAlias]] = {}
+    ticker_hits: dict[UUID, CompanyAlias] = {}
 
     for alias in aliases:
         normalized_alias = normalize_company_text(alias.alias_text)
         if not normalized_alias:
+            continue
+        if normalized_alias == normalize_company_text(alias.ticker):
+            if _contains_whole_alias(cased_text, alias.ticker.strip().upper()):
+                ticker_hits.setdefault(alias.company_id, alias)
             continue
 
         company_aliases = aliases_by_phrase.setdefault(normalized_alias, {})
@@ -74,6 +82,9 @@ def match_companies(
     matches_by_company: dict[
         UUID, list[tuple[CompanyAlias, Literal["confirmed", "ambiguous"]]]
     ] = {}
+
+    for company_id, alias in ticker_hits.items():
+        matches_by_company.setdefault(company_id, []).append((alias, "confirmed"))
 
     for normalized_alias, company_aliases in aliases_by_phrase.items():
         if not _contains_whole_alias(normalized_text, normalized_alias):

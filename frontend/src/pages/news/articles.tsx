@@ -13,6 +13,13 @@ export function NewsDirection({ direction, large }: { direction?: string | null;
   return <span className={`pill ${tone}${large ? ' lg' : ''}`}>{glyph} {label}</span>;
 }
 
+/** The API reports the latest analysis' review status, or ``not_analyzed``. */
+const ANALYSIS_LABEL: Record<string, string> = {
+  not_analyzed: 'Not analysed yet', not_required: 'Analysed', pending: 'Analysed · awaiting review',
+  approved: 'Analysed · reviewed', corrected: 'Analysed · corrected', rejected: 'Analysis rejected',
+};
+export const analysisLabel = (status: string) => ANALYSIS_LABEL[status] ?? sentence(status);
+
 function ArticleDetail({ n }: { n: NewsArticle }) {
   return (
     <>
@@ -20,7 +27,7 @@ function ArticleDetail({ n }: { n: NewsArticle }) {
         <div className="row wrap" style={{ gap: 8 }}>
           <NewsDirection direction={n.direction} large />
           {n.ticker_links.map((t) => <Link key={t} className="pill acc lg" style={{ textDecoration: 'none' }} to={`/markets/${symbolOf(t)}`}>{symbolOf(t)}</Link>)}
-          <span className="pill">{sentence(n.analysis_status)}</span>
+          <span className="pill">{analysisLabel(n.analysis_status)}</span>
         </div>
         <h3 className="h2" style={{ marginTop: 8 }}>{n.title}</h3>
         <div className="meta">{n.source_name} · {fdt(n.published_at)} · {n.language}</div>
@@ -68,7 +75,7 @@ export function NewsRow({ n }: { n: NewsArticle }) {
           {n.event_type && <span className="meta">{sentence(n.event_type)}</span>}
         </div>
         <h3>{n.title}</h3>
-        <div className="meta">{n.source_name} · {fdt(n.published_at)}{n.analysis_status !== 'analyzed' && ' · not analysed yet'}</div>
+        <div className="meta">{n.source_name} · {fdt(n.published_at)}{n.analysis_status === 'not_analyzed' && ' · not analysed yet'}</div>
       </div>
       <div className="side-m">
         <div className="row between"><span className="meta">Relevance</span><b className="num">{rel != null ? `${rel}%` : '—'}</b></div>

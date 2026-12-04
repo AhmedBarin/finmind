@@ -175,3 +175,56 @@ def test_client_exposes_model_id_without_exposing_secret():
 
     assert client.model_name == "groq-model"
     assert "test-secret" not in repr(client._api_key)
+
+
+@pytest.mark.asyncio
+async def test_groq_client_waits_for_retry_after_on_rate_limit_then_succeeds():
+    """Phase 6: a single 429 stopped the whole analysis batch after 2 articles."""
+    calls = 0
+    waits: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            return httpx.Response(429, headers={"retry-after": "7"})
+        body = {"choices": [{"message": {"content": json.dumps(valid_analysis_payload())}}]}
+        return httpx.Response(200, json=body)
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    client = GroqAnalysisClient(
+        api_key="k", model="m", transport=httpx.MockTransport(handler), sleep=fake_sleep
+    )
+    result = await client.analyze(
+        article_fields={"title_original": "Results"},
+        language="en",
+        company_context=None,
+        published_at=None,
+    )
+    assert result.direction.value == "positive"
+    assert waits == [7.0, 7.0]
+
+
+@pytest.mark.asyncio
+async def test_groq_client_gives_up_after_bounded_rate_limit_retries():
+    waits: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "600"})
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    client = GroqAnalysisClient(
+        api_key="k", model="m", transport=httpx.MockTransport(handler), sleep=fake_sleep
+    )
+    with pytest.raises(GroqAnalysisError, match="HTTP 429"):
+        await client.analyze(
+            article_fields={"title_original": "Results"},
+            language="en",
+            company_context=None,
+            published_at=None,
+        )
+    assert waits == [30.0, 30.0, 30.0]

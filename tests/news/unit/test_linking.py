@@ -7,7 +7,7 @@ COMPANY_SWDY = UUID("00000000-0000-0000-0000-000000000002")
 COMPANY_ABUK = UUID("00000000-0000-0000-0000-000000000003")
 
 
-def test_matches_exact_ticker_case_insensitively():
+def test_matches_exact_ticker():
     aliases = [
         CompanyAlias(
             company_id=COMPANY_COMI,
@@ -135,3 +135,19 @@ def test_mubasher_listing_ticker_creates_candidate_link():
     assert len(matches) == 1
     assert matches[0].ticker == "COMI"
     assert matches[0].status == "candidate"
+
+
+def test_ticker_that_is_an_english_word_matches_only_in_upper_case():
+    """Phase 6: "Middle East" stories were linked to Eastern Company (ticker EAST)."""
+    east = UUID("00000000-0000-0000-0000-000000000004")
+    aliases = [
+        CompanyAlias(company_id=east, ticker="EAST", alias_text="EAST"),
+        CompanyAlias(company_id=east, ticker="EAST", alias_text="Eastern Company"),
+    ]
+
+    assert match_companies("Egypt's FM discusses Middle East de-escalation", aliases) == []
+    assert match_companies("Talks in the east of the country", aliases) == []
+    upper = match_companies("EAST shares rose 3% on Sunday.", aliases)
+    named = match_companies("Eastern Company raised cigarette prices.", aliases)
+    assert [m.company_id for m in upper] == [east]
+    assert [(m.company_id, m.status) for m in named] == [(east, "confirmed")]
