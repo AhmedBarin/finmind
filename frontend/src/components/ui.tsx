@@ -4,11 +4,12 @@ import { Link, NavLink } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import type { Decision } from '../api/types';
 import { DEC, type Gate } from '../lib/domain';
+import { t } from '../lib/i18n';
 import { useCountUp } from '../lib/motion';
 import { ICONS, type IconName } from './icon-paths';
 
 export function Icon({ name, className = 'i' }: { name: IconName; className?: string }) {
-  return <svg className={className} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] }} />;
+  return <svg className={className} data-icon={name} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] }} />;
 }
 
 export function Logo({ ink = false, size = 24 }: { ink?: boolean; size?: number }) {
@@ -79,7 +80,7 @@ export function Ring({ value, size = 64, stroke = 6 }: { value: number | null | 
   const shown = useCountUp(v, { duration: 1100 });
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, h = size / 2;
   return (
-    <svg className="ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`Score ${v} of 100`}>
+    <svg className="ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={t('Score {v} of 100', { v })}>
       <circle className="trk" cx={h} cy={h} r={r} fill="none" strokeWidth={stroke} />
       <circle className="val" cx={h} cy={h} r={r} fill="none" strokeWidth={stroke} strokeDasharray={c.toFixed(2)} strokeDashoffset={(c * (1 - v / 100)).toFixed(2)} transform={`rotate(-90 ${h} ${h})`} style={{ ['--c' as string]: c.toFixed(2) }} />
       <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" style={{ fontSize: Math.round(size / 4) }}>{Math.round(shown ?? v)}</text>
@@ -112,7 +113,7 @@ export function PageHead({ eyebrow, title, lead, actions, back, hero }: {
 /** NavLink sets aria-current="page" on the active tab, which the CSS styles. */
 export function Tabs({ items }: { items: { to: string; label: string; count?: number | null }[] }) {
   return (
-    <nav className="tabs" aria-label="Sections">
+    <nav className="tabs" aria-label={t('Sections')}>
       {items.map((t) => (
         <NavLink key={t.to} to={t.to} end className="tab">
           {({ isActive }) => <>
@@ -131,13 +132,13 @@ export const Empty = ({ icon, title, text, action }: { icon: IconName; title: st
 
 export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const e = error instanceof ApiError ? error : null;
-  const title = e?.status === 503 ? 'This service isn’t available right now' : e?.status === 0 ? 'Can’t reach the server' : 'Something went wrong';
+  const title = e?.status === 503 ? t('This service isn’t available right now') : e?.status === 0 ? t('Can’t reach the server') : t('Something went wrong');
   return (
     <div className="card errorbox" role="alert">
       <h3 className="h3">{title}</h3>
-      <p className="sub">{error instanceof Error ? error.message : 'Unknown error'}</p>
+      <p className="sub">{error instanceof Error ? error.message : t('Unknown error')}</p>
       {e && e.status > 0 && <code>{e.path} · HTTP {e.status}</code>}
-      {onRetry && <button className="btn" onClick={onRetry}><Icon name="refresh" />Try again</button>}
+      {onRetry && <button className="btn" onClick={onRetry}><Icon name="refresh" />{t('Try again')}</button>}
     </div>
   );
 }
@@ -157,11 +158,13 @@ export const PageSkeleton = () => (
 );
 
 const GI = { pass: ['Pass', 'pass', '✓'], warn: ['Partial', 'warn', '–'], fail: ['Fail', 'fail', '✕'], skip: ['Not checked', '', '·'] } as const;
+const giLabel = (k: keyof typeof GI) => t(GI[k][0]);
 export function GateList({ gates }: { gates: Gate[] }) {
   return (
     <div className="list">
       {gates.map((g) => {
-        const [label, cls, glyph] = GI[g.status];
+        const [, cls, glyph] = GI[g.status];
+        const label = giLabel(g.status);
         return (
           <div className="gate" key={g.name}>
             <span className={`gi ${cls}`} aria-label={label}>{glyph}</span>
