@@ -98,8 +98,9 @@ uv run python scripts/backfill_market_data.py
 ```
 
 The command prints per-ticker row counts and fails when a provider returns no
-data. EODHD fallback requires `EODHD_API_TOKEN` in `.env` for tickers Yahoo
-cannot serve, including VLMR.CA.
+data. It also rebuilds each ticker's latest technical snapshot and refreshes
+EGX30 liquidity ranks. EODHD fallback requires `EODHD_API_TOKEN` in `.env` for
+tickers Yahoo cannot serve, including VLMR.CA.
 
 By default, recommendations require valid technical snapshots. For local
 exploration only, set `ALLOW_NON_VALID_RECOMMENDATION_DATA=true` in `.env` to
