@@ -4,6 +4,7 @@ import { useEvaluations, useMarket } from '../../api/hooks';
 import type { MarketStock } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { DecisionPill, Empty, ErrorBox, PageHead, PageSkeleton, Spark } from '../../components/ui';
+import { isFresh } from '../../lib/domain';
 import { dcls, f2, fdy, pct } from '../../lib/format';
 
 export const freshness = (s: MarketStock): [string, string] =>
@@ -24,7 +25,7 @@ export function Markets() {
   const rows = m!.stocks.filter((s) => (sector === 'All' || s.sector === sector) && `${s.symbol} ${s.name_en ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   const idx = m!.index.values, ich = idx.length > 1 ? (idx[idx.length - 1]! / idx[idx.length - 2]! - 1) * 100 : null;
   const adv = m!.stocks.filter((s) => (s.change_pct ?? 0) > 0).length, dec = m!.stocks.filter((s) => (s.change_pct ?? 0) < 0).length;
-  const behind = m!.stocks.filter((s) => (s.sessions_behind ?? 0) > 0);
+  const behind = m!.stocks.filter((s) => !isFresh(s));
 
   return (
     <>

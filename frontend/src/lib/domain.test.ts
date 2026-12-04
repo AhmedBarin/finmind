@@ -1,5 +1,5 @@
 import type { Profile, RecommendationResult } from '../api/types';
-import { arSummary, gatesFor, mainReason, ruleText } from './domain';
+import { arSummary, gatesFor, isFresh, mainReason, ruleText } from './domain';
 
 const profile = { liquidity_floor_pct: 70, max_atr_pctl_cap: 75 } as Profile;
 const family = (score: number, min: number) => ({ score, state: null, min_required: min, passed: score >= min, reliable: true });
@@ -59,5 +59,13 @@ describe('text helpers', () => {
     const s = arSummary({ investment_goal: 'growth', investment_horizon: 'long', risk_profile: 'moderate', investment_experience: 'beginner', preferred_sectors: [], excluded_sectors: ['Tobacco'], excluded_tickers: [] });
     expect(s).toContain('تنمية رأس المال');
     expect(s).toContain('التبغ');
+  });
+});
+
+describe('isFresh', () => {
+  it('counts a ticker with no stored prices as not fresh', () => {
+    expect(isFresh({ sessions_behind: 0 })).toBe(true);
+    expect(isFresh({ sessions_behind: 2 })).toBe(false);
+    expect(isFresh({ sessions_behind: null })).toBe(false);
   });
 });

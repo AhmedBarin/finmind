@@ -15,6 +15,8 @@ export const HORIZON: Record<Horizon, string> = {
 };
 export const RISK: Record<RiskProfile, string> = { conservative: 'Conservative', moderate: 'Moderate', aggressive: 'Aggressive' };
 export const EXPERIENCE: Record<Experience, string> = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' };
+/** A ticker is fresh only when it has the latest close; one with no prices at all is not. */
+export const isFresh = (s: { sessions_behind?: number | null }) => s.sessions_behind === 0;
 export const RISK_RANK: Record<RiskProfile, number> = { conservative: 0, moderate: 1, aggressive: 2 };
 /** Mirrors investor.schemas.GATING_MATRIX: [liquidity floor pct, max ATR percentile]. */
 export const GATING: Record<RiskProfile, [number, number]> = { conservative: [50, 60], moderate: [70, 75], aggressive: [85, 90] };

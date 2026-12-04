@@ -16,7 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.market_data.processor import normalize_ohlcv, prepare_indicator_inputs
 from app.market_data.quality import DataQualityDiagnostics, inspect_price_history
-from app.market_data.repository import get_stock_price_history
+from app.market_data.repository import (
+    get_market_session_dates,
+    get_stock_price_history,
+)
 from app.technical_analysis.config import (
     CONFIG_VERSION,
     SNAPSHOT_INPUT_HISTORY_SESSIONS,
@@ -92,17 +95,30 @@ async def calculate_and_persist_snapshot(
 
     rows = await get_stock_price_history(session, ticker, end_date=as_of_date)
     all_prices = _prices_frame(rows)
+    # Quality is judged on the sessions the indicators actually use. A gap or
+    # an unexplained jump years before the window cannot affect today's
+    # numbers, and judging all history flagged every real ticker forever.
+    window_frame = all_prices.tail(SNAPSHOT_INPUT_HISTORY_SESSIONS).reset_index(
+        drop=True
+    )
+    if expected_trading_sessions is None and rows:
+        # EGX holidays are not configured, so a weekday calendar marks every
+        # holiday as a missing session. A day is an expected session when any
+        # stored ticker traded on it: holidays drop out, and a day this ticker
+        # lacks while others traded is still reported as missing.
+        expected_trading_sessions = await get_market_session_dates(
+            session,
+            window_frame["Date"].iloc[0],
+            window_frame["Date"].iloc[-1],
+        )
     diagnostics = inspect_price_history(
-        all_prices,
+        window_frame,
         as_of_date=as_of_date,
         expected_trading_sessions=expected_trading_sessions,
     )
     snapshot_date = rows[-1].date if rows else as_of_date
 
     if rows:
-        window_frame = all_prices.tail(SNAPSHOT_INPUT_HISTORY_SESSIONS).reset_index(
-            drop=True
-        )
         processed = normalize_ohlcv(window_frame)
         inputs = prepare_indicator_inputs(processed)
         indicators, families, regime, risk_label, setup = _calculate_outputs(
@@ -112,7 +128,7 @@ async def calculate_and_persist_snapshot(
         )
         input_data = {
             "as_of_date": as_of_date,
-            "history_session_count": diagnostics.session_count,
+            "history_session_count": len(rows),
             "calculation_window_sessions": len(window_frame),
             "source_window": window_frame.to_dict(orient="records"),
             "data_quality": _quality_payload(diagnostics),

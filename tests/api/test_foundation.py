@@ -160,5 +160,8 @@ def test_rate_limiter_still_blocks_over_the_limit() -> None:
 
 def test_test_settings_do_not_read_the_developer_env_file() -> None:
     from app.core.config import Settings
+    from app.market_data.fetcher import _EodhdSettings
+    from app.monitoring.config import MonitoringSettings
 
-    assert Settings.model_config["env_file"] is None
+    for settings_class in (Settings, _EodhdSettings, MonitoringSettings):
+        assert settings_class.model_config["env_file"] is None, settings_class

@@ -54,6 +54,19 @@ Reviewed and fine: Google sign-in (state nonce in an HttpOnly cookie, `next` lim
 
 Checked in Phase 2: 679 backend tests pass (2 e2e skips). Every route in `openapi.json` called without credentials: only auth, health and (before the fix) monitoring admin answered without 401. Live in the browser: create account, sign out, sign in with different capitals, delete account; the old token then gets 401 on `/me` and on monitoring, and the app returns to the login page.
 
+## Phase 3: Market data and technical analysis
+
+| ID | Severity | Finding | Root cause | Status |
+|----|----------|---------|------------|--------|
+| P3-1 | high | Every real ticker's snapshot was `flagged`, so no stock could ever get a recommendation or a liquidity rank. Seen live after backfilling COMI, ETEL and FWRY from Yahoo: all three flagged for `missing_sessions` and `unexplained_price_jump` | Quality checks ran over the whole stored history (back to 2003), not the 300 sessions the indicators use. Old crash-day moves (2003, 2008) counted as unexplained jumps forever, and with no EGX holidays configured every holiday (Eid, Sham el-Nessim, national days: ~250 per ticker) counted as a missing session. The demo seed generates prices with no holidays and no big moves, so it never showed up | fixed: quality is judged on the calculation window, and an expected session is a day on which any stored ticker traded. Holidays drop out; a day this ticker lacks while others traded is still `missing_sessions`, and a jump inside the window is still flagged. Live: COMI, FWRY, HRHO now `valid`; ETEL stays `flagged` for a real data error (16 Feb 2026: +19% then straight back, with that day's open above its high) |
+| P3-2 | low | The Markets page said "30 of 30 fresh · Every ticker has the latest close" when 27 tickers had no prices at all (the top bar correctly said 3/30) | Tickers with no data (`sessions_behind = null`) were counted as fresh | fixed: shared `isFresh` helper; tickers with no data are listed with the stale ones |
+| P3-3 | low | A stock page with no prices showed "— on —" under the price | The header only handled fresh and stale, not "no data" | fixed: shows "No price data yet" |
+| P3-4 | low | The EODHD and monitoring settings still read the developer's `.env` during tests | They had their own `env_file=".env"`, missed by the Phase 1 fix | fixed: both honour `FINMIND_ENV_FILE`; the isolation test covers all three settings classes |
+
+Reviewed and fine: Yahoo `.CA` symbols (bare codes get `.CA`; EODHD maps to `.EGX`); an empty Yahoo response falls back to EODHD, and without an EODHD token the error says so; a ticker with no stored prices loads full history in the daily job (checked live: HRHO, 6,145 rows), and a repeat daily run on a stored ticker inserts and updates nothing; an unknown ticker fails alone without stopping the others; the indicator maths on 1, 5 and 30 rows, all-zero volume, a flat price, missing closes and a zero close gives the right status and no errors; snapshot input hashes and immutable rank variants; technical routes validate the ticker and date range.
+
+Checked in Phase 3: 682 backend tests pass (2 e2e skips); frontend typecheck, lint, 17 tests and build pass. Live: backfilled 4 real tickers, ran the daily job, and walked Markets, a valid stock (Technicals tab), a flagged stock and a no-data stock in the browser; no unexpected errors in the console or server log.
+
 ## Open items for later phases
 
 | ID | Severity | Finding | Phase |
@@ -63,3 +76,6 @@ Checked in Phase 2: 679 backend tests pass (2 e2e skips). Every route in `openap
 | O-6 | low | `/favicon.ico` returns 404 | 9 |
 | O-7 | low | News routes (`require_news_agent_auth`) accept any valid token without checking the account still exists | 6 |
 | O-8 | low | When Google sign-in isn't configured, the login page tells end users to edit `.env` and restart the backend | 9 |
+| O-9 | low | `MonitoringSettings.schedule_cron` (`30 15 * * 0-4`) is never used and contradicts the real 16:30 schedule | 7 |
+| O-10 | low | The stale check still uses a weekday calendar, so for a day or two after a multi-day holiday (e.g. Eid) a ticker can show as stale. A proper fix needs the official EGX holiday list (the verified-calendar tables exist but are empty) | 10 |
+| O-11 | low | No check that each day's prices make sense (open or close outside the day's low–high range); ETEL on 16 Feb 2026 has open 112.98 above high 110.50 | 10 |

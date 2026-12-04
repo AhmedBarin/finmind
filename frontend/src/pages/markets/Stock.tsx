@@ -45,7 +45,7 @@ export function Stock() {
         </>} />
       <div className="row wrap" style={{ gap: 18, alignItems: 'baseline', marginTop: -8 }}>
         <span className="display">{f2(s.last_close)}</span><span className="meta">EGP</span>
-        <span className={`delta ${stale ? '' : dcls(s.change_pct)}`} style={{ fontSize: 18 }}>{stale ? `No close since ${fdy(s.last_price_date)}` : `${pct(s.change_pct)} on ${fd(s.last_price_date)}`}</span>
+        <span className={`delta ${stale ? '' : dcls(s.change_pct)}`} style={{ fontSize: 18 }}>{s.last_price_date == null ? 'No price data yet' : stale ? `No close since ${fdy(s.last_price_date)}` : `${pct(s.change_pct)} on ${fd(s.last_price_date)}`}</span>
         {ev && <DecisionPill decision={ev.result.decision} />}
       </div>
       <Tabs items={[{ to: `/markets/${sym}`, label: 'Overview' }, { to: `/markets/${sym}/technicals`, label: 'Technicals' }, { to: `/markets/${sym}/snapshots`, label: 'Snapshots' }, { to: `/markets/${sym}/news`, label: 'News' }, { to: `/markets/${sym}/ask`, label: 'Ask' }]} />

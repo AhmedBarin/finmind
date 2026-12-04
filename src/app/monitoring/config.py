@@ -1,3 +1,5 @@
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,7 +11,7 @@ class MonitoringSettings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="MONITORING_",
-        env_file=".env",
+        env_file=os.environ.get("FINMIND_ENV_FILE", ".env") or None,
         extra="ignore",
     )
 
