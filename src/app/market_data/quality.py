@@ -16,6 +16,14 @@ from app.market_data.config import (
 )
 
 
+# These issues can make indicator values unsafe to use. Missing sessions and
+# large price moves remain visible as diagnostics, but are common enough in
+# historical EGX feeds that they must not invalidate a snapshot by themselves.
+BLOCKING_DATA_QUALITY_FLAGS = frozenset(
+    {"missing_price_data", "duplicate_dates", "out_of_order_dates"}
+)
+
+
 class DataQualityStatus(str, Enum):
     VALID = "valid"
     STALE = "stale"
@@ -183,18 +191,11 @@ def inspect_price_history(
     if stale:
         flags.append("stale")
 
-    blocking_flags = {
-        "missing_price_data",
-        "duplicate_dates",
-        "out_of_order_dates",
-        "missing_sessions",
-        "unexplained_price_jump",
-    }
     if insufficient_history:
         status = DataQualityStatus.INSUFFICIENT_HISTORY
     elif stale:
         status = DataQualityStatus.STALE
-    elif blocking_flags.intersection(flags):
+    elif BLOCKING_DATA_QUALITY_FLAGS.intersection(flags):
         status = DataQualityStatus.FLAGGED
     else:
         status = DataQualityStatus.VALID

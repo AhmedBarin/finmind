@@ -146,6 +146,12 @@ def test_confidence_is_high_when_multiple_independent_checks_are_strong() -> Non
     assert calculate_confidence(inputs, outcome) == ConfidenceLevel.HIGH
 
 
+def test_non_blocking_history_warnings_do_not_reduce_confidence() -> None:
+    inputs = _inputs(quality_flags=["missing_sessions", "unexplained_price_jump"])
+    outcome = evaluate_decision(inputs)
+    assert calculate_confidence(inputs, outcome) == ConfidenceLevel.HIGH
+
+
 def test_confidence_rewards_evidence_and_penalizes_borderline_families() -> None:
     inputs = _inputs(
         family_scores={"volume": {"score": 50, "state": "neutral", "reliable": True}},
