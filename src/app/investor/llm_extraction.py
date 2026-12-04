@@ -16,6 +16,8 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field, SecretStr, ValidationError
 
+from app.core.llm_provider import GROQ_CHAT_COMPLETIONS_URL, ChatEndpoint, post_chat_sync
+
 from app.investor.extraction import (
     SECTOR_KEYWORDS,
     ExtractionPatch,
@@ -233,23 +235,38 @@ class OllamaArabicExtractor:
 
 
 class GroqArabicExtractor:
-    """Structured slot extractor calling Groq Cloud completions API."""
+    """Structured slot extractor calling Groq Cloud completions API, with an
+    optional local OpenAI-compatible fallback (``app.core.llm_provider``)."""
 
     def __init__(
         self,
         *,
-        api_key: str | SecretStr,
+        api_key: str | SecretStr | None = None,
         model: str = "gpt-oss-120b",
         timeout_seconds: float = 30.0,
         fallback: InterviewTurnExtractor | None = None,
         client: httpx.Client | None = None,
+        endpoints: list[ChatEndpoint] | None = None,
     ) -> None:
-        if isinstance(api_key, SecretStr):
-            api_key = api_key.get_secret_value()
-        if not api_key.strip():
-            raise ValueError("Groq API key must not be empty")
-        self._api_key = api_key
-        self._model = model.strip()
+        if endpoints is None:
+            if isinstance(api_key, SecretStr):
+                api_key = api_key.get_secret_value()
+            if not (api_key or "").strip():
+                raise ValueError("Groq API key must not be empty")
+            endpoints = [
+                ChatEndpoint(
+                    provider="groq",
+                    url=GROQ_CHAT_COMPLETIONS_URL,
+                    model=model.strip(),
+                    timeout_seconds=timeout_seconds,
+                    api_key=SecretStr(api_key or ""),
+                )
+            ]
+        if not endpoints:
+            raise ValueError("at least one LLM endpoint is required")
+        self._endpoints = endpoints
+        self._model = endpoints[0].model
+        timeout_seconds = endpoints[0].timeout_seconds
         self._fallback = fallback or RuleBasedArabicExtractor()
         self._client = client or httpx.Client(timeout=timeout_seconds)
         self._system_prompt = INVESTOR_AGENT_SYSTEM_PROMPT_AR.format(
@@ -268,7 +285,6 @@ class GroqArabicExtractor:
             f"You MUST return ONLY a JSON object matching this schema:\n{schema_hint}"
         )
         return {
-            "model": self._model,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system_content},
@@ -284,15 +300,8 @@ class GroqArabicExtractor:
         }
 
     def _call_model(self, message: str, state: InvestorAgentState) -> LLMSlotExtraction:
-        headers = {
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-        response = self._client.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers=headers,
-            json=self._request_payload(message, state),
+        response, _ = post_chat_sync(
+            self._client, self._endpoints, self._request_payload(message, state)
         )
         response.raise_for_status()
         raw = response.json()["choices"][0]["message"]["content"]
@@ -349,8 +358,13 @@ def build_default_extractor(
     groq_timeout_seconds: float = 30.0,
     think: bool = True,
     num_ctx: int | None = 8192,
+    endpoints: list[ChatEndpoint] | None = None,
 ) -> InterviewTurnExtractor:
-    """Return Groq extractor when api key provided, else Ollama when configured, else rule-based."""
+    """Return the chat-completions extractor when ``endpoints`` (Groq and/or the
+    local fallback) are given or a Groq key is, else Ollama when configured,
+    else rule-based."""
+    if endpoints:
+        return GroqArabicExtractor(endpoints=endpoints)
     if groq_api_key is not None:
         key_str = (
             groq_api_key.get_secret_value()

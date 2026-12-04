@@ -9,6 +9,7 @@ from typing import Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.llm_provider import call_time_budget
 from app.explanation.constants import ARABIC_RISK_DISCLAIMER, ENGLISH_RISK_DISCLAIMER
 from app.explanation.context_builder import ExplanationContext
 from app.explanation.interfaces import LLMClient
@@ -90,7 +91,7 @@ class ExplanationGenerator:
                     output_model=ExplanationDraft,
                     model_name=None,
                 ),
-                timeout=self.timeout_seconds,
+                timeout=call_time_budget(self.llm, self.timeout_seconds),
             )
         except asyncio.TimeoutError:
             raise

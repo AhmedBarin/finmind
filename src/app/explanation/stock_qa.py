@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.core.llm_provider import call_time_budget
 from app.explanation.constants import ARABIC_RISK_DISCLAIMER, ENGLISH_RISK_DISCLAIMER
 from app.explanation.fallback import build_safe_stock_qa_fallback
 from app.explanation.glossary import list_indicator_definitions
@@ -383,7 +384,9 @@ class StockQAAgent:
             user_prompt=user_prompt,
             output_model=output_model,
         )
-        return await asyncio.wait_for(generated, timeout=self.llm_timeout_seconds)
+        return await asyncio.wait_for(
+            generated, timeout=call_time_budget(self.llm, self.llm_timeout_seconds)
+        )
 
     def _tool_schemas_json(self) -> str:
         schema = [_tool_description(self.tools[name]) for name in sorted(self.tools)]

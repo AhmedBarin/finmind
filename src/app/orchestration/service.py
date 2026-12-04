@@ -19,6 +19,7 @@ from app.core.dependencies import get_news_retrieval_tools
 from app.explanation.constants import ARABIC_RISK_DISCLAIMER, ENGLISH_RISK_DISCLAIMER
 from app.explanation.glossary import get_indicator_glossary
 from app.explanation.interfaces import LLMClient
+from app.core.llm_provider import llm_configured
 from app.explanation.llm import GroqStructuredLLMClient
 from app.explanation.schemas import (
     AlertExplanationRequest,
@@ -271,7 +272,7 @@ class UnifiedCopilotService:
         resolved_llm = llm
         if resolved_llm is None:
             try:
-                if settings.groq_api_key:
+                if llm_configured(settings):
                     resolved_llm = GroqStructuredLLMClient.from_settings()
             except Exception:
                 logger.exception("Failed to initialize GroqStructuredLLMClient for orchestrator")

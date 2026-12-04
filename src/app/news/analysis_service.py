@@ -99,8 +99,12 @@ class NewsAnalysisService:
                 "The company link is not confirmed; classification requires human review.",
             )
 
-        model_name = self.model_client.model_name
-        analysis_version = self._analysis_version(model_name)
+        # Record the provider that actually answered: Groq, or the local
+        # fallback model when Groq was rate limited or unavailable.
+        used = getattr(self.model_client, "last_endpoint", None)
+        model_provider = used.provider if used is not None else "groq"
+        model_name = used.model if used is not None else self.model_client.model_name
+        analysis_version = self._analysis_version(model_name, model_provider)
         return await self.repository.save_analysis(
             session,
             article_id=article_id,
@@ -110,7 +114,7 @@ class NewsAnalysisService:
             prompt_version=PROMPT_VERSION,
             taxonomy_version=TAXONOMY_VERSION,
             pipeline_version=PIPELINE_VERSION,
-            model_provider="groq",
+            model_provider=model_provider,
             model_name=model_name,
         )
 
@@ -146,9 +150,9 @@ class NewsAnalysisService:
         )
 
     @staticmethod
-    def _analysis_version(model_name: str) -> str:
+    def _analysis_version(model_name: str, model_provider: str = "groq") -> str:
         version_input = "|".join(
-            ("groq", model_name, PROMPT_VERSION, TAXONOMY_VERSION, PIPELINE_VERSION)
+            (model_provider, model_name, PROMPT_VERSION, TAXONOMY_VERSION, PIPELINE_VERSION)
         )
         suffix = sha256(version_input.encode("utf-8")).hexdigest()[:20]
         return f"news-analysis-{suffix}"

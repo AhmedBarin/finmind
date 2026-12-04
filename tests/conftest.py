@@ -25,6 +25,9 @@ for _external_setting in (
     "GOOGLE_CLIENT_SECRET",
     "GOOGLE_REDIRECT_URI",
     "OLLAMA_BASE_URL",
+    "LOCAL_LLM_BASE_URL",
+    "LLM_FORCE_LOCAL",
+    "LOCAL_LLM_THINK",
     "NEWS_AGENT_API_TOKEN",
 ):
     os.environ.pop(_external_setting, None)
