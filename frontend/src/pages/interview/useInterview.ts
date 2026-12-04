@@ -11,6 +11,7 @@ export const WELCOME_AR = 'أهلاً بك في FinMind. لبدء إعداد م�
 
 export const DIMENSIONS = [
   ['investment_goal', 'Goal'], ['investment_horizon', 'Horizon'], ['risk_profile', 'Risk'], ['investment_experience', 'Experience'],
+  ['restrictions', 'Restrictions'],
 ] as const;
 
 /** Quick replies. Each contains words the keyword extractor recognises (investor/extraction.py),
@@ -20,6 +21,7 @@ export const QUICK: Record<string, string[]> = {
   investment_horizon: ['طويل الأجل (سنة أو أكثر)', 'متوسط الأجل (من شهر إلى 6 شهور)', 'قصير الأجل (أيام إلى أسابيع)'],
   risk_profile: ['فلوس فايضة وأتحمل تقلبات معقولة', 'فائض كبير وأقبل المخاطرة العالية', 'فلوس طوارئ وأنا متحفظ'],
   investment_experience: ['خبرة متوسطة من سنة إلى 3 سنوات', 'مبتدئ، أقل من سنة', 'متقدم، أكثر من 3 سنوات'],
+  restrictions: ['لا يوجد أي قيود', 'استبعاد قطاع البنوك', 'استبعاد قطاع التبغ'],
 };
 
 export function useInterview() {

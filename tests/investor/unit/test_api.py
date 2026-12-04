@@ -16,6 +16,9 @@ import httpx
 import pytest
 import pytest_asyncio
 
+from sqlalchemy.exc import IntegrityError
+
+from app.api.middleware import NewsAgentRateLimiter
 from app.investor import repository
 from app.investor import router as investor_router
 from app.investor.checkpointer import create_memory_checkpointer
@@ -408,3 +411,40 @@ async def test_chat_page_is_served(client: httpx.AsyncClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert "/api/v1/investor" in response.text
+
+
+@pytest.mark.asyncio
+async def test_concurrent_confirm_conflict_returns_409(client, store, monkeypatch) -> None:
+    user_id, session_id = uuid4(), uuid4()
+    await _run_interview(client, user_id, session_id)
+
+    async def unique_violation(*_args, **_kwargs):
+        raise IntegrityError("insert", {}, Exception("uq_user_active_profile"))
+
+    monkeypatch.setattr(repository, "confirm_and_activate_profile", unique_violation)
+    resp = await client.post(
+        "/profile/confirm",
+        json={"session_id": str(session_id)},
+        headers=_headers(user_id),
+    )
+    assert resp.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_interview_messages_are_rate_limited_per_user(client) -> None:
+    app.state.interview_rate_limiter = NewsAgentRateLimiter(limit=1)
+    try:
+        user_id = uuid4()
+        body = {"session_id": str(uuid4()), "message": "هدفي تنمية رأس المال"}
+        first = await client.post("/interview/message", json=body, headers=_headers(user_id))
+        second = await client.post("/interview/message", json=body, headers=_headers(user_id))
+        other = await client.post(
+            "/interview/message", json=body | {"session_id": str(uuid4())},
+            headers=_headers(uuid4()),
+        )
+    finally:
+        del app.state.interview_rate_limiter
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.json()["error"]["code"] == "rate_limited"
+    assert other.status_code == 200

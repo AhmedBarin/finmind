@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     news_agent_api_token: SecretStr | None = None
     news_agent_rate_limit_per_minute: int = 30
     explanation_rate_limit_per_minute: int = 30
+    # Interview turns per user per minute (each turn may call the LLM).
+    interview_rate_limit_per_minute: int = 20
     news_vector_store_path: str = "./data/chroma"
     news_vector_collection: str = "finmind_news"
 

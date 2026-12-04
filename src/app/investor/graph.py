@@ -48,6 +48,11 @@ _DIMENSION_QUESTIONS_AR: dict[str, str] = {
         "ما مستوى خبرتك الحالية في التداول داخل البورصة المصرية (مثل آليات التسوية T+0/T+2 وحدود التذبذب)؟ "
         "(مبتدئ أقل من سنة، متوسط من 1 إلى 3 سنوات، أم متقدم أكثر من 3 سنوات؟)"
     ),
+    "restrictions": (
+        "أخيراً: هل توجد قطاعات أو أسهم معينة تريد استبعادها أو تفضّل التركيز عليها؟ "
+        "(مثلاً: استبعاد البنوك أو التبغ، أو التركيز على العقارات). "
+        "إذا لم يكن لديك أي قيود، اكتب: لا يوجد."
+    ),
 }
 
 _OFF_TOPIC_MESSAGE_AR = (
@@ -119,11 +124,18 @@ def build_interview_graph(
             return {**_TURN_FLAGS_RESET, "off_topic_redirect": True}
 
         patch = turn_extractor.extract(latest_text, state)
+        answering_restrictions = state.get("current_dimension") == "restrictions"
+        has_restriction = bool(
+            patch.excluded_sectors or patch.excluded_tickers or patch.preferred_sectors
+        )
         updates: dict[str, Any] = {
             **_TURN_FLAGS_RESET,
-            "unclear_input": patch.is_empty(),
+            # Any reply to the restrictions question counts, including "none".
+            "unclear_input": patch.is_empty() and not answering_restrictions,
             "zero_loss_high_return_claim": patch.zero_loss_high_return_claim,
         }
+        if answering_restrictions or has_restriction:
+            updates["restrictions_answered"] = True
 
         if patch.investment_goal is not None:
             updates["investment_goal"] = patch.investment_goal.value
@@ -162,6 +174,7 @@ def build_interview_graph(
             derived_risk_profile=state.get("derived_risk_profile"),
             investment_experience=state.get("investment_experience"),
             zero_loss_high_return_claim=bool(state.get("zero_loss_high_return_claim")),
+            restrictions_answered=bool(state.get("restrictions_answered")),
         )
         return {
             "derived_risk_profile": (
@@ -324,6 +337,19 @@ async def mark_session_confirmed(
     )
 
 
+async def reopen_confirmed_session(graph: Any, *, session_id: UUID) -> None:
+    """Undo :func:`mark_session_confirmed` when the profile failed to commit."""
+    await graph.aupdate_state(
+        _thread_config(session_id),
+        {
+            "is_confirmed": False,
+            "confirmed_profile_id": None,
+            "current_dimension": "hitl_confirmation",
+        },
+        as_node="generate_summary_card",
+    )
+
+
 async def run_interview_turn(
     graph: Any,
     *,
@@ -350,6 +376,7 @@ __all__ = [
     "build_interview_graph",
     "get_session_values",
     "mark_session_confirmed",
+    "reopen_confirmed_session",
     "run_interview_turn",
     "state_to_response",
 ]

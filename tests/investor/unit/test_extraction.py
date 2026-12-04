@@ -118,6 +118,7 @@ async def test_off_topic_after_summary_re_presents_card_instead_of_crashing() ->
         "متوسط الأجل",
         "الأموال فائضة وأتحمل تقلبات معقولة",
         "خبرتي متوسطة",
+        "لا يوجد",
     ]:
         await run_interview_turn(
             graph, user_id=user_id, session_id=session_id, message=message
