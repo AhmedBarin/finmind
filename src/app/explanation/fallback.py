@@ -52,6 +52,19 @@ def build_safe_stock_qa_fallback(
             else "These indicators help describe technical conditions, but are not enough on their own to make an entry decision."
         )
     answer = " ".join(parts)
+    snapshot_statuses = [
+        result.get("status")
+        for tool_name in ("get_technical_snapshot", "get_snapshot_history")
+        for result in tool_results.get(tool_name, ())
+    ]
+    if not answer and snapshot_statuses and all(status == "not_found" for status in snapshot_statuses):
+        # Say the stock has no stored data instead of asking for a rephrase.
+        tickers = "، ".join(request.tickers) if language is ExplanationLanguage.ARABIC else ", ".join(request.tickers)
+        answer = (
+            f"لا توجد بيانات فنية محفوظة لـ {tickers} حالياً."
+            if language is ExplanationLanguage.ARABIC
+            else f"There is no stored technical data for {tickers} yet."
+        )
     if not answer:
         answer = (
             "لم أجد قيمة محفوظة تكفي للإجابة عن هذا السؤال. أعد صياغة السؤال باسم المؤشر أو اطلب حالة السهم."

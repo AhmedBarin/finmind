@@ -187,6 +187,26 @@ def _numeric_claims(value: str) -> set[str]:
     return claims
 
 
+def _claims_supported(claims: set[str], source_claims: set[str]) -> bool:
+    """True when every claimed number is in the source, allowing rounding.
+
+    Models write a stored 49.59836 as "49.60" or "49.6". A claim with decimal
+    places counts when a source number is within half a unit of its last
+    place; a whole-number claim must appear exactly (so "50" is not accepted
+    for 49.6, and no rounding to a round number slips in).
+    """
+    sources = [Decimal(value) for value in source_claims]
+    for claim in claims - source_claims:
+        number = Decimal(claim)
+        exponent = number.as_tuple().exponent
+        if not isinstance(exponent, int) or exponent >= 0:
+            return False
+        half_unit = Decimal(5).scaleb(exponent - 1)
+        if not any(abs(source - number) <= half_unit for source in sources):
+            return False
+    return True
+
+
 def _fact_label_is_grounded(label: str, source_text: str) -> bool:
     normalized_label = _ISO_DATE_RE.sub(" ", _normalize_text(label))
     normalized_label = re.sub(
@@ -198,10 +218,16 @@ def _fact_label_is_grounded(label: str, source_text: str) -> bool:
     normalized_source = re.sub(
         r"[_\-]+", " ", _normalize_text(source_text)
     )
-    return bool(tokens) and all(
+    if not tokens:
+        return False
+    if all(
         re.search(rf"(?<!\w){re.escape(token)}(?!\w)", normalized_source)
         for token in tokens
-    )
+    ):
+        return True
+    # "RSI (14)" names the stored key RSI14: compare without spaces/punctuation.
+    compact_label = re.sub(r"[\W_]+", "", normalized_label)
+    return len(compact_label) >= 3 and compact_label in re.sub(r"[\W_]+", "", normalized_source)
 
 
 def _serialize_tool_results(tool_results: Mapping[str, Sequence[Mapping[str, Any]]]) -> str:
@@ -240,9 +266,13 @@ def validate_stock_qa_draft(
         if isinstance(result.get("definition"), Mapping)
         and result["definition"].get("name")
     ]
-    fact_labels = [fact.label.casefold() for fact in draft.facts]
+    # Compare without spaces and punctuation: "RSI (14) value" names RSI14.
+    def _compact(value: str) -> str:
+        return re.sub(r"[\W_]+", "", _normalize_text(value))
+
+    fact_labels = [_compact(fact.label) for fact in draft.facts]
     if any(
-        not any(name.casefold() in label or label in name.casefold() for label in fact_labels)
+        not any(_compact(name) in label or (label and label in _compact(name)) for label in fact_labels)
         for name in requested_definitions
     ):
         errors.append("requested_glossary_definition_missing")
@@ -289,7 +319,7 @@ def validate_stock_qa_draft(
         all_claims.update(_numeric_claims(fact.label))
         all_claims.update(_numeric_claims(fact.value))
     evidence_claims = _numeric_claims(_serialize_tool_results(tool_results))
-    if not all_claims.issubset(evidence_claims):
+    if not _claims_supported(all_claims, evidence_claims):
         errors.append("unsupported_numeric_claim")
 
     for fact in draft.facts:
@@ -300,7 +330,7 @@ def validate_stock_qa_draft(
         source_claims = _numeric_claims(source_text)
         value_text = _normalize_text(fact.value)
         value_grounded = value_text in _normalize_text(source_text)
-        numeric_grounded = _numeric_claims(fact.value).issubset(source_claims)
+        numeric_grounded = _claims_supported(_numeric_claims(fact.value), source_claims)
         if not value_grounded and not numeric_grounded:
             errors.append("fact_not_grounded_in_source_tool")
             break
@@ -346,12 +376,20 @@ def validate_prepared_explanation_draft(
         }
     )
     claims_text = " ".join([draft.summary, draft.explanation, *draft.facts, *draft.limitations])
-    if not _numeric_claims(claims_text).issubset(_numeric_claims(source_text)):
+    if not _claims_supported(_numeric_claims(claims_text), _numeric_claims(source_text)):
         errors.append("unsupported_numeric_claim")
 
-    # Only a recommendation explanation may name its own recorded decision;
-    # alert and follow-up answers must never tell the user what to do.
+    # Only a recommendation explanation, or a follow-up about a recorded
+    # recommendation, may name that recorded decision; alert answers and
+    # other follow-ups must never tell the user what to do.
     allowed = expected_decision if mode is ExplanationMode.RECOMMENDATION else None
+    if mode is ExplanationMode.FOLLOW_UP:
+        subject = (input_payload.get("prior_context") or {}).get("authorized_subject") or {}
+        if isinstance(subject, Mapping) and subject.get("subject_type") == "recommendation":
+            try:
+                allowed = RecommendationDecision(str(subject.get("decision")))
+            except ValueError:
+                allowed = None
     if find_advisory_language(claims_text, allowed_decision=allowed):
         errors.append("recommendation_language")
     return sorted(set(errors))

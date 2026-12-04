@@ -101,6 +101,46 @@ def _disclaimer_for(language: str) -> str:
     return ARABIC_RISK_DISCLAIMER if language == "ar" else ENGLISH_RISK_DISCLAIMER
 
 
+def _thread_config(key: str) -> dict[str, Any]:
+    # LangGraph stores a root graph's checkpoints under the empty namespace
+    # whatever checkpoint_ns is passed, so history must read it from there.
+    return {"configurable": {"thread_id": key}}
+
+
+def _as_alert_id(value: Any) -> UUID | None:
+    """The alert id from a client hint, or None when it isn't a UUID."""
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+_UNAVAILABLE = {
+    "news": ("تعذر جلب الأخبار حالياً.", "News is unavailable right now."),
+    "stock_qa": ("تعذر الإجابة من بيانات السهم حالياً.", "Stock data answers are unavailable right now."),
+    "recommendation": ("تعذر تقييم السهم حالياً.", "The recommendation is unavailable right now."),
+    "alert": ("تعذر شرح التنبيه حالياً.", "The alert explanation is unavailable right now."),
+}
+
+
+def _unavailable(part: str, language: str) -> str:
+    """User-facing failure text; the exception itself goes to the log only."""
+    arabic, english = _UNAVAILABLE[part]
+    return arabic if language == "ar" else english
+
+
+def _glossary_entries(names: list[str]) -> list[Any]:
+    """Glossary definitions for the names, once each (RSI and RSI14 are one entry)."""
+    entries: dict[str, Any] = {}
+    for name in names:
+        defn = get_indicator_glossary(name)
+        if defn is not None:
+            entries.setdefault(defn.name, defn)
+    return list(entries.values())
+
+
 def _filter_news_citations(news_payload: dict[str, Any], *, question: str, now: datetime) -> dict[str, Any]:
     """Keep only citations actually referenced in the answer or matching the requested window."""
     citations = list(news_payload.get("citations") or [])
@@ -225,12 +265,23 @@ class UnifiedCopilotService:
                 question = request.context_hint.get("question")
                 if isinstance(question, str) and question.strip():
                     plan = plan.model_copy(update={"rewritten_question": question.strip()})
-                if request.context_hint.get("alert_id") and "alert_explain" not in plan.intents:
-                    plan = plan.model_copy(update={"intents": ["alert_explain"], "needs_clarification": False})
+                if request.context_hint.get("alert_id"):
+                    # The alert is named, so never ask "which alert?" (the
+                    # model may route to alert_explain and still ask).
+                    plan = plan.model_copy(update={
+                        "intents": plan.intents if "alert_explain" in plan.intents else ["alert_explain"],
+                        "needs_clarification": False,
+                    })
 
             dispatch_hint = dict(request.context_hint or {})
-            if "alert_id" not in dispatch_hint and state.get("last_alert_id"):
-                dispatch_hint["alert_id"] = state["last_alert_id"]
+            requested_alert_id = (
+                _as_alert_id(dispatch_hint["alert_id"]) if dispatch_hint.get("alert_id") else None
+            )
+            alert_requested = bool(dispatch_hint.get("alert_id"))
+            dispatch_hint["alert_id"] = (
+                requested_alert_id if alert_requested else _as_alert_id(state.get("last_alert_id"))
+            )
+            dispatch_hint["alert_id_requested"] = alert_requested
 
             response = await self._dispatch(
                 plan,
@@ -269,9 +320,7 @@ class UnifiedCopilotService:
                 ),
                 "last_recommendation_result": response.recommendation or state.get("last_recommendation_result"),
                 "last_alert_id": (
-                    str(request.context_hint.get("alert_id"))
-                    if request.context_hint and request.context_hint.get("alert_id")
-                    else state.get("last_alert_id")
+                    str(requested_alert_id) if requested_alert_id else state.get("last_alert_id")
                 ),
                 "response": response.model_dump(mode="json"),
             }
@@ -287,7 +336,7 @@ class UnifiedCopilotService:
                 compiled = graph.compile(checkpointer=self.checkpointer)
                 result = await compiled.ainvoke(
                     {"message": request.message},
-                    config={"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}},
+                    config=_thread_config(key),
                 )
                 return ChatResponse.model_validate(result["response"])
             except Exception as exc:
@@ -306,9 +355,7 @@ class UnifiedCopilotService:
         state = self._memory.get(key, {})
         if self.checkpointer is not None:
             try:
-                saved = await self.checkpointer.aget_tuple(
-                    {"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}}
-                )
+                saved = await self.checkpointer.aget_tuple(_thread_config(key))
                 if saved is not None:
                     values = saved.checkpoint.get("channel_values", {})
                     state = values if isinstance(values, dict) else state
@@ -401,11 +448,7 @@ class UnifiedCopilotService:
                 ]
             )
         )
-        glossary_items: list[dict[str, Any]] = []
-        for name in indicator_names[:5]:
-            defn = get_indicator_glossary(name)
-            if defn is not None:
-                glossary_items.append(defn.model_dump(mode="json"))
+        glossary_items = [defn.model_dump(mode="json") for defn in _glossary_entries(indicator_names[:5])]
 
         if not prior and not prior_state.get("turns"):
             return ChatResponse(
@@ -440,7 +483,9 @@ class UnifiedCopilotService:
                             subject_type="recommendation",
                             subject_id=UUID(str(recommendation_id)),
                             language=ExplanationLanguage(plan.language),
-                            thread_id=None,
+                            # Required by FollowUpRequest: None failed validation,
+                            # so this path never ran. One thread per recommendation.
+                            thread_id=f"chat-recommendation-{recommendation_id}",
                             style_hint=plan.style_hint,
                         ),
                         user_id=user_id,
@@ -565,11 +610,7 @@ class UnifiedCopilotService:
 
         # Pure glossary request (no ticker needed, e.g. "What is RSI?" / "ما معنى ADX؟")
         if plan.intents == ["glossary"] and not plan.resolved_tickers:
-            defs = [
-                defn
-                for name in plan.target_indicators
-                if (defn := get_indicator_glossary(name)) is not None
-            ]
+            defs = _glossary_entries(plan.target_indicators)
             if defs:
                 lines = [
                     f"{d.name}: {d.explanation_ar if plan.language == 'ar' else d.explanation_en}"
@@ -613,9 +654,9 @@ class UnifiedCopilotService:
                     )
                 ).model_dump(mode="json")
                 news = _filter_news_citations(raw_news, question=message, now=now)
-            except Exception as exc:
+            except Exception:
                 logger.exception("News dispatch failed")
-                limitations.append(f"News unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("news", plan.language))
 
         if ("stock_qa" in plan.intents or "glossary" in plan.intents) and market_tickers:
             try:
@@ -628,9 +669,9 @@ class UnifiedCopilotService:
                     style_hint=plan.style_hint,
                 )
                 stock_qa = (await agent.ainvoke(qa_request)).model_dump(mode="json")
-            except Exception as exc:
+            except Exception:
                 logger.exception("Stock Q&A dispatch failed")
-                limitations.append(f"Stock Q&A unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("stock_qa", plan.language))
 
         if "recommendation" in plan.intents and market_tickers:
             try:
@@ -656,25 +697,36 @@ class UnifiedCopilotService:
                         session=session,
                     )
                     explanation_payload = explanation.model_dump(mode="json")
-            except Exception as exc:
+            except Exception:
                 logger.exception("Recommendation dispatch failed")
-                limitations.append(f"Recommendation unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("recommendation", plan.language))
 
         if "alert_explain" in plan.intents:
             try:
-                alert_id = context_hint.get("alert_id")
+                alert_id = _as_alert_id(context_hint.get("alert_id"))
                 alert = None
                 if alert_id:
                     alert = await session.scalar(
                         select(Alert).where(Alert.id == alert_id, Alert.user_id == user_id)
                     )
-                if alert is None:
+                requested_missing = alert is None and bool(context_hint.get("alert_id_requested"))
+                if alert is None and not requested_missing:
+                    # No alert named (or the one remembered from earlier in
+                    # this chat is gone): explain the latest one.
                     alert = await session.scalar(
                         select(Alert)
                         .where(Alert.user_id == user_id)
                         .order_by(Alert.created_at.desc())
+                        .limit(1)
                     )
-                if alert is None:
+                if requested_missing:
+                    # Never swap in a different alert for the one the user opened.
+                    limitations.append(
+                        "لم أجد هذا التنبيه في حسابك."
+                        if plan.language == "ar"
+                        else "That alert was not found in your account."
+                    )
+                elif alert is None:
                     limitations.append(
                         "لا توجد تنبيهات مسجلة لحسابك حالياً."
                         if plan.language == "ar"
@@ -692,9 +744,9 @@ class UnifiedCopilotService:
                             session=session,
                         )
                     ).model_dump(mode="json")
-            except Exception as exc:
+            except Exception:
                 logger.exception("Alert explanation dispatch failed")
-                limitations.append(f"Alert explanation unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("alert", plan.language))
 
         reply_parts: list[str] = []
         if recommendation:
@@ -729,9 +781,9 @@ class UnifiedCopilotService:
                 reply_parts.append(limitations[0])
             else:
                 reply_parts.append(
-                    "لم أجد بيانات كافية للإجابة على هذا السؤال حالياً. جرّب ذكر اسم سهم في البورصة المصرية مثل COMI أو SWDY."
+                    "لم أجد بيانات كافية للإجابة على هذا السؤال حالياً. جرّب ذكر اسم سهم في البورصة المصرية مثل COMI أو TMGH."
                     if plan.language == "ar"
-                    else "I could not find enough stored data to answer that yet. Try mentioning an EGX stock such as COMI or SWDY."
+                    else "I could not find enough stored data to answer that yet. Try mentioning an EGX stock such as COMI or TMGH."
                 )
 
         return ChatResponse(
