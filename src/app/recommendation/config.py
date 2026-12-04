@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from app.investor.schemas import InvestmentHorizon, RiskProfile
 
-RECOMMENDATION_CONFIG_VERSION = "recommendation-v1"
+RECOMMENDATION_CONFIG_VERSION = "recommendation-v2"
 EXTREME_ATR_PERCENTILE = 95.0
 
 

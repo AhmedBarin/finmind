@@ -171,14 +171,15 @@ function EvalResult({ ev }: { ev: Evaluation }) {
         <div><div className="eyebrow">{s?.sector ?? 'EGX'} · Data {fdy(r.trading_date)}</div><h2 className="h2" style={{ marginTop: 6 }}>{sym} · {s?.name_en}</h2></div>
         <Link className="btn sm" to={`/recommendations/stock/${sym}`}>Open full record</Link>
       </div>
-      {HAS_RESULT.includes(r.decision) ? (
+      {HAS_RESULT.includes(r.decision) || r.setup_score !== null ? (
         <div className="row wrap" style={{ gap: 28, alignItems: 'center' }}>
           <Ring value={r.setup_score} size={96} stroke={8} />
           <div className="stack" style={{ gap: 8 }}><div><DecisionPill decision={r.decision} large /></div><div className="big">{r.confidence}<small>confidence</small></div><div className="meta">Setup score {f0(r.setup_score)}/100 · {sentence(r.regime ?? '')}</div></div>
         </div>
       ) : (
-        <Notice tone={r.decision === 'EXCLUDED' ? 'neg' : 'warn'}><b>{r.decision === 'EXCLUDED' ? 'Blocked before scoring.' : 'No recommendation.'}</b> {mainReason(ev)}</Notice>
+        <Notice tone={r.decision === 'EXCLUDED' ? 'neg' : 'warn'}><b>{r.decision === 'EXCLUDED' ? 'Excluded by a profile rule.' : 'No recommendation.'}</b> {mainReason(ev)}</Notice>
       )}
+      {r.setup_score !== null && !HAS_RESULT.includes(r.decision) && <Notice tone={r.decision === 'EXCLUDED' ? 'neg' : 'warn'}><b>{r.decision === 'EXCLUDED' ? 'Excluded by a profile rule.' : 'Recommendation unavailable.'}</b> {mainReason(ev)} Scores and available gates below were still calculated.</Notice>}
       <div><h3 className="h3" style={{ marginBottom: 4 }}>Gates</h3><GateList gates={gatesFor(r, profile)} /></div>
     </div>
   );
