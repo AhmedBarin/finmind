@@ -151,3 +151,17 @@ def test_ticker_that_is_an_english_word_matches_only_in_upper_case():
     named = match_companies("Eastern Company raised cigarette prices.", aliases)
     assert [m.company_id for m in upper] == [east]
     assert [(m.company_id, m.status) for m in named] == [(east, "confirmed")]
+
+
+def test_acronym_aliases_match_only_in_upper_case():
+    """Phase 6: Telecom Egypt's brand alias "WE" linked every article saying "we"."""
+    etel = UUID("00000000-0000-0000-0000-000000000005")
+    aliases = [
+        CompanyAlias(company_id=etel, ticker="ETEL", alias_text="WE"),
+        CompanyAlias(company_id=COMPANY_COMI, ticker="COMI", alias_text="CIB"),
+    ]
+
+    assert match_companies("Edita said we expect record sales.", aliases) == []
+    assert match_companies("The cib branch reopened.", aliases) == []
+    found = match_companies("WE launched a new plan; CIB raised rates.", aliases)
+    assert sorted(m.ticker for m in found) == ["COMI", "ETEL"]

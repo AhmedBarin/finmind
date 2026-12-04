@@ -49,6 +49,16 @@ def _contains_whole_alias(text: str, alias: str) -> bool:
     return pattern.search(text) is not None
 
 
+def _case_sensitive_form(alias: CompanyAlias) -> str | None:
+    """The upper-case token a ticker or acronym alias must match, else None."""
+    if normalize_company_text(alias.alias_text) == normalize_company_text(alias.ticker):
+        return alias.ticker.strip().upper()
+    text = alias.alias_text.strip()
+    if text.isascii() and text.isupper() and " " not in text:
+        return text
+    return None
+
+
 def match_companies(
     text: str,
     aliases: list[CompanyAlias],
@@ -57,8 +67,9 @@ def match_companies(
 ) -> list[CompanyMatch]:
     """Find companies from exact text aliases and optional source context."""
     normalized_text = normalize_company_text(text)
-    # Ticker aliases match the original text in upper case only, so the ticker
-    # EAST doesn't link "Middle East" stories to Eastern Company.
+    # Tickers and acronyms match the original text in upper case only, so the
+    # ticker EAST doesn't link "Middle East" stories to Eastern Company and
+    # Telecom Egypt's brand WE doesn't match every "we".
     cased_text = unicodedata.normalize("NFKC", text)
 
     aliases_by_phrase: dict[str, dict[UUID, CompanyAlias]] = {}
@@ -68,8 +79,9 @@ def match_companies(
         normalized_alias = normalize_company_text(alias.alias_text)
         if not normalized_alias:
             continue
-        if normalized_alias == normalize_company_text(alias.ticker):
-            if _contains_whole_alias(cased_text, alias.ticker.strip().upper()):
+        cased_alias = _case_sensitive_form(alias)
+        if cased_alias is not None:
+            if _contains_whole_alias(cased_text, cased_alias):
                 ticker_hits.setdefault(alias.company_id, alias)
             continue
 
