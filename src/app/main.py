@@ -25,6 +25,8 @@ from app.investor.llm_extraction import build_default_extractor
 from app.investor.router import router as investor_router
 from app.market.router import router as market_router
 from app.monitoring.routers import monitoring_router
+from app.orchestration.router import router as chat_router
+from app.orchestration.service import UnifiedCopilotService
 from app.monitoring.scheduler import (
     start_monitoring_scheduler,
     stop_monitoring_scheduler,
@@ -58,6 +60,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 num_ctx=settings.investor_llm_num_ctx,
             ),
         )
+        app.state.orchestrator_checkpointer = checkpointer
         if (
             settings.groq_api_key is not None
             and settings.groq_api_key.get_secret_value().strip()
@@ -70,6 +73,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         else:
             logger.warning("Explanation service disabled: GROQ_API_KEY is not set")
             app.state.explanation_core_service = None
+        app.state.chat_orchestrator = UnifiedCopilotService(
+            checkpointer=checkpointer,
+            explanation_service=app.state.explanation_core_service,
+        )
         start_scheduler()
         start_monitoring_scheduler()
         try:
@@ -113,6 +120,7 @@ app.include_router(technical_router)
 app.include_router(investor_router)
 app.include_router(recommendation_router)
 app.include_router(explanation_router)
+app.include_router(chat_router)
 app.include_router(market_router)
 
 

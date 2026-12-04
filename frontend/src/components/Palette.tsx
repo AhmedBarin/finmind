@@ -8,7 +8,7 @@ import { useSession } from '../lib/session';
 const PAGES: [string, string][] = [
   ['/', 'Home'], ['/recommendations', 'Recommendations'], ['/recommendations/evaluate', 'Evaluate a stock'],
   ['/recommendations/history', 'Recommendation history'], ['/markets', 'Markets'], ['/news', 'News'],
-  ['/news/search', 'Search news'], ['/news/ask', 'Ask the News agent'], ['/assistant', 'Assistant'],
+  ['/news/search', 'Search news'], ['/assistant', 'Assistant'],
   ['/alerts', 'Alerts inbox'], ['/alerts/rules', 'Alert rules'], ['/profile', 'Profile'],
   ['/profile/constraints', 'Edit constraints'], ['/profile/history', 'Profile history'], ['/profile/audit', 'Audit log'],
   ['/profile/learned', 'Learned preferences'], ['/interview', 'Interview'], ['/preferences', 'Preferences'],

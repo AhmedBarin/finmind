@@ -49,6 +49,9 @@ class ExplanationLanguage(StrEnum):
     ENGLISH = "en"
 
 
+StyleHint = Literal["normal", "simpler", "more_detailed", "concise"]
+
+
 class EvidenceItem(BaseModel):
     """A source-backed item supplied to the model as untrusted evidence."""
 
@@ -102,6 +105,7 @@ class RecommendationExplanationRequest(BaseModel):
     news_evidence: list[EvidenceItem] = Field(default_factory=list, max_length=50)
     language: ExplanationLanguage = ExplanationLanguage.ARABIC
     thread_id: str | None = Field(default=None, min_length=1, max_length=128)
+    style_hint: StyleHint = "normal"
 
 
 class AlertExplanationRequest(BaseModel):
@@ -113,6 +117,7 @@ class AlertExplanationRequest(BaseModel):
     news_evidence: list[EvidenceItem] = Field(default_factory=list, max_length=50)
     language: ExplanationLanguage = ExplanationLanguage.ARABIC
     thread_id: str | None = Field(default=None, min_length=1, max_length=128)
+    style_hint: StyleHint = "normal"
 
 
 class FollowUpRequest(BaseModel):
@@ -124,6 +129,7 @@ class FollowUpRequest(BaseModel):
     prior_context: dict[str, Any] = Field(default_factory=dict)
     language: ExplanationLanguage = ExplanationLanguage.ARABIC
     thread_id: str = Field(min_length=1, max_length=128)
+    style_hint: StyleHint = "normal"
 
     @model_validator(mode="after")
     def infer_language_from_question(self) -> "FollowUpRequest":
@@ -140,6 +146,7 @@ class StockQARequest(BaseModel):
     language: ExplanationLanguage = ExplanationLanguage.ARABIC
     thread_id: str | None = Field(default=None, min_length=1, max_length=128)
     max_tool_calls: int = Field(default=5, ge=1, le=10)
+    style_hint: StyleHint = "normal"
 
     @field_validator("tickers")
     @classmethod

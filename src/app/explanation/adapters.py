@@ -25,6 +25,7 @@ class AdaptedInput:
     payload: dict[str, Any]
     status: DataAvailability
     limitations: tuple[str, ...] = ()
+    style_hint: str = "normal"
 
 
 def adapt_recommendation(request: RecommendationExplanationRequest) -> AdaptedInput:
@@ -60,6 +61,7 @@ def adapt_recommendation(request: RecommendationExplanationRequest) -> AdaptedIn
         },
         status=status,
         limitations=tuple(limitations),
+        style_hint=request.style_hint,
     )
 
 
@@ -105,6 +107,7 @@ def adapt_alert(request: AlertExplanationRequest) -> AdaptedInput:
         },
         status=status,
         limitations=tuple(limitations),
+        style_hint=request.style_hint,
     )
 
 
@@ -150,4 +153,5 @@ def adapt_follow_up(request: FollowUpRequest) -> AdaptedInput:
         },
         status=status,
         limitations=tuple(limitations),
+        style_hint=request.style_hint,
     )

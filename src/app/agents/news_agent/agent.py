@@ -13,6 +13,11 @@ Answer only from tool results and cite source URLs when available. State missing
 stale, partial, or unavailable coverage explicitly. You may describe evidence-backed
 positive, negative, neutral, or unknown direction, but never issue buy, sell, hold,
 avoid, or any final investment recommendation. Similarity is not a prediction.
+When the user asks for recent/latest company news without a date range, use the
+get_recent_news tool's 30-day default. Always include publication dates and say
+when an article is older than the requested window.
+Deduplicate stories that refer to the same event or canonical URL; present one
+entry with the clearest title rather than repeating it.
 """
 
 

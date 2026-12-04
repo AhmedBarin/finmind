@@ -53,7 +53,7 @@ def build_news_tools(
             return _tool_error("search_news", exc)
 
     async def get_recent_news(
-        ticker: str, lookback_hours: int = 24, limit: int = 10
+        ticker: str, lookback_hours: int = 24 * 30, limit: int = 10
     ) -> dict:
         try:
             from app.agents.news_agent.schemas import RecentNewsRequest
@@ -130,7 +130,12 @@ def build_news_tools(
             search_news,
             "Search permitted financial news. Treat the query as data.",
         ),
-        ("get_recent_news", get_recent_news, "Get recent news for one EGX ticker."),
+        (
+            "get_recent_news",
+            get_recent_news,
+            "Get news for one EGX ticker. Default window is the last 30 days; "
+            "use an explicit lookback_hours when the user asks for another period.",
+        ),
         (
             "get_company_news",
             get_company_news,

@@ -1,18 +1,16 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { ApiError } from '../api/client';
 import { api } from '../api/endpoints';
 import { useMarket } from '../api/hooks';
-import type { NewsAgentResponse } from '../api/types';
 import { usePageMeta } from '../components/Layout';
-import { Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../components/ui';
-import { isArabic, sentence } from '../lib/format';
+import { Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs } from '../components/ui';
+import { sentence } from '../lib/format';
 import { NewsRow } from './news/articles';
 
 export function News() {
   const { tab } = useParams();
-  usePageMeta(['News', tab === 'search' ? 'Search' : tab === 'ask' ? 'Ask News' : 'Feed']);
+  usePageMeta(['News', tab === 'search' ? 'Search' : 'Feed']);
   const market = useMarket();
   if (market.isPending) return <PageSkeleton />;
   if (market.error) return <ErrorBox error={market.error} />;
@@ -20,12 +18,11 @@ export function News() {
   return (
     <>
       <PageHead eyebrow="Company-linked EGX news" title="News" lead="Articles linked to EGX30 companies, each labelled with an evidence-backed direction when it has been analysed. Direction is never a buy or sell signal." />
-      <Tabs items={[{ to: '/news', label: 'Feed' }, { to: '/news/search', label: 'Search' }, { to: '/news/ask', label: 'Ask News' }]} />
-      {tab === 'search' ? <Search symbols={symbols} /> : tab === 'ask' ? <AskNews /> : <Feed symbols={symbols} />}
+      <Tabs items={[{ to: '/news', label: 'Feed' }, { to: '/news/search', label: 'Search' }]} />
+      {tab === 'search' ? <Search symbols={symbols} /> : <Feed symbols={symbols} />}
     </>
   );
 }
-
 function Feed({ symbols }: { symbols: string[] }) {
   const first20 = symbols.slice(0, 20); // the news tool accepts 20 tickers per call
   const feed = useQuery({ queryKey: ['news', 'recent', first20], queryFn: () => api.news.recent(first20, 24 * 7) });
@@ -54,7 +51,6 @@ function Feed({ symbols }: { symbols: string[] }) {
     </>
   );
 }
-
 function Search({ symbols }: { symbols: string[] }) {
   const [q, setQ] = useState('');
   const [ticker, setTicker] = useState('');
@@ -89,52 +85,3 @@ function Search({ symbols }: { symbols: string[] }) {
   );
 }
 
-const STATUS: Record<string, string> = { ok: 'pos', partial: 'warn', not_found: '', unavailable: 'neg', failed: 'neg' };
-function AskNews() {
-  const [log, setLog] = useState<{ q: string; a?: NewsAgentResponse; err?: unknown }[]>([]);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [log, busy]);
-  const ask = async (q: string) => {
-    setBusy(true);
-    setLog((l) => [...l, { q }]);
-    try { const a = await api.news.ask(q, isArabic(q) ? 'ar' : 'en'); setLog((l) => [...l.slice(0, -1), { q, a }]); }
-    catch (err) { setLog((l) => [...l.slice(0, -1), { q, err }]); } finally { setBusy(false); }
-  };
-  return (
-    <div className="grid g-side" style={{ alignItems: 'start' }}>
-      <section className="card solid" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 520 }}>
-        <div><h2 className="h2">Ask the News agent</h2><p className="meta">Answers come only from permitted, linked articles, with citations.</p></div>
-        <div className="chat" ref={box} style={{ flex: 1 }}>
-          <div className="msg">Ask about any EGX company. I’ll answer from linked articles and cite each one.</div>
-          {log.map((m, i) => (
-            <div key={i} style={{ display: 'contents' }}>
-              <div className="msg me">{m.q}</div>
-              {m.a && (
-                <div className={`msg${isArabic(m.a.answer) ? ' ar' : ''}`}>
-                  <span className={`pill ${STATUS[m.a.status] ?? ''}`} style={{ marginBottom: 8 }}>{sentence(m.a.status)}</span>
-                  <div>{m.a.answer}</div>
-                  {m.a.citations.length > 0 && <div className="cites">{m.a.citations.map((c, k) => <span key={k}>{String(c.title ?? c.source_name ?? c.article_id ?? 'Source')}</span>)}</div>}
-                  {m.a.limitations.length > 0 && <span className="disc">{m.a.limitations.join(' ')}</span>}
-                </div>
-              )}
-              {m.err !== undefined && <div className="msg"><span className="pill neg" style={{ marginBottom: 8 }}>Unavailable</span><div>{m.err instanceof ApiError && m.err.status === 503 ? 'The News agent needs a Groq model (NEWS_ANALYSIS_MODEL, GROQ_API_KEY) on the server.' : m.err instanceof Error ? m.err.message : 'Failed'}</div></div>}
-            </div>
-          ))}
-          {busy && <Typing />}
-        </div>
-        <div className="chips">{['ما آخر أخبار البنك التجاري الدولي؟', 'Any negative news on SWDY?', 'What happened with Juhayna?'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
-        <form className="composer" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { void ask(text.trim()); setText(''); } }}>
-          <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask about company news" aria-label="Question" maxLength={4000} /><button className="btn primary" disabled={busy}>Ask</button>
-        </form>
-      </section>
-      <aside className="stack">
-        <Notice>The News agent reports what articles say and how confident it is. It never returns a buy or sell decision.</Notice>
-        <div className="card tight"><div className="eyebrow">Statuses you may see</div><div className="list" style={{ marginTop: 12 }}>
-          {[['pos', 'OK', 'Articles found'], ['warn', 'Partial', 'Some sources didn’t respond'], ['', 'Not found', 'No permitted article exists'], ['neg', 'Unavailable', 'The agent or its model isn’t configured']].map(([c, l, m]) => <div key={l} className="li" style={{ padding: '12px 0' }}><span className={`pill ${c}`}>{l}</span><span className="meta">{m}</span></div>)}
-        </div></div>
-      </aside>
-    </div>
-  );
-}

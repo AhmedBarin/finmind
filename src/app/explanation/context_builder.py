@@ -16,6 +16,7 @@ class ExplanationContext:
     user_payload: str
     evidence_payload: str
     memory_payload: str = "[]"
+    style_hint: str = "normal"
 
     @property
     def rendered(self) -> str:
@@ -44,6 +45,7 @@ class ContextBuilder:
                 "ticker": adapted.ticker,
                 "as_of": adapted.as_of.isoformat() if adapted.as_of else None,
                 "status": adapted.status.value,
+                "style_hint": getattr(adapted, "style_hint", "normal"),
                 "limitations": list(adapted.limitations) + evidence.limitations,
                 "payload": adapted.payload,
             },
@@ -65,6 +67,7 @@ class ContextBuilder:
                 "<untrusted_evidence>\n" + evidence_payload + "\n</untrusted_evidence>"
             ),
             memory_payload=json.dumps(memory or [], ensure_ascii=False, sort_keys=True),
+            style_hint=adapted.style_hint,
         )
 
     @staticmethod

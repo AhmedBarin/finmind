@@ -408,6 +408,7 @@ class StockQAAgent:
                     "question": request.question,
                     "tickers": request.tickers,
                     "max_tool_calls": request.max_tool_calls,
+                "style_hint": request.style_hint,
                 },
                 ensure_ascii=False,
                 default=str,
@@ -493,6 +494,7 @@ class StockQAAgent:
                 "validation_errors": list(validation_errors),
                 "question": request.question,
                 "tickers": request.tickers,
+                "style_hint": request.style_hint,
                 "tool_results": tool_results,
             },
             ensure_ascii=False,
@@ -731,9 +733,20 @@ def _preferred_stock_qa_calls(
             )
             for definition in matched_definitions
         ]
-        if re.search(
+        # If the question mentions a requested ticker (e.g. "What is COMI's RSI?")
+        # or asks for current/state values, also fetch the stock's stored snapshot
+        # so the user gets the actual reading instead of a glossary-only answer.
+        question_mentions_ticker = any(
+            re.search(
+                rf"(?<![a-z0-9]){re.escape(ticker.removesuffix('.CA').casefold())}(?![a-z0-9])",
+                question,
+            )
+            is not None
+            for ticker in request.tickers
+        )
+        if question_mentions_ticker or re.search(
             r"\b(?:current|value|reading|today|now|important|here|useful|condition|state)\b|"
-            r"قيمة|قراءة|الحالي|الآن|هنا|مهم|حالة|يفيد|مفيد|الوضع",
+            r"قيمة|قراءة|الحالي|الآن|هنا|مهم|حالة|يفيد|مفيد|الوضع|لسهم|لـ",
             question,
             re.IGNORECASE,
         ):
