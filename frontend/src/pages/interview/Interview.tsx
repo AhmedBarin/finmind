@@ -4,14 +4,15 @@ import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
 import { ErrorBox, Icon, Logo, Notice, PageHead, PageSkeleton, Typing } from '../../components/ui';
 import { EXPERIENCE, GOAL, HORIZON, RISK } from '../../lib/domain';
+import { t, tx } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
 import { DIMENSIONS, QUICK, useInterview, WELCOME_AR } from './useInterview';
 
 /** Short draft label for the restrictions topic, e.g. "2 excluded · 1 preferred". */
 export function restrictionsLabel(p: { excluded_sectors: string[]; excluded_tickers: string[]; preferred_sectors: string[] }): string {
   const excluded = p.excluded_sectors.length + p.excluded_tickers.length;
-  const parts = [excluded && `${excluded} excluded`, p.preferred_sectors.length && `${p.preferred_sectors.length} preferred`].filter(Boolean);
-  return parts.length ? parts.join(' · ') : 'None';
+  const parts = [excluded && t('{n} excluded', { n: excluded }), p.preferred_sectors.length && t('{n} preferred', { n: p.preferred_sectors.length })].filter(Boolean);
+  return parts.length ? parts.join(' · ') : t('None');
 }
 
 export function Interview() {
@@ -43,20 +44,20 @@ export function Interview() {
   const lines = iv.log.length ? iv.log : [{ who: 'bot' as const, text: WELCOME_AR }];
   const options = iv.sending || done ? [] : QUICK[step] ?? [];
   const startOver = () => confirm({
-    title: 'Start the interview over?', text: 'Your answers in this interview will be discarded. A confirmed profile is not affected.',
-    okLabel: 'Start over', onOk: () => { iv.reset(); toast('Started a new interview.'); },
+    title: t('Start the interview over?'), text: t('Your answers in this interview will be discarded. A confirmed profile is not affected.'),
+    okLabel: t('Start over'), onOk: () => { iv.reset(); toast(t('Started a new interview.')); },
   });
   const submit = (e: FormEvent) => { e.preventDefault(); const v = text.trim(); if (v) { setText(''); void iv.send(v); } };
 
   return (
     <>
-      <PageHead eyebrow={profile ? 'Retake · creates a new profile version' : 'Step 3 of 4 · About 3 minutes'} title="Tell FinMind how you invest"
-        lead="Answer in Arabic by tapping an option or typing in your own words. FinMind turns your answers into a profile draft you can edit before confirming." />
+      <PageHead eyebrow={profile ? t('Retake · creates a new profile version') : t('Step 3 of 4 · About 3 minutes')} title={t('Tell FinMind how you invest')}
+        lead={t('Answer in Arabic by tapping an option or typing in your own words. FinMind turns your answers into a profile draft you can edit before confirming.')} />
       {showResume && iv.log.length > 0 && !done && (
         <div className="banner">
-          <div className="row" style={{ gap: 16 }}><span className="pill acc">Saved</span>
-            <div><b>You’ve answered {answered} of {DIMENSIONS.length} topics</b><div className="meta">Your answers are kept on the server until you confirm or start over.</div></div></div>
-          <div className="row"><button className="btn ghost" onClick={startOver}>Start over</button><button className="btn primary" onClick={() => setShowResume(false)}>Continue</button></div>
+          <div className="row" style={{ gap: 16 }}><span className="pill acc">{t('Saved')}</span>
+            <div><b>{t('You’ve answered {a} of {n} topics', { a: answered, n: DIMENSIONS.length })}</b><div className="meta">{t('Your answers are kept on the server until you confirm or start over.')}</div></div></div>
+          <div className="row"><button className="btn ghost" onClick={startOver}>{t('Start over')}</button><button className="btn primary" onClick={() => setShowResume(false)}>{t('Continue')}</button></div>
         </div>
       )}
       <div className="grid g-side">
@@ -64,9 +65,9 @@ export function Interview() {
           <div className="row between">
             <div className="row">
               <span className="avatar" style={{ background: 'var(--ink)', color: 'var(--bg)', width: 40, height: 40 }}><Logo size={16} /></span>
-              <div><b>FinMind interviewer</b><div className="meta">Arabic · structured answers</div></div>
+              <div><b>{t('FinMind interviewer')}</b><div className="meta">{t('Arabic · structured answers')}</div></div>
             </div>
-            {iv.log.length > 0 && <button className="btn ghost sm" onClick={startOver}>Start over</button>}
+            {iv.log.length > 0 && <button className="btn ghost sm" onClick={startOver}>{t('Start over')}</button>}
           </div>
           <div className="chat rtl" ref={chat} style={{ flex: 1 }} aria-live="polite">
             {lines.map((l, i) => <div key={i} className={`msg${l.who === 'me' ? ' me' : ''}${l.who === 'clar' ? ' clar' : ''}`} style={{ whiteSpace: 'pre-line' }}>{l.text}</div>)}
@@ -77,16 +78,16 @@ export function Interview() {
           </div>
           {!done && (
             <form className="composer" onSubmit={submit}>
-              <input className="input ar" value={text} onChange={(e) => setText(e.target.value)} placeholder="اكتب إجابتك هنا…" aria-label="Type your answer" maxLength={2000} disabled={iv.sending} />
-              <button className="btn primary" type="submit" disabled={iv.sending}>Send</button>
+              <input className="input ar" value={text} onChange={(e) => setText(e.target.value)} placeholder="اكتب إجابتك هنا…" aria-label={t('Type your answer')} dir="rtl" maxLength={2000} disabled={iv.sending} />
+              <button className="btn primary" type="submit" disabled={iv.sending}>{t('Send')}</button>
             </form>
           )}
         </section>
         <aside className="stack" style={{ gap: 'var(--gap)' }}>
           <section className="card" id="int-draft">
             <div className="cardhead" style={{ marginBottom: 18 }}>
-              <div><h2 className="h2">Profile draft</h2><p className="meta">{done ? 'All topics covered. Review and confirm next.' : `${answered} of ${DIMENSIONS.length} topics covered`}</p></div>
-              <span className={`pill ${done ? 'acc' : 'warn'}`}>{done ? 'Ready to review' : 'In progress'}</span>
+              <div><h2 className="h2">{t('Profile draft')}</h2><p className="meta">{done ? t('All topics covered. Review and confirm next.') : t('{a} of {n} topics covered', { a: answered, n: DIMENSIONS.length })}</p></div>
+              <span className={`pill ${done ? 'acc' : 'warn'}`}>{done ? t('Ready to review') : t('In progress')}</span>
             </div>
             <div className="progress" style={{ marginBottom: 8 }}><i style={{ width: `${(answered / DIMENSIONS.length) * 100}%` }} /></div>
             <div className="list">
@@ -94,21 +95,21 @@ export function Interview() {
                 const got = iv.state && !iv.state.missing_dimensions.includes(k);
                 return (
                   <div className="li" style={{ padding: '14px 0' }} key={k}>
-                    <span className="sub">{label}</span>
+                    <span className="sub">{tx(label)}</span>
                     <b style={{ textAlign: 'end', fontSize: 14.5 }}>
-                      {values[k] ?? (got ? <span className="pill pos">Captured</span> : step === k ? <span className="pill acc">Now</span> : <span className="sub">Not yet</span>)}
+                      {values[k] ?? (got ? <span className="pill pos">{t('Captured')}</span> : step === k ? <span className="pill acc">{t('Now')}</span> : <span className="sub">{t('Not yet')}</span>)}
                     </b>
                   </div>
                 );
               })}
-              {iv.state && iv.state.detected_conflicts.length > 0 && <div className="li" style={{ padding: '14px 0' }}><span className="sub">Needs clarifying</span><b><span className="pill warn">Conflict</span></b></div>}
-              {iv.state?.safety_cap_applied && <div className="li" style={{ padding: '14px 0' }}><span className="sub">Safety cap</span><b><span className="pill warn">Risk capped</span></b></div>}
+              {iv.state && iv.state.detected_conflicts.length > 0 && <div className="li" style={{ padding: '14px 0' }}><span className="sub">{t('Needs clarifying')}</span><b><span className="pill warn">{t('Conflict')}</span></b></div>}
+              {iv.state?.safety_cap_applied && <div className="li" style={{ padding: '14px 0' }}><span className="sub">{t('Safety cap')}</span><b><span className="pill warn">{t('Risk capped')}</span></b></div>}
             </div>
             {done
-              ? <Link className="btn primary block lg" id="to-review" to="/review" style={{ marginTop: 22 }}>Review profile <Icon name="arrowR" /></Link>
-              : <button className="btn primary block lg" style={{ marginTop: 22, opacity: 0.45 }} onClick={() => toast('Answer all the questions first.')}>Review profile <Icon name="arrowR" /></button>}
+              ? <Link className="btn primary block lg" id="to-review" to="/review" style={{ marginTop: 22 }}>{t('Review profile')} <Icon name="arrowR" /></Link>
+              : <button className="btn primary block lg" style={{ marginTop: 22, opacity: 0.45 }} onClick={() => toast(t('Answer all the questions first.'))}>{t('Review profile')} <Icon name="arrowR" /></button>}
           </section>
-          <Notice>FinMind doesn’t recommend stocks during the interview. Your profile only becomes active after you review and confirm it.</Notice>
+          <Notice>{t('FinMind doesn’t recommend stocks during the interview. Your profile only becomes active after you review and confirm it.')}</Notice>
         </aside>
       </div>
     </>

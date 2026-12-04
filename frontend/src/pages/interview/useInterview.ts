@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { api } from '../../api/endpoints';
 import type { InterviewResponse } from '../../api/types';
+import { t } from '../../lib/i18n';
 import { interviewStore, type ChatLine } from '../../lib/storage';
 import { useSession } from '../../lib/session';
 
@@ -66,7 +67,7 @@ export function useInterview() {
       push({ who: r.state.detected_conflicts.length ? 'clar' : 'bot', text: r.agent_message_ar });
     } catch (e) {
       push({ who: 'clar', text: 'تعذّر إرسال إجابتك. حاول مرة أخرى.' });
-      setError(e instanceof ApiError && e.status === 503 ? 'The interview service isn’t available. Check the server logs.' : e instanceof Error ? e.message : 'Failed');
+      setError(e instanceof ApiError && e.status === 503 ? t('The interview service isn’t available. Check the server logs.') : e instanceof Error ? e.message : t('Failed'));
     } finally {
       setSending(false);
     }

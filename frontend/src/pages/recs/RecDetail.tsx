@@ -7,15 +7,16 @@ import { keys, useMarket } from '../../api/hooks';
 import type { Evaluation, Explanation } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { DecisionPill, ErrorBox, GateList, Icon, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
-import { FAMILIES, gatesFor, HAS_RESULT, NOT_ADVICE, RISK } from '../../lib/domain';
-import { f0, f1, f2, fdy, isArabic, sentence, symbolOf, tickerOf } from '../../lib/format';
+import { companyName, enumText, FAMILIES, gatesFor, HAS_RESULT, notAdvice, RISK, sectorName } from '../../lib/domain';
+import { currentLocale, t, tx } from '../../lib/i18n';
+import { f0, f1, f2, fdy, isArabic, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { useFeedback } from './RecCard';
 
 export function ExplainUnavailable({ error }: { error: unknown }) {
   return error instanceof ApiError && error.status === 503
-    ? <Notice tone="warn"><b>Explanations are off.</b> The explanation agent needs <code>GROQ_API_KEY</code> on the server. The decision above doesn’t depend on it.</Notice>
-    : <Notice tone="warn">{error instanceof Error ? error.message : 'Unavailable'}</Notice>;
+    ? <Notice tone="warn"><b>{t('Explanations are off.')}</b> {t('The explanation agent isn’t configured on the server. The decision above doesn’t depend on it.')}</Notice>
+    : <Notice tone="warn">{error instanceof Error ? error.message : t('Unavailable')}</Notice>;
 }
 
 export function RecDetail() {
@@ -42,7 +43,7 @@ export function RecDetail() {
   const fresh = !!ev && !evaluation.isPlaceholderData;
   const thread = fresh ? `rec-${ev.recommendation_id}` : '';
   const explanation = useQuery({
-    queryKey: ['explanation', ev?.recommendation_id],
+    queryKey: ['explanation', ev?.recommendation_id, currentLocale()],
     enabled: fresh,
     retry: false,
     staleTime: Infinity,
@@ -55,28 +56,28 @@ export function RecDetail() {
 
   return (
     <>
-      <PageHead back={['/recommendations', 'Recommendations']} eyebrow={`${s?.sector ?? 'EGX'} · data ${fdy(r.trading_date)} · record ${ev!.recommendation_id.slice(0, 8)}`}
-        title={s?.name_en ?? sym} hero lead={has ? 'Why FinMind reached this result, with every input it used.' : 'Why this stock has no recommendation today.'}
+      <PageHead back={['/recommendations', t('Recommendations')]} eyebrow={t('{sector} · data {date} · record {id}', { sector: s?.sector ? sectorName(s.sector) : 'EGX', date: fdy(r.trading_date), id: ev!.recommendation_id.slice(0, 8) })}
+        title={companyName(s) || sym} hero lead={has ? t('Why FinMind reached this result, with every input it used.') : t('Why this stock has no recommendation today.')}
         actions={<>
-          <Link className="btn" to={`/markets/${sym}`}>Stock page</Link>
+          <Link className="btn" to={`/markets/${sym}`}>{t('Stock page')}</Link>
           {has && <>
-            <button className={`btn${fb.given === 'good_timing' ? ' on' : ''}`} onClick={() => void fb.send('good_timing')}><Icon name="thumbUp" />Useful</button>
-            <button className={`btn${fb.given === 'not_interested' ? ' on' : ''}`} onClick={() => void fb.send('not_interested')}><Icon name="thumbDn" />Not for me</button>
+            <button className={`btn${fb.given === 'good_timing' ? ' on' : ''}`} onClick={() => void fb.send('good_timing')}><Icon name="thumbUp" />{t('Useful')}</button>
+            <button className={`btn${fb.given === 'not_interested' ? ' on' : ''}`} onClick={() => void fb.send('not_interested')}><Icon name="thumbDn" />{t('Not for me')}</button>
           </>}
         </>} />
       <section className="surface-main"><Motif />
         <div className="grid g4 keep2" style={{ alignItems: 'center' }}>
-          <div className="stack" style={{ gap: 10 }}><div className="eyebrow">Decision</div><div><DecisionPill decision={r.decision} large /></div></div>
-          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">Confidence</div><div className="big">{has ? r.confidence : '—'}</div></div>
-          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">Setup score</div><div className="row" style={{ gap: 14 }}>{r.setup_score != null ? <><Ring value={r.setup_score} size={56} stroke={5} /><span className="meta">of 100</span></> : <div className="big">—</div>}</div></div>
-          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">Regime</div><div className="h2">{sentence(r.regime ?? 'Unknown')}</div></div>
+          <div className="stack" style={{ gap: 10 }}><div className="eyebrow">{t('Decision')}</div><div><DecisionPill decision={r.decision} large /></div></div>
+          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">{t('Confidence')}</div><div className="big">{has ? enumText(r.confidence) : '—'}</div></div>
+          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">{t('Setup score')}</div><div className="row" style={{ gap: 14 }}>{r.setup_score != null ? <><Ring value={r.setup_score} size={56} stroke={5} /><span className="meta">{t('of 100')}</span></> : <div className="big">—</div>}</div></div>
+          <div className="stack" style={{ gap: 6 }}><div className="eyebrow">{t('Regime')}</div><div className="h2">{r.regime ? enumText(r.regime) : t('Unknown')}</div></div>
         </div>
       </section>
       <div className="grid g2" style={{ alignItems: 'start' }}>
-        <section className="plain"><div className="cardhead"><div><h2 className="h2">Gates</h2><p className="meta">Applied in order. A failed hard gate stops the evaluation.</p></div></div><GateList gates={gatesFor(r, profile)} /></section>
+        <section className="plain"><div className="cardhead"><div><h2 className="h2">{t('Gates')}</h2><p className="meta">{t('Applied in order. A failed hard gate stops the evaluation.')}</p></div></div><GateList gates={gatesFor(r, profile)} /></section>
         <div className="stack" style={{ gap: 'var(--gap)' }}>
           <section className="plain">
-            <div className="cardhead"><div><h2 className="h2">Family scores</h2><p className="meta">0 to 100 · the marker is your profile’s minimum</p></div></div>
+            <div className="cardhead"><div><h2 className="h2">{t('Family scores')}</h2><p className="meta">{t('0 to 100 · the marker is your profile’s minimum')}</p></div></div>
             {FAMILIES.map(([k, n]) => {
               const f = r.families[k] ?? {};
               return (
@@ -91,28 +92,28 @@ export function RecDetail() {
             })}
           </section>
           {(r.what_would_change_it?.length ?? 0) > 0 && (
-            <section className="plain"><div className="cardhead"><div><h2 className="h2">What would change it</h2><p className="meta">From the engine’s rules</p></div></div>
-              <ul className="why">{r.what_would_change_it!.map((w) => <li key={w}>{w}</li>)}</ul></section>
+            <section className="plain"><div className="cardhead"><div><h2 className="h2">{t('What would change it')}</h2><p className="meta">{t('From the engine’s rules')}</p></div></div>
+              <ul className="why">{r.what_would_change_it!.map((w) => <li key={w}>{tx(w)}</li>)}</ul></section>
           )}
-          <section className="plain"><div className="cardhead"><div><h2 className="h2">Inputs and versions</h2><p className="meta">Everything needed to reproduce this result</p></div></div>
+          <section className="plain"><div className="cardhead"><div><h2 className="h2">{t('Inputs and versions')}</h2><p className="meta">{t('Everything needed to reproduce this result')}</p></div></div>
             <dl className="kv">
-              <div><dt>Profile</dt><dd>v{profile!.profile_version} · {RISK[profile!.risk_profile]}</dd></div>
-              <div><dt>Snapshot</dt><dd>{r.snapshot_id ? r.snapshot_id.slice(0, 8) : 'None valid'}</dd></div>
-              <div><dt>Data as of</dt><dd>{fdy(r.data_quality.last_price_date)}</dd></div>
-              <div><dt>Data status</dt><dd>{sentence(r.data_quality.price_status)}</dd></div>
-              <div><dt>Configuration</dt><dd>{r.config_version}</dd></div>
+              <div><dt>{t('Profile')}</dt><dd>v{profile!.profile_version} · {RISK[profile!.risk_profile]}</dd></div>
+              <div><dt>{t('Snapshot')}</dt><dd>{r.snapshot_id ? r.snapshot_id.slice(0, 8) : t('None valid')}</dd></div>
+              <div><dt>{t('Data as of')}</dt><dd>{fdy(r.data_quality.last_price_date)}</dd></div>
+              <div><dt>{t('Data status')}</dt><dd>{enumText(r.data_quality.price_status)}</dd></div>
+              <div><dt>{t('Configuration')}</dt><dd>{r.config_version}</dd></div>
               <div><dt>Close · RSI · ADX</dt><dd>{f2(ind.close)} · {f1(ind.rsi14)} · {f1(ind.adx14)}</dd></div>
             </dl></section>
         </div>
       </div>
       <section className="plain"><div className="grid g-side" style={{ alignItems: 'start' }}>
         <div className="stack">
-          <div className="row between"><h2 className="h2">الشرح</h2><span className="pill acc">Explanation agent · Arabic</span></div>
+          <div className="row between"><h2 className="h2">{t('Explanation')}</h2><span className="pill acc">{t('Explanation agent')}</span></div>
           {explanation.isPending ? <Skeleton height={90} /> : explanation.error ? <ExplainUnavailable error={explanation.error} /> : <ExplanationText x={explanation.data!} />}
         </div>
         {fresh ? <FollowUps ev={ev!} thread={thread} /> : <Skeleton height={160} />}
       </div></section>
-      <Notice>{NOT_ADVICE}</Notice>
+      <Notice>{notAdvice()}</Notice>
     </>
   );
 }
@@ -151,24 +152,24 @@ export function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
   };
   return (
     <div className="stack" style={{ gap: 14 }}>
-      <h3 className="h3">Ask a follow-up</h3>
-      <span className="linkchip"><Icon name="recs" />Linked to this record</span>
+      <h3 className="h3">{t('Ask a follow-up')}</h3>
+      <span className="linkchip"><Icon name="recs" />{t('Linked to this record')}</span>
       <div className="chat" ref={box} style={{ maxHeight: 300 }}>
         {log.map((m, i) => (
           <div key={i} style={{ display: 'contents' }}>
             <div className="msg me">{m.q}</div>
             {m.a && <div className={ar(m.a.explanation || m.a.summary, 'msg')}>{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
-            {m.err !== undefined && <div className="msg">{m.err instanceof ApiError && m.err.status === 503 ? 'Follow-ups need the explanation agent, which isn’t configured on this server.' : m.err instanceof Error ? m.err.message : 'Failed'}</div>}
+            {m.err !== undefined && <div className="msg">{m.err instanceof ApiError && m.err.status === 503 ? t('Follow-ups need the explanation agent, which isn’t configured on this server.') : m.err instanceof Error ? m.err.message : t('Failed')}</div>}
           </div>
         ))}
         {busy && <Typing />}
       </div>
-      <div className="chips">{['What would change this result?', 'Which gate was closest to failing?'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
+      <div className="chips">{[t('What would change this result?'), t('Which gate was closest to failing?')].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { void ask(text.trim()); setText(''); } }}>
-        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask a follow-up" maxLength={4000} />
-        <button className="btn primary" disabled={busy || !text.trim()}>Send</button>
+        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Ask a follow-up')} maxLength={4000} />
+        <button className="btn primary" disabled={busy || !text.trim()}>{t('Send')}</button>
       </form>
-      <p className="meta">Follow-ups reuse this result. They never change the decision.</p>
+      <p className="meta">{t('Follow-ups reuse this result. They never change the decision.')}</p>
     </div>
   );
 }

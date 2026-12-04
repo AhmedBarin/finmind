@@ -6,8 +6,9 @@ import type { ExtractedProfile, ProfileOverrides } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
 import { ErrorBox, Icon, Notice, PageHead, PageSkeleton } from '../../components/ui';
-import { arSummary, EXPERIENCE, GATING, GOAL, HORIZON, RISK, RISK_RANK, SECTORS } from '../../lib/domain';
+import { arSummary, EXPERIENCE, GATING, GOAL, HORIZON, RISK, RISK_RANK, SECTORS, sectorName } from '../../lib/domain';
 import { ord } from '../../lib/format';
+import { t } from '../../lib/i18n';
 import { prefersReducedMotion } from '../../lib/motion';
 import { useSession } from '../../lib/session';
 import { SectorChips } from '../profile/SectorChips';
@@ -56,12 +57,12 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
   const raised = RISK_RANK[d.risk_profile] > RISK_RANK[extracted.risk_profile];
   const both = (d.preferred_sectors ?? []).filter((x) => (d.excluded_sectors ?? []).includes(x));
   const tickerList = tickers.split(/[\s,،]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
-  const badTickers = tickerList.filter((t) => !/^[A-Z0-9]{3,6}(\.CA)?$/.test(t));
+  const badTickers = tickerList.filter((x) => !/^[A-Z0-9]{3,6}(\.CA)?$/.test(x));
   const [floor, cap] = GATING[d.risk_profile];
 
   async function confirmProfile() {
-    if (both.length || badTickers.length) { toast('Fix the highlighted fields to confirm.'); return; }
-    if (raised && !ack) { toast('Tick the acknowledgement to raise your risk profile.'); return; }
+    if (both.length || badTickers.length) { toast(t('Fix the highlighted fields to confirm.')); return; }
+    if (raised && !ack) { toast(t('Tick the acknowledgement to raise your risk profile.')); return; }
     const draft = { ...d, excluded_tickers: tickerList };
     const overrides: ProfileOverrides = {};
     for (const k of SCALARS) if (draft[k] !== extracted[k]) (overrides as Record<string, unknown>)[k] = draft[k];
@@ -80,10 +81,10 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
       }
       onConfirmed();
       setProfile(res.profile);
-      toast(firstTime ? 'Profile confirmed. Your first recommendations are ready.' : `Profile v${res.profile.profile_version} confirmed.`);
+      toast(firstTime ? t('Profile confirmed. Your first recommendations are ready.') : t('Profile v{v} confirmed.', { v: res.profile.profile_version }));
       navigate(firstTime ? '/recommendations?first=1' : '/profile/history', { replace: true });
     } catch (err) {
-      toast(err instanceof ApiError && err.code === 'risk_disclaimer_required' ? 'Tick the acknowledgement to raise your risk profile.' : err instanceof Error ? err.message : 'Failed');
+      toast(err instanceof ApiError && err.code === 'risk_disclaimer_required' ? t('Tick the acknowledgement to raise your risk profile.') : err instanceof Error ? err.message : t('Failed'));
     } finally {
       setBusy(false);
     }
@@ -95,54 +96,54 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
         <div className="celebrate" role="status">
           <div className="burst" aria-hidden="true">{Array.from({ length: 16 }, (_, k) => <i key={k} style={{ ['--k' as string]: k }} />)}</div>
           <svg className="celebrate-mark" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23" pathLength={1} /><path d="M15.5 27.5l7 7 14-15" pathLength={1} /></svg>
-          <b className="h2">Profile confirmed</b>
-          <span className="sub">Preparing your first recommendations…</span>
+          <b className="h2">{t('Profile confirmed')}</b>
+          <span className="sub">{t('Preparing your first recommendations…')}</span>
         </div>
       )}
-      <PageHead eyebrow={profile ? 'New version' : 'Step 4 of 4'} title="Review your profile" back={['/interview', 'Back to interview']}
-        lead="This is what FinMind understood. Change anything that’s wrong, then confirm. Until you do, nothing uses it." />
+      <PageHead eyebrow={profile ? t('New version') : t('Step 4 of 4')} title={t('Review your profile')} back={['/interview', t('Back to interview')]}
+        lead={t('This is what FinMind understood. Change anything that’s wrong, then confirm. Until you do, nothing uses it.')} />
       <div className="grid g-side" style={{ alignItems: 'start' }}>
         <form className="card solid stack" style={{ gap: 28 }} noValidate onSubmit={(e) => e.preventDefault()}>
-          <div><h2 className="h2">Goals</h2></div>
+          <div><h2 className="h2">{t('Goals')}</h2></div>
           <div className="grid g2" style={{ gap: 20 }}>
-            <Select id="rv-goal" label="Investment goal" map={GOAL} value={d.investment_goal} onChange={(v) => set('investment_goal', v)} />
-            <Select id="rv-horizon" label="Investment horizon" map={HORIZON} value={d.investment_horizon} onChange={(v) => set('investment_horizon', v)} />
+            <Select id="rv-goal" label={t('Investment goal')} map={GOAL} value={d.investment_goal} onChange={(v) => set('investment_goal', v)} />
+            <Select id="rv-horizon" label={t('Investment horizon')} map={HORIZON} value={d.investment_horizon} onChange={(v) => set('investment_horizon', v)} />
           </div>
           <hr className="divider" />
-          <div><h2 className="h2">Risk</h2><p className="meta">Derived from what you said about your money and how you react to losses.</p></div>
+          <div><h2 className="h2">{t('Risk')}</h2><p className="meta">{t('Derived from what you said about your money and how you react to losses.')}</p></div>
           <div className="grid g2" style={{ gap: 20 }}>
-            <Select id="rv-risk" label="Risk profile" map={RISK} value={d.risk_profile} onChange={(v) => set('risk_profile', v)} hint="Raising it above what FinMind derived needs your explicit acknowledgement." />
-            <Select id="rv-exp" label="Experience" map={EXPERIENCE} value={d.investment_experience} onChange={(v) => set('investment_experience', v)} />
+            <Select id="rv-risk" label={t('Risk profile')} map={RISK} value={d.risk_profile} onChange={(v) => set('risk_profile', v)} hint={t('Raising it above what FinMind derived needs your explicit acknowledgement.')} />
+            <Select id="rv-exp" label={t('Experience')} map={EXPERIENCE} value={d.investment_experience} onChange={(v) => set('investment_experience', v)} />
           </div>
           <div className="banner" style={{ background: 'var(--accent-tint)', borderColor: 'transparent' }}>
-            <div><div className="eyebrow">Gates for this risk profile</div><div className="big" style={{ marginTop: 6 }}>{RISK[d.risk_profile]}</div></div>
-            <div className="meta" style={{ maxWidth: '34ch' }}>Stocks must be in the <b>top {floor}%</b> of EGX30 by liquidity and at or below the <b>{ord(cap)}</b> ATR percentile.</div>
+            <div><div className="eyebrow">{t('Gates for this risk profile')}</div><div className="big" style={{ marginTop: 6 }}>{RISK[d.risk_profile]}</div></div>
+            <div className="meta" style={{ maxWidth: '34ch' }}>{t('Stocks must be in the top {floor}% of EGX30 by liquidity and at or below the {cap} ATR percentile.', { floor, cap: ord(cap) })}</div>
           </div>
           {raised && (
             <label className="row" style={{ gap: 10, fontSize: 14 }}>
               <input type="checkbox" id="rv-disc" checked={ack} onChange={(e) => setAck(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--ink)' }} />
-              I understand a higher risk profile allows more volatile stocks than my answers suggested.
+              {t('I understand a higher risk profile allows more volatile stocks than my answers suggested.')}
             </label>
           )}
           <hr className="divider" />
-          <div><h2 className="h2">Sectors and exclusions</h2><p className="meta">If you pick preferred sectors, only those sectors are evaluated. Excluded sectors and tickers are always blocked before scoring.</p></div>
-          <SectorChips label="Preferred sectors" name="preferred_sectors" options={SECTORS} value={d.preferred_sectors ?? []} onChange={(v) => set('preferred_sectors', v)} />
-          <SectorChips label="Excluded sectors" name="excluded_sectors" negative options={SECTORS} value={d.excluded_sectors ?? []} onChange={(v) => set('excluded_sectors', v)}
-            error={both.length ? `${both.join(', ')} can’t be both preferred and excluded.` : undefined} />
-          <div className="field"><label htmlFor="rv-tickers">Excluded tickers</label>
-            <input className="input" id="rv-tickers" placeholder="For example ABUK, ORAS" value={tickers} onChange={(e) => setTickers(e.target.value)} aria-invalid={badTickers.length > 0} />
-            <span className="hint">EGX codes, separated by commas.</span>
-            {badTickers.length > 0 && <span className="err">{badTickers.join(', ')} doesn’t look like an EGX code.</span>}
+          <div><h2 className="h2">{t('Sectors and exclusions')}</h2><p className="meta">{t('If you pick preferred sectors, only those sectors are evaluated. Excluded sectors and tickers are always blocked before scoring.')}</p></div>
+          <SectorChips label={t('Preferred sectors')} name="preferred_sectors" options={SECTORS} value={d.preferred_sectors ?? []} onChange={(v) => set('preferred_sectors', v)} />
+          <SectorChips label={t('Excluded sectors')} name="excluded_sectors" negative options={SECTORS} value={d.excluded_sectors ?? []} onChange={(v) => set('excluded_sectors', v)}
+            error={both.length ? t('{list} can’t be both preferred and excluded.', { list: both.map(sectorName).join('، ') }) : undefined} />
+          <div className="field"><label htmlFor="rv-tickers">{t('Excluded tickers')}</label>
+            <input className="input" id="rv-tickers" dir="ltr" placeholder={t('For example ABUK, ORAS')} value={tickers} onChange={(e) => setTickers(e.target.value)} aria-invalid={badTickers.length > 0} />
+            <span className="hint">{t('EGX codes, separated by commas.')}</span>
+            {badTickers.length > 0 && <span className="err">{t('{list} doesn’t look like an EGX code.', { list: badTickers.join(', ') })}</span>}
           </div>
         </form>
         <aside className="stack" style={{ gap: 'var(--gap)', position: 'sticky', top: 120 }}>
           <section className="card">
-            <div className="cardhead" style={{ marginBottom: 16 }}><div><h2 className="h2">{title}</h2><p className="meta">From the interviewer · updates as you edit</p></div></div>
+            <div className="cardhead" style={{ marginBottom: 16 }}><div><h2 className="h2">{title}</h2><p className="meta">{t('From the interviewer · updates as you edit')}</p></div></div>
             <p className="ar" style={{ fontSize: 16.5 }}>{arSummary({ ...d, excluded_tickers: tickerList })}</p>
             <p className="ar meta" style={{ marginTop: 10 }}>{impact}</p>
           </section>
-          <Notice tone="acc">Confirming creates a new profile version and logs it in your audit history. Learned preferences can never change your risk settings on their own.</Notice>
-          <button className="btn primary lg block" id="rv-confirm" onClick={confirmProfile} disabled={busy} aria-busy={busy}><Icon name="check" />Confirm profile</button>
+          <Notice tone="acc">{t('Confirming creates a new profile version and logs it in your audit history. Learned preferences can never change your risk settings on their own.')}</Notice>
+          <button className="btn primary lg block" id="rv-confirm" onClick={confirmProfile} disabled={busy} aria-busy={busy}><Icon name="check" />{t('Confirm profile')}</button>
         </aside>
       </div>
     </>

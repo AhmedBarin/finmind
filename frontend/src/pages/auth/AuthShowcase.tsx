@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { t, tx } from '../../lib/i18n';
 
 interface ShowcaseStock {
   ticker: string;
@@ -237,14 +238,14 @@ export function AuthShowcase({ pointer }: { pointer: { x: number; y: number } })
           }}
         >
           <div className="auth-card-head">
-            <span className="auth-live"><i />Sample · {stock.symbol}</span>
+            <span className="auth-live"><i />{t('Sample')} · {stock.symbol}</span>
             <div className="auth-card-meta">
-              <span className="auth-price num">{stock.price} EGP <em>{stock.change}</em></span>
-              <span className="auth-tag">Score {stock.score} · {stock.setup}</span>
+              <span className="auth-price num">{stock.price} {t('EGP')} <em>{stock.change}</em></span>
+              <span className="auth-tag">{t('Score {v}', { v: stock.score })} · {tx(stock.setup)}</span>
             </div>
           </div>
 
-          <div className="auth-chart" key={stock.ticker}>
+          <div className="auth-chart" key={stock.ticker} dir="ltr">
             <div className="auth-scan" />
             <svg viewBox="0 0 360 110" preserveAspectRatio="none">
               <defs>
@@ -282,13 +283,13 @@ export function AuthShowcase({ pointer }: { pointer: { x: number; y: number } })
           <div className="auth-pills">
             {GATES.map((label, idx) => (
               <span key={label} className={`apill ${idx <= gateStep ? 'done' : ''} ${idx === gateStep ? 'scan' : ''}`}>
-                <i>{idx <= gateStep ? '✓' : '•'}</i>{label}
+                <i>{idx <= gateStep ? '✓' : '•'}</i>{t(label)}
               </span>
             ))}
           </div>
         </div>
 
-        <div className="auth-ticker-track">
+        <div className="auth-ticker-track" dir="ltr">
           <div className="auth-ticker-row">
             {TICKER_STRIP.map((item, idx) => (
               <span key={`${item.symbol}-${idx}`} className={item.symbol === stock.symbol ? 'on' : ''}>
