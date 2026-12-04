@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
 from app.db.session import SessionLocal
-from app.monitoring.dependencies import get_current_user_id
+from app.monitoring.dependencies import get_current_user_id, ticker_filter
 from app.monitoring.models.alert import Alert
 from app.monitoring.schemas.alerts import AlertAcknowledgeResponse, AlertResponse
 
@@ -30,7 +30,7 @@ async def list_alerts(
         stmt = select(Alert).where(Alert.user_id == user_id)
 
         if ticker is not None:
-            stmt = stmt.where(Alert.ticker == ticker)
+            stmt = stmt.where(Alert.ticker.in_(ticker_filter(ticker)))
         if unacknowledged_only:
             stmt = stmt.where(Alert.acknowledged_at.is_(None))
 
@@ -38,6 +38,21 @@ async def list_alerts(
         result = await session.execute(stmt)
         alerts = result.scalars().all()
         return [AlertResponse.model_validate(a) for a in alerts]
+
+
+@router.get("/{alert_id}", response_model=AlertResponse)
+async def get_alert(
+    alert_id: UUID,
+    user_id: Annotated[UUID, Depends(get_current_user_id)],
+) -> AlertResponse:
+    """One alert with its full evidence (owner only)."""
+    async with SessionLocal() as session:
+        alert = await session.scalar(
+            select(Alert).where(Alert.id == alert_id, Alert.user_id == user_id)
+        )
+        if alert is None:
+            raise HTTPException(status_code=404, detail="Alert not found")
+        return AlertResponse.model_validate(alert)
 
 
 @router.post(

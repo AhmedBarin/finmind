@@ -135,6 +135,29 @@ Checked in Phase 6: 729 backend tests pass (2 e2e skips); frontend typecheck, li
 
 New open item O-16: Mubasher ingestion needs Playwright's Chromium (`playwright install chromium`), which isn't installed here and isn't mentioned in the setup docs.
 
+## Phase 7: Monitoring and alerts
+
+| ID | Severity | Finding | Root cause | Status |
+|----|----------|---------|------------|--------|
+| P7-1 | high | Editing a rule's settings in the UI (for example an RSI rule turned into a setup-score rule) could fire a false alert on the next run. Seen live: after the edit the rule's "previous score" was RSI 60.4, so the next run would have reported a 14-point score drop that never happened. A moving-average rule edited from SMA 20 to SMA 50 could likewise report a crossover from the old average's side | The rule's saved state (last value, which side of the average the price was on) was kept when its parameters changed | fixed: changing the parameters or type clears the saved state, so the next run starts fresh. Saving the same parameters (a rename) keeps it |
+| P7-2 | medium | Volatility rules from the UI never fired. The form said "ATR percentile above", with 75 as the default and "up to 100" as the hint | The backend compares ATR as a % of the closing price, which is about 2–5% for EGX30 stocks (TMGH 3.3% today) | fixed: the form and rule text say "ATR above 4% of price", default 4, with a hint about typical values |
+| P7-3 | medium | A rule on a bare ticker (`COMI`, as the API, chat or a script would send) was saved as-is and skipped by every run, because prices and snapshots are stored as `COMI.CA`. The rules and alerts `?ticker=` filters had the same mismatch (`TMGH` found nothing) | The ticker was stored and compared without normalisation | fixed: tickers are normalised on create (`comi` → `COMI.CA`, malformed → 422), both filters accept either form, and the runner also reads data for rules saved before this fix |
+| P7-4 | medium | Alert severity ignored the rule's direction: RSI 60 on a "below 99" rule (39 points past) was INFO, and every "below" RSI rule was capped at INFO | Severity divided the value by the threshold, which only means something for "above" rules | fixed (from `377ddef`): severity is measured per rule type (RSI points past the threshold in the rule's direction, ATR % over its threshold, score move over its threshold, MA cross below = warning) |
+| P7-5 | medium | Running a cycle twice on the same data (a second "Run now", or a holiday where the last bar is fetched again) re-checked every rule and repeated its alert once the cooldown ended, on old data | Freshness looks at when a row was written, and the market-data job rewrites the last bar on every fetch, so old data looks fresh | fixed: each rule remembers the data date it was last checked on and skips (counted as "skipped") until a new session's data arrives |
+| P7-6 | medium | A database error while evaluating one rule aborted the whole cycle: every later rule failed and the run record could not be saved | All rules shared one transaction with no savepoints | fixed: each rule runs in its own savepoint; a failing rule counts as errored and the rest carry on |
+| P7-7 | low | A second "Run now" while a cycle was running returned 202 but did nothing (the advisory lock skipped it silently) | The route never checked for a running cycle | fixed (from `377ddef`): 409 "A monitoring run is already running" |
+| P7-8 | low | Acknowledging an alert didn't end its cooldown (spec 5.4) | The cooldown check counted acknowledged alerts | fixed (from `377ddef`): only unacknowledged alerts hold the cooldown; the daily unique index still allows one alert per rule per day |
+| P7-9 | low | `ma_period` accepted any number (30 was silently evaluated against SMA 50) and the cooldown had no upper limit (a 10-year cooldown was accepted) | No validation | fixed (from `377ddef`): `ma_period` must be 20 or 50; cooldown is capped at one week |
+| P7-10 | low | `GET /alerts/{id}` returned 404 for every alert | The route didn't exist | fixed (from `377ddef`): returns one alert with its evidence, owner only |
+
+O-9 (unused `schedule_cron` setting) is fixed: the setting is removed, and the scheduler docstring now gives the real time (16:30, an hour after the 15:30 market-data job).
+
+From `377ddef`: brought over severity (P7-4), the 409 (P7-7), the cooldown fix (P7-8), validation (P7-9), the alert read route (P7-10) and ticker normalisation (P7-3). Not brought over: making rule parameters immutable (spec 5.6). The UI's edit drawer changes parameters, and clearing the state (P7-1) fixes the actual harm; each alert keeps its own evidence and threshold, so the audit trail stays intact. Also not brought over: switching the admin routes to `INTERNAL_API_TOKEN`. The Admin page uses them with an admin account, which Phase 2 already checks.
+
+Reviewed and fine: every rule and alert route checks the owner (another user gets 404 on get, edit, delete and acknowledge); acknowledging twice gives 409; only admins can run a cycle or list runs (an investor gets 403); stale tickers are skipped, never alerted; the advisory lock stops the scheduler and a manual run overlapping; the scheduler starts once (Phase 1); rules and alerts are removed with the account (Phase 2).
+
+Checked in Phase 7: 738 backend tests pass (2 e2e skips); frontend typecheck, lint, 25 tests and build pass. Every new test was run against the old code first and failed. Live: created rules through the API as an investor and ran cycles as an admin (before the fixes: the bare-ticker rule was skipped, the 10-year cooldown and SMA 30 were accepted, the "below 99" alert was INFO, the second trigger returned 202, the rule edit kept RSI 60.4 as its state; after: all as described above, and the second run on the same data skipped all 4 rules). In the browser: created a volatility rule (new wording), edited it into an RSI rule, and deleted it.
+
 ## Open items for later phases
 
 | ID | Severity | Finding | Phase |
@@ -142,7 +165,6 @@ New open item O-16: Mubasher ingestion needs Playwright's Chromium (`playwright 
 | O-5 | low | The login page hero shows hard-coded tickers and prices (COMI 124.25, etc.); confirm it's meant as decoration | 9 |
 | O-6 | low | `/favicon.ico` returns 404 | 9 |
 | O-8 | low | When Google sign-in isn't configured, the login page tells end users to edit `.env` and restart the backend | 9 |
-| O-9 | low | `MonitoringSettings.schedule_cron` (`30 15 * * 0-4`) is never used and contradicts the real 16:30 schedule | 7 |
 | O-10 | low | The stale check still uses a weekday calendar, so for a day or two after a multi-day holiday (e.g. Eid) a ticker can show as stale. A proper fix needs the official EGX holiday list (the verified-calendar tables exist but are empty) | 10 |
 | O-11 | low | No check that each day's prices make sense (open or close outside the day's low–high range); ETEL on 16 Feb 2026 has open 112.98 above high 110.50 | 10 |
 | O-12 | low | The Groq interview extractor uses `INVESTOR_LLM_TIMEOUT_SECONDS` (180 s, sized for local Ollama), so a stuck Groq call can hold an interview turn for 3 minutes | 9 |

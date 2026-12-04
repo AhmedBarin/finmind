@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.core.config import settings
 from app.core.security import bearer, decode_access_token
+from app.core.tickers import normalize_egx_ticker
 from app.db.session import get_session
 
 
@@ -82,3 +83,12 @@ async def require_admin(
     if user is None or user.role != ADMIN_ROLE:
         raise HTTPException(status_code=403, detail="Admin access required")
     return user_id
+
+
+def ticker_filter(ticker: str) -> tuple[str, ...]:
+    """Values a ``?ticker=`` filter matches: ``COMI`` finds rows stored as ``COMI.CA``."""
+    raw = ticker.strip().upper()
+    try:
+        return (raw, normalize_egx_ticker(raw))
+    except ValueError:
+        return (raw,)

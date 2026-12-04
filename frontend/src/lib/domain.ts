@@ -154,7 +154,7 @@ export function gatesFor(r: RecommendationResult, profile: Profile | null | unde
 export const RULE_KINDS: Record<Rule['rule_type'], [string, string]> = {
   rsi_threshold: ['RSI threshold', 'RSI (14) goes above or below a level'],
   price_ma_cross: ['Price crosses moving average', 'Close crosses SMA 20 or SMA 50'],
-  volatility_threshold: ['Volatility threshold', 'ATR percentile rises above a level'],
+  volatility_threshold: ['Volatility threshold', 'ATR (14) as a % of the price rises above a level'],
   score_change: ['Setup score change', 'Setup score moves by a number of points'],
 };
 export function ruleText(r: { rule_type: Rule['rule_type']; parameters: Record<string, unknown> }): string {
@@ -162,7 +162,7 @@ export function ruleText(r: { rule_type: Rule['rule_type']; parameters: Record<s
   switch (r.rule_type) {
     case 'rsi_threshold': return `RSI (14) ${p.direction} ${p.threshold}`;
     case 'price_ma_cross': return `Price crosses ${p.direction} SMA ${p.ma_period}`;
-    case 'volatility_threshold': return `ATR percentile above ${p.atr_pct_threshold}`;
+    case 'volatility_threshold': return `ATR above ${p.atr_pct_threshold}% of price`;
     case 'score_change': return `Setup score ${p.direction === 'below' ? 'falls' : p.direction === 'above' ? 'rises' : 'moves'} by ${p.delta_threshold}+`;
   }
 }

@@ -63,7 +63,7 @@ class TestRulesRouter:
             assert resp.status_code == 201
             data = resp.json()
             assert data["name"] == "RSI Alert"
-            assert data["ticker"] == "AAPL"
+            assert data["ticker"] == "AAPL.CA"  # normalised like market data
             assert data["rule_type"] == "rsi_threshold"
             assert data["is_active"] is True
             rule_id = data["id"]
@@ -96,15 +96,15 @@ class TestRulesRouter:
             resp = await client.get("/rules", headers=_headers())
             assert resp.status_code == 200
             tickers = {r["ticker"] for r in resp.json()}
-            assert "AAPL" in tickers
-            assert "MSFT" in tickers
+            assert "AAPL.CA" in tickers
+            assert "MSFT.CA" in tickers
 
             # Filter by ticker
             resp_filtered = await client.get(
                 "/rules", params={"ticker": "AAPL"}, headers=_headers()
             )
             assert resp_filtered.status_code == 200
-            assert all(r["ticker"] == "AAPL" for r in resp_filtered.json())
+            assert {r["ticker"] for r in resp_filtered.json()} == {"AAPL.CA"}  # bare filter finds .CA
 
         # Cleanup
         async with SessionLocal() as session, session.begin():

@@ -1,7 +1,8 @@
 """APScheduler background hook for the monitoring service.
 
 Schedules ``run_monitoring_cycle`` to run on EGX trading days
-(Sunday–Thursday) at 15:30 Cairo time — shortly after market close.
+(Sunday–Thursday) at 16:30 Cairo time, an hour after the 15:30 market-data
+job has stored the session's prices and technical snapshots.
 """
 
 from __future__ import annotations

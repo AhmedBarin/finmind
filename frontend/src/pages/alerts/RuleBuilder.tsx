@@ -33,7 +33,7 @@ export function RuleBuilder({ rule, stocks, onDone, onError }: { rule?: Rule; st
   const pickKind = (k: RuleType) => {
     setKind(k);
     setError(null);
-    if (!rule || rule.rule_type !== k) setValue(k === 'rsi_threshold' ? '70' : k === 'volatility_threshold' ? '75' : '10');
+    if (!rule || rule.rule_type !== k) setValue(k === 'rsi_threshold' ? '70' : k === 'volatility_threshold' ? '4' : '10');
   };
 
   async function submit(e: FormEvent) {
@@ -42,7 +42,7 @@ export function RuleBuilder({ rule, stocks, onDone, onError }: { rule?: Rule; st
     let params: RuleParams;
     if (kind === 'rsi_threshold') { if (!(v > 0 && v < 100)) return setError('Enter a number between 0 and 100, for example 70.'); params = { rule_type: kind, threshold: v, direction: dir }; }
     else if (kind === 'price_ma_cross') params = { rule_type: kind, ma_period: ma, direction: dir };
-    else if (kind === 'volatility_threshold') { if (!(v > 0 && v <= 100)) return setError('Enter a percentile greater than 0 and up to 100.'); params = { rule_type: kind, atr_pct_threshold: v }; }
+    else if (kind === 'volatility_threshold') { if (!(v > 0 && v <= 100)) return setError('Enter a percentage greater than 0 and up to 100, for example 4.'); params = { rule_type: kind, atr_pct_threshold: v }; }
     else { if (!(v > 0)) return setError('Enter a number of points greater than 0.'); params = { rule_type: kind, delta_threshold: v, direction: scoreDir === 'any' ? null : scoreDir }; }
     const name = `${symbolOf(ticker)} · ${ruleText({ rule_type: kind, parameters: params as unknown as Record<string, unknown> })}`;
     setBusy(true);
@@ -76,9 +76,9 @@ export function RuleBuilder({ rule, stocks, onDone, onError }: { rule?: Rule; st
       </div>
       {kind === 'price_ma_cross' && <Seg id="rb-ma" label="Moving average" value={ma} options={[[20, 'SMA 20'], [50, 'SMA 50']]} onChange={setMa} />}
       {needsValue && (
-        <div className="field"><label htmlFor="rb-v">{kind === 'rsi_threshold' ? 'RSI threshold' : kind === 'volatility_threshold' ? 'ATR percentile above' : 'Change of at least (points)'}</label>
+        <div className="field"><label htmlFor="rb-v">{kind === 'rsi_threshold' ? 'RSI threshold' : kind === 'volatility_threshold' ? 'ATR above (% of price)' : 'Change of at least (points)'}</label>
           <input className="input" id="rb-v" inputMode="decimal" value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} aria-invalid={!!error} />
-          <span className="hint">{kind === 'rsi_threshold' ? 'Between 0 and 100, for example 70.' : kind === 'volatility_threshold' ? 'Greater than 0, up to 100.' : 'Setup score change between two sessions.'}</span>
+          <span className="hint">{kind === 'rsi_threshold' ? 'Between 0 and 100, for example 70.' : kind === 'volatility_threshold' ? 'Average daily range as a % of the closing price. EGX30 stocks are usually 2–5%.' : 'Setup score change between two sessions.'}</span>
           {error && <span className="err">{error}</span>}
         </div>
       )}

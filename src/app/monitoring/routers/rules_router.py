@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 
 from app.db.session import SessionLocal
-from app.monitoring.dependencies import get_current_user_id
+from app.monitoring.dependencies import get_current_user_id, ticker_filter
 from app.monitoring.models.monitoring_rule import MonitoringRule
 from app.monitoring.repositories import rule_repository
 from app.monitoring.schemas.rules import (
@@ -62,7 +62,7 @@ async def list_rules(
             MonitoringRule.is_active.is_(True),
         )
         if ticker is not None:
-            stmt = stmt.where(MonitoringRule.ticker == ticker)
+            stmt = stmt.where(MonitoringRule.ticker.in_(ticker_filter(ticker)))
         stmt = stmt.order_by(MonitoringRule.created_at.desc())
         result = await session.execute(stmt)
         rules = result.scalars().all()

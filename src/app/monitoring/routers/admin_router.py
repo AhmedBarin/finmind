@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
 from app.db.session import SessionLocal
@@ -24,7 +24,10 @@ _background_runs: set[asyncio.Task] = set()
 
 @router.post("/run", status_code=202)
 async def trigger_run() -> dict[str, str]:
-    """Trigger a monitoring cycle in the background."""
+    """Trigger a monitoring cycle in the background (409 while one is running)."""
+    if any(not task.done() for task in _background_runs):
+        # The advisory lock would skip the second cycle silently; say so.
+        raise HTTPException(status_code=409, detail="A monitoring run is already running")
     task = asyncio.create_task(run_monitoring_cycle(SessionLocal))
     _background_runs.add(task)
     task.add_done_callback(_background_runs.discard)

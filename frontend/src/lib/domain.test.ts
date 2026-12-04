@@ -70,3 +70,11 @@ describe('isFresh', () => {
     expect(isFresh({ sessions_behind: null })).toBe(false);
   });
 });
+
+describe('volatility rule wording', () => {
+  it('describes ATR as a % of price, which is what the backend compares', () => {
+    // It said "ATR percentile above 75": a percentile, so users picked 75 and the
+    // rule never fired (EGX30 ATR is usually 2–5% of the price).
+    expect(ruleText({ rule_type: 'volatility_threshold', parameters: { atr_pct_threshold: 4 } })).toBe('ATR above 4% of price');
+  });
+});

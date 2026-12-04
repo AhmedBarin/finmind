@@ -145,7 +145,7 @@ class TestAlertService:
             assert alert is not None
             assert alert.rule_id == rule.id
             assert alert.ticker == "AAPL"
-            assert alert.severity == "INFO"  # 75/70 ≈ 1.07, below 1.5
+            assert alert.severity == "WARNING"  # RSI 75 is 5 points past "above 70"
             assert alert.reason == "RSI 75 is above threshold 70"
 
             await session.rollback()
