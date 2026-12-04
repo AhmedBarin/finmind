@@ -96,6 +96,12 @@ export function AppShell() {
   const [pal, setPal] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // The sidebar's own account menu opens upward from the name at its foot.
+  // It lives outside the sidebar, which clips overflow, and is placed from
+  // the trigger's position when it opens.
+  const [sideMenu, setSideMenu] = useState<{ bottom: number; start: number; width: number } | null>(null);
+  const sideFootRef = useRef<HTMLButtonElement>(null);
+  const sideMenuRef = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const loc = useLocation();
   const unread = (alerts.data ?? []).filter((a) => !a.acknowledged_at).length;
@@ -107,7 +113,7 @@ export function AppShell() {
     const onKey = (e: KeyboardEvent) => {
       const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement as HTMLElement | null)?.tagName ?? '');
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal((p) => !p); }
-      else if (e.key === 'Escape') { setPal(false); setMenu(false); }
+      else if (e.key === 'Escape') { setPal(false); setMenu(false); setSideMenu(null); }
       else if (e.key === '[' && !typing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); rail.toggle(); }
     };
     const onScroll = () => setScrolled(scrollY > 8);
@@ -123,7 +129,33 @@ export function AppShell() {
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [menu]);
-  useEffect(() => { setMenu(false); setPal(false); scrollTo({ top: 0 }); }, [loc.pathname]);
+  useEffect(() => {
+    if (!sideMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!sideMenuRef.current?.contains(target) && !sideFootRef.current?.contains(target)) setSideMenu(null);
+    };
+    const close = () => setSideMenu(null);
+    document.addEventListener('pointerdown', onPointerDown);
+    addEventListener('resize', close);
+    return () => { document.removeEventListener('pointerdown', onPointerDown); removeEventListener('resize', close); };
+  }, [sideMenu]);
+  useEffect(() => { setMenu(false); setSideMenu(null); setPal(false); scrollTo({ top: 0 }); }, [loc.pathname]);
+  const toggleSideMenu = () => {
+    if (sideMenu) { setSideMenu(null); return; }
+    const r = sideFootRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const rtl = document.documentElement.dir === 'rtl';
+    setMenu(false);
+    setSideMenu({ bottom: innerHeight - r.top + 8, start: rtl ? innerWidth - r.right : r.left, width: Math.max(r.width, 220) });
+  };
+  const accountItems = (close: () => void) => <>
+    <div className="who"><b>{user?.full_name}</b>{user?.email}</div><hr />
+    <Link to="/profile" onClick={close}><Icon name="user" />{t('Profile')}</Link>
+    <Link to="/preferences" onClick={close}><Icon name="sliders" />{t('Preferences')}</Link>
+    <button type="button" lang={lang.locale === 'ar' ? 'en' : 'ar'} onClick={() => { close(); lang.set(lang.locale === 'ar' ? 'en' : 'ar'); }}><Icon name="globe" />{lang.locale === 'ar' ? 'English' : 'العربية'}</button><hr />
+    <button type="button" onClick={() => { close(); signOut(); }}><Icon name="out" />{t('Sign out')}</button>
+  </>;
 
   const m = market.data;
   const fresh = m ? m.stocks.filter((s) => s.sessions_behind === 0).length : 0;
@@ -133,7 +165,7 @@ export function AppShell() {
     <>
       <div className="ambient" aria-hidden="true" />
       <div className={`app${rail.open ? ' rail-open' : ''}`} data-shell="app">
-        <aside className="side" aria-label={t('Main navigation')}>
+        <aside className={`side${sideMenu ? ' keep' : ''}`} aria-label={t('Main navigation')}>
           <div className="brand"><Logo /><Wordmark />
             <button className="iconbtn railpin" onClick={rail.toggle} aria-pressed={rail.open} aria-label={rail.open ? t('Collapse sidebar ([)') : t('Keep sidebar open ([)')}><Icon name="pin" /></button>
           </div>
@@ -143,11 +175,16 @@ export function AppShell() {
               {items.map((i) => <NavEntry key={i[0]} item={i} unread={unread} />)}
             </div>
           ))}
-          <div className="side-foot">
+          <button type="button" className="side-foot" ref={sideFootRef} aria-haspopup="true" aria-expanded={!!sideMenu} onClick={toggleSideMenu}>
             <span className="avatar">{initials(user)}</span>
             <div><b>{user?.full_name || user?.email}</b><span>{profile ? t('Profile v{v} · {risk}', { v: profile.profile_version, risk: RISK[profile.risk_profile] }) : t('Profile not confirmed')}</span></div>
-          </div>
+          </button>
         </aside>
+        {sideMenu && (
+          <div className="menu side-menu" ref={sideMenuRef} style={{ bottom: sideMenu.bottom, insetInlineStart: sideMenu.start, width: sideMenu.width }}>
+            {accountItems(() => setSideMenu(null))}
+          </div>
+        )}
         <div className="main">
           <header className={`topbar${scrolled ? ' scrolled' : ''}`}>
             <div className="crumbs"><Crumbs items={crumbs} /></div>
@@ -167,14 +204,8 @@ export function AppShell() {
             </button>
             <Link className="iconbtn" to="/alerts" aria-label={t('Alerts')}><Icon name="bell" />{profile && unread > 0 && <span className="badge" key={unread}>{unread}</span>}</Link>
             <div className="rel" ref={menuRef}>
-              <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label={t('Account menu')} onClick={() => setMenu((v) => !v)}>{initials(user)}</button>
-              <div className="menu" hidden={!menu}>
-                <div className="who"><b>{user?.full_name}</b>{user?.email}</div><hr />
-                <Link to="/profile" onClick={() => setMenu(false)}><Icon name="user" />{t('Profile')}</Link>
-                <Link to="/preferences" onClick={() => setMenu(false)}><Icon name="sliders" />{t('Preferences')}</Link>
-                <button type="button" lang={lang.locale === 'ar' ? 'en' : 'ar'} onClick={() => { setMenu(false); lang.set(lang.locale === 'ar' ? 'en' : 'ar'); }}><Icon name="globe" />{lang.locale === 'ar' ? 'English' : 'العربية'}</button><hr />
-                <button type="button" onClick={() => { setMenu(false); signOut(); }}><Icon name="out" />{t('Sign out')}</button>
-              </div>
+              <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label={t('Account menu')} onClick={() => { setSideMenu(null); setMenu((v) => !v); }}>{initials(user)}</button>
+              <div className="menu" hidden={!menu}>{accountItems(() => setMenu(false))}</div>
             </div>
           </header>
           <main className="page" tabIndex={-1}><CrumbCtx.Provider value={setCrumbs}><Outlet /></CrumbCtx.Provider></main>

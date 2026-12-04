@@ -99,6 +99,15 @@ svg.i{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .side-foot b{display:block;color:var(--side-hi);font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-foot span{font-size:12px;color:var(--side-muted)}
 .side-foot>div{min-width:0}
+/* the name at the sidebar's foot opens the account menu */
+button.side-foot{width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--side-line);border-radius:0;padding-bottom:4px;cursor:pointer}
+button.side-foot>div{flex:1}
+button.side-foot .avatar{transition:box-shadow .25s var(--ease-out,ease)}
+button.side-foot:hover .avatar,button.side-foot[aria-expanded="true"] .avatar{box-shadow:0 0 0 3px var(--side-line)}
+button.side-foot:hover b,button.side-foot[aria-expanded="true"] b{color:#fff}
+.app .menu.side-menu{position:fixed;top:auto;inset-inline-end:auto;z-index:80;transform-origin:bottom left;animation:menuUp .22s var(--ease-expo,ease)}
+[dir=rtl] .app .menu.side-menu{transform-origin:bottom right}
+@keyframes menuUp{from{opacity:0;transform:translateY(6px) scale(.97)}}
 
 /* topbar */
 .topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:25;height:72px;display:flex;align-items:center;gap:16px;padding:0 32px;margin-top:16px;
@@ -620,24 +629,24 @@ kbd{font:600 11px var(--font-ui);padding:4px 8px;border-radius:8px;background:va
 @media (max-width:759px){.app[data-shell="app"]>.main{grid-column:auto}}
 .side{position:fixed;left:max(16px,env(safe-area-inset-left,0px));top:50%;translate:0 -50%;height:auto;max-height:calc(100vh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));margin:0;
   width:64px;border-radius:32px;padding:14px 8px;gap:4px;align-items:center;transition:width .22s cubic-bezier(.2,.7,.2,1),border-radius .22s,padding .22s;z-index:45}
-.app.rail-open .side,.side:hover,.side:has(:focus-visible){width:256px;border-radius:var(--r-xl);padding:20px 14px 14px;align-items:stretch}
+.app.rail-open .side,.side:hover,.side:has(:focus-visible),.side.keep{width:256px;border-radius:var(--r-xl);padding:20px 14px 14px;align-items:stretch}
 .app.rail-open .side{top:16px;translate:none;height:calc(100vh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
 .brand{position:relative;width:100%}
 .railpin{position:absolute;inset-inline-end:0;top:-4px;width:34px;height:34px;color:var(--side-ink);display:none}
 .railpin:hover{background:var(--side-hover)}
 .railpin[aria-pressed="true"]{color:var(--accent-2)}
 .railpin svg.i{width:18px;height:18px}
-.app.rail-open .railpin,.side:hover .railpin,.side:has(:focus-visible) .railpin{display:grid}
+.app.rail-open .railpin,.side:hover .railpin,.side:has(:focus-visible) .railpin,.side.keep .railpin{display:grid}
 /* collapsed look: icons only */
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) :is(.wm,.lbl,.lock,.side-foot>div){display:none}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .brand{padding:4px 0 14px;justify-content:center;margin-bottom:4px}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .navlabel{font-size:0;padding:0;height:1px;width:28px;background:var(--side-line);margin:8px auto;flex:none}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .navlabel:first-of-type{display:none}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .nav{width:48px;height:48px;padding:0;justify-content:center;border-radius:16px}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .nav[aria-current="page"]{background:var(--accent-2);color:#14171a}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .nav[aria-current="page"]::before{display:none}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .nav .count{position:absolute;top:3px;inset-inline-end:2px;min-width:17px;height:17px;font-size:10px;padding:0 4px;margin:0}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .side-foot{padding:12px 0 2px;justify-content:center;width:100%}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) :is(.wm,.lbl,.lock,.side-foot>div){display:none}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .brand{padding:4px 0 14px;justify-content:center;margin-bottom:4px}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .navlabel{font-size:0;padding:0;height:1px;width:28px;background:var(--side-line);margin:8px auto;flex:none}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .navlabel:first-of-type{display:none}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .nav{width:48px;height:48px;padding:0;justify-content:center;border-radius:16px}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .nav[aria-current="page"]{background:var(--accent-2);color:#14171a}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .nav[aria-current="page"]::before{display:none}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .nav .count{position:absolute;top:3px;inset-inline-end:2px;min-width:17px;height:17px;font-size:10px;padding:0 4px;margin:0}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .side-foot{padding:12px 0 2px;justify-content:center;width:100%}
 .side .nav,.side .navlabel{flex:none}
 .side .lbl,.side .wm{white-space:nowrap}
 
@@ -887,7 +896,7 @@ kbd{font:600 11px var(--font-ui);padding:4px 8px;border-radius:8px;background:va
 .nav-hl{display:none}
 .side .nav-hl{display:block;position:absolute;inset-inline-start:-14px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--accent-2);box-shadow:0 0 12px var(--accent-2);view-transition-name:nav-hl}
 .side .nav[aria-current="page"]::before{content:none}
-.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .nav-hl{display:none}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)):not(.keep) .nav-hl{display:none}
 .tab[aria-current="page"]::after{content:none}
 .tab-hl{position:absolute;inset-inline:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent);view-transition-name:tab-hl}
 .tab{transition:color var(--dur-1)}

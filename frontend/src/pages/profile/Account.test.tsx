@@ -116,6 +116,25 @@ describe('Account menu and Preferences', () => {
     await waitFor(() => expect(auth.token).toBeNull());
   });
 
+  it('the name at the foot of the sidebar opens the same account menu', async () => {
+    renderWithShell('/preferences');
+    await screen.findByDisplayValue('Kareem');
+
+    const foot = screen.getByRole('button', { name: /Kareem/ });
+    expect(foot).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(foot);
+    expect(foot).toHaveAttribute('aria-expanded', 'true');
+    const menu = document.querySelector('.side-menu') as HTMLElement;
+    expect(within(menu).getByRole('link', { name: 'Preferences' })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('link', { name: 'Profile' }));
+    expect(await screen.findByText('Profile Page')).toBeInTheDocument();
+    expect(document.querySelector('.side-menu')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Kareem/ }));
+    fireEvent.click(within(document.querySelector('.side-menu') as HTMLElement).getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(auth.token).toBeNull());
+  });
+
   it('updates name and deletes account after confirmation', async () => {
     renderWithShell('/preferences');
     const nameInput = await screen.findByDisplayValue('Kareem');
