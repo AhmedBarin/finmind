@@ -90,6 +90,17 @@ available from Yahoo Finance; its EODHD fallback requires a valid
 `EODHD_API_TOKEN` in `.env`. If a ticker has no saved prices, the shared scraper
 loads its full available history; later runs use the recent daily window.
 
+To manually backfill maximum available history for all EGX30 tickers, run from
+the repository root:
+
+```bash
+uv run python scripts/backfill_market_data.py
+```
+
+The command prints per-ticker row counts and fails when a provider returns no
+data. EODHD fallback requires `EODHD_API_TOKEN` in `.env` for tickers Yahoo
+cannot serve, including VLMR.CA.
+
 By default, recommendations require valid technical snapshots. For local
 exploration only, set `ALLOW_NON_VALID_RECOMMENDATION_DATA=true` in `.env` to
 evaluate flagged, stale, or short-history snapshots too. The response keeps

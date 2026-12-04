@@ -379,13 +379,18 @@ class FallbackPriceFetcher:
         try:
             fallback_result = await self._fallback.fetch(ticker, period=period)
         except Exception as fallback_error:
+            fallback_detail = (
+                str(fallback_error)
+                if isinstance(self._fallback, EodhdFetcher)
+                else type(fallback_error).__name__
+            )
             raise RuntimeError(
                 "All configured price providers failed "
                 f"(primary={primary_failure}, "
-                f"fallback={type(fallback_error).__name__})."
+                f"fallback={fallback_detail})."
             ) from None
-        if fallback_result.prices.empty and primary_failure != "empty response":
+        if fallback_result.prices.empty:
             raise RuntimeError(
-                "Primary provider failed and fallback returned no price rows."
+                "Both the primary and fallback providers returned no price rows."
             ) from None
         return fallback_result
