@@ -99,6 +99,11 @@ class OrchestratorState(TypedDict, total=False):
     last_alert_id: str | None
 
 
+def _clean_reply_text(text: str) -> str:
+    """Turn double-escaped newlines from JSON LLM outputs into real line breaks."""
+    return text.replace("\\r\\n", "\n").replace("\\n", "\n").strip()
+
+
 def _disclaimer_for(language: str) -> str:
     return ARABIC_RISK_DISCLAIMER if language == "ar" else ENGLISH_RISK_DISCLAIMER
 
@@ -149,24 +154,109 @@ def _filter_news_citations(news_payload: dict[str, Any], *, question: str, now: 
     return {**news_payload, "citations": citations[:5]}
 
 
+_REASON_HUMAN_AR: dict[str, str] = {
+    "trend": "الاتجاه العام وترتيب المتوسطات المتحركة يحتاجان إلى تحسّن أوضح.",
+    "momentum": "الزخم السعري الحالي ما زال ضعيفاً ويحتاج لتحسّن قبل التفكير في الدخول.",
+    "volume": "حجم التداول لم يعطِ تأكيداً قوياً بعد.",
+    "support_resistance": "السعر قريب نسبياً من المقاومة أو يحتاج إلى نقطة دعم أفضل.",
+    "volatility": "درجة التذبذب أعلى من مستوى المخاطرة المناسب لملفك الاستثماري.",
+    "extreme_volatility": "التذبذب مرتفع بشكل حاد ويحتاج للهدوء أولاً.",
+    "liquidity_rank_unavailable": "بيانات السيولة للسهم غير مكتملة حالياً.",
+    "volatility_percentile_unavailable": "بيانات مقارنة التذبذب غير مكتملة حالياً.",
+    "valid_snapshot_missing": "لا توجد بيانات فنية مكتملة للسهم في الوقت الحالي.",
+    "active_profile_missing": "ملفك الاستثماري غير مكتمل بعد، وهو ضروري لتخصيص التقييم لك.",
+    "stale_snapshot": "البيانات الفنية المتاحة قديمة نسبياً وتحتاج لتحديث.",
+    "insufficient_history": "التاريخ السعري المتاح غير كافٍ لتكوين صورة فنية كاملة.",
+    "flagged_snapshot": "توجد ملاحظة على جودة البيانات الفنية الحالية تستدعي الحذر.",
+    "sector_unavailable": "بيانات القطاع غير متوفرة حالياً لمطابقتها مع تفضيلاتك.",
+    "liquidity_below_profile_minimum": "سيولة السهم أقل من الحد الأدنى المناسب لملفك.",
+    "ticker_excluded": "هذا السهم مستبعد ضمن تفضيلات ملفك الاستثماري.",
+    "sector_restricted": "قطاع السهم خارج القطاعات المفضلة في ملفك الاستثماري.",
+    "trend_score_unavailable": "تقييم الاتجاه الفني غير متوفر حالياً.",
+    "momentum_score_unavailable": "تقييم الزخم الفني غير متوفر حالياً.",
+    "support_resistance_score_unavailable": "تقييم مستويات الدعم والمقاومة غير متوفر حالياً.",
+    "bearish_technical_trigger": "توجد إشارة فنية سلبية (هبوطية) حالياً تستدعي التريّث.",
+}
+
+_REASON_HUMAN_EN: dict[str, str] = {
+    "trend": "The price trend and moving-average alignment still need to improve.",
+    "momentum": "Momentum is not strong enough yet for a comfortable entry.",
+    "volume": "Trading volume has not confirmed the move yet.",
+    "support_resistance": "The price needs more room below resistance or a cleaner support level.",
+    "volatility": "Volatility is currently above your profile's comfort limit.",
+    "extreme_volatility": "Volatility is at an extreme level and needs to cool down first.",
+    "liquidity_rank_unavailable": "Liquidity ranking data is currently incomplete.",
+    "volatility_percentile_unavailable": "Volatility percentile data is currently incomplete.",
+    "valid_snapshot_missing": "A complete technical snapshot is not available right now.",
+    "active_profile_missing": "Your investor profile needs to be completed to personalize this view.",
+    "stale_snapshot": "The latest technical data is stale and needs a refresh.",
+    "insufficient_history": "There is not enough price history yet for a full technical view.",
+    "flagged_snapshot": "The latest technical snapshot has a data-quality flag, so extra caution is warranted.",
+    "sector_unavailable": "Company sector data is missing for profile matching.",
+    "liquidity_below_profile_minimum": "The stock's liquidity is below your profile's minimum.",
+    "ticker_excluded": "This stock is excluded by your investor profile.",
+    "sector_restricted": "This sector is outside your investor profile preferences.",
+    "trend_score_unavailable": "Trend scoring is currently unavailable.",
+    "momentum_score_unavailable": "Momentum scoring is currently unavailable.",
+    "support_resistance_score_unavailable": "Support/resistance scoring is currently unavailable.",
+    "bearish_technical_trigger": "A bearish technical signal is currently active, so patience makes sense.",
+}
+
+
 def _deterministic_rec_summary(recommendation: dict[str, Any], language: str) -> str:
-    ticker = recommendation.get("ticker", "")
-    decision = recommendation.get("decision", "NO_RECOMMENDATION")
-    confidence = recommendation.get("confidence", "Low")
+    ticker = str(recommendation.get("ticker", "")).removesuffix(".CA")
+    decision = str(recommendation.get("decision", "NO_RECOMMENDATION")).upper()
+    confidence = str(recommendation.get("confidence", "Low"))
     reasons = recommendation.get("reasons") or recommendation.get("watch_reasons") or []
-    what_changes = recommendation.get("what_would_change_it") or []
+
     if language == "ar":
-        parts = [f"النتيجة المسجلة لسهم {ticker}: {decision} (درجة الثقة: {confidence})."]
-        if reasons:
-            parts.append("الأسباب المسجلة: " + "، ".join(str(r) for r in reasons[:5]) + ".")
-        if what_changes:
-            parts.append("ما يغيّر النتيجة: " + " ".join(str(w) for w in what_changes[:3]))
+        conf_ar = {"High": "مرتفعة", "Medium": "متوسطة", "Low": "منخفضة"}.get(
+            confidence, confidence
+        )
+        openers = {
+            "BUY": f"بناءً على المعطيات الفنية وملفك الاستثماري، أرشّح النظر في سهم {ticker} كفرصة مناسبة حالياً (درجة الثقة: {conf_ar}).",
+            "WATCH": f"بناءً على الصورة الحالية لسهم {ticker}، أقترح وضعه تحت المراقبة والانتظار حتى تتضح الإشارات أكثر (درجة الثقة: {conf_ar}).",
+            "AVOID": f"بناءً على المعطيات الحالية لسهم {ticker}، أنصح حالياً بالتريّث وتجنّب الدخول في السهم في الوقت الراهن (درجة الثقة: {conf_ar}).",
+            "EXCLUDED": f"أقترح عدم النظر في سهم {ticker} حالياً لأنه خارج تفضيلات ملفك الاستثماري.",
+        }
+        parts = [
+            openers.get(
+                decision,
+                f"لا تتوفر صورة مكتملة كافية لتقديم اقتراح واضح بشأن سهم {ticker} حالياً (درجة الثقة: {conf_ar}).",
+            )
+        ]
+        human_reasons = [
+            _REASON_HUMAN_AR.get(str(r), str(r).replace("_", " "))
+            for r in reasons[:5]
+        ]
+        if human_reasons:
+            parts.append("أهم الأسباب وراء هذا التقييم:")
+            parts.extend(f"• {item}" for item in human_reasons)
+        if decision in {"AVOID", "WATCH"} and human_reasons:
+            parts.append(
+                "ما الذي قد يحسّن النظرة لاحقاً؟ تحسّن الإشارات الفنية المذكورة أعلاه مع توفر بيانات محدثة ومستقرة."
+            )
         return "\n".join(parts)
-    parts = [f"Deterministic recommendation for {ticker}: {decision} ({confidence} confidence)."]
-    if reasons:
-        parts.append("Reasons: " + "; ".join(str(r) for r in reasons[:5]) + ".")
-    if what_changes:
-        parts.append("What would change it: " + " ".join(str(w) for w in what_changes[:3]))
+
+    openers_en = {
+        "BUY": f"Based on the current technical picture and your profile, I recommend considering {ticker} as a constructive setup right now ({confidence} confidence).",
+        "WATCH": f"Based on the current picture for {ticker}, I suggest keeping it on your watchlist and waiting for stronger confirmation ({confidence} confidence).",
+        "AVOID": f"Based on the current setup for {ticker}, I recommend holding off and avoiding a new entry for now ({confidence} confidence).",
+        "EXCLUDED": f"I suggest skipping {ticker} for now, as it falls outside your investor profile preferences.",
+    }
+    parts = [
+        openers_en.get(
+            decision,
+            f"There isn't enough complete data to offer a clear suggestion on {ticker} right now ({confidence} confidence).",
+        )
+    ]
+    human_reasons_en = [
+        _REASON_HUMAN_EN.get(str(r), str(r).replace("_", " "))
+        for r in reasons[:5]
+    ]
+    if human_reasons_en:
+        parts.append("Key reasons behind this view:")
+        parts.extend(f"• {item}" for item in human_reasons_en)
     return "\n".join(parts)
 
 
@@ -291,6 +381,7 @@ class UnifiedCopilotService:
                     {"message": request.message},
                     config={"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}},
                 )
+                self._memory[key] = dict(result)
                 return ChatResponse.model_validate(result["response"])
             except Exception as exc:
                 logger.exception("Orchestrator Postgres checkpointer failed")
@@ -305,17 +396,35 @@ class UnifiedCopilotService:
 
     async def history(self, *, user_id: UUID, thread_id: str) -> list[ChatTurn]:
         key = f"chat:{user_id}:{thread_id}"
-        state = self._memory.get(key, {})
-        if self.checkpointer is not None:
+        state: dict[str, Any] = dict(self._memory.get(key, {}))
+        if not state.get("turns") and self.checkpointer is not None:
             try:
-                saved = await self.checkpointer.aget_tuple(
+                from langgraph.graph import END, START, StateGraph
+
+                graph = StateGraph(OrchestratorState)
+                graph.add_node("noop", lambda s: s)
+                graph.add_edge(START, "noop")
+                graph.add_edge("noop", END)
+                compiled = graph.compile(checkpointer=self.checkpointer)
+                snapshot = await compiled.aget_state(
                     {"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}}
                 )
-                if saved is not None:
-                    values = saved.checkpoint.get("channel_values", {})
-                    state = values if isinstance(values, dict) else state
+                values = snapshot.values if snapshot is not None else None
+                if isinstance(values, dict) and values.get("turns"):
+                    state = values
             except Exception:
-                logger.exception("Failed reading orchestrator checkpoint history")
+                logger.exception("Failed reading orchestrator state via aget_state")
+            if not state.get("turns"):
+                try:
+                    saved = await self.checkpointer.aget_tuple(
+                        {"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}}
+                    )
+                    if saved is not None:
+                        values = saved.checkpoint.get("channel_values", {})
+                        if isinstance(values, dict) and values.get("turns"):
+                            state = values
+                except Exception:
+                    logger.exception("Failed reading orchestrator checkpoint history")
         return [ChatTurn.model_validate(turn) for turn in state.get("turns", [])]
 
     async def _grounded_follow_up_reply(
@@ -469,7 +578,7 @@ class UnifiedCopilotService:
                 language=plan.language,
                 intents=plan.intents,
                 resolved_tickers=resolved_tickers,
-                reply=reply,
+                reply=_clean_reply_text(reply),
                 recommendation=recommendation,
                 explanation=explanation,
                 limitations=limitations,
@@ -496,7 +605,7 @@ class UnifiedCopilotService:
             language=plan.language,
             intents=plan.intents,
             resolved_tickers=resolved_tickers,
-            reply=reply,
+            reply=_clean_reply_text(reply),
             news=carried_news,
             limitations=extra_lims,
             disclaimer=disclaimer,
@@ -605,10 +714,25 @@ class UnifiedCopilotService:
                 )
                 news_prompt = plan.rewritten_question
                 if base_tickers:
+                    from app.companies.catalog import (
+                        EGX30_EXTRA_COMPANIES,
+                        EGX_COMPANIES,
+                        EGX_COMPANY_ARABIC_NAMES,
+                    )
+
+                    all_en = {**EGX_COMPANIES, **EGX30_EXTRA_COMPANIES}
+                    ticker_labels = []
+                    for t in base_tickers:
+                        en_name = all_en.get(t, "")
+                        ar_name = EGX_COMPANY_ARABIC_NAMES.get(t, "")
+                        label = " / ".join(p for p in (en_name, ar_name) if p)
+                        ticker_labels.append(f"{t} ({label})" if label else t)
                     news_prompt = (
                         f"{plan.rewritten_question}\n"
-                        f"[Resolved canonical EGX ticker(s): {', '.join(base_tickers)}. "
-                        f"Use these exact EGX ticker symbol(s) with get_company_news or get_recent_news.]"
+                        f"[Resolved canonical EGX company: {', '.join(ticker_labels)}. "
+                        f"Use exact ticker(s) {', '.join(base_tickers)} with get_company_news or get_recent_news. "
+                        f"Never confuse this company with another company mentioned in an article; "
+                        f"skip any article that is primarily about a different company.]"
                     )
                 raw_news = (
                     await agent.ask(
@@ -742,7 +866,7 @@ class UnifiedCopilotService:
             language=plan.language,
             intents=plan.intents,
             resolved_tickers=base_tickers,
-            reply="\n\n".join(x for x in reply_parts if x),
+            reply=_clean_reply_text("\n\n".join(x for x in reply_parts if x)),
             recommendation=recommendation,
             explanation=explanation_payload,
             alert=alert_payload,

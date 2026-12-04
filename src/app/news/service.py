@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -230,6 +231,70 @@ class NewsService:
             failed=failed,
             run_id=run_id,
         )
+
+    async def analyze_unanalyzed_articles(
+        self,
+        *,
+        limit: int = 50,
+        delay_seconds: float = 4.0,
+    ) -> tuple[int, int]:
+        """Classify confirmed article-company links that do not have a NewsAnalysis row yet."""
+        from sqlalchemy import and_, select
+
+        from app.core.config import settings
+        from app.news.analysis_service import NewsAnalysisService
+        from app.news.models import ArticleCompanyLink, NewsAnalysis
+
+        if not (settings.groq_api_key and settings.groq_api_key.get_secret_value().strip()):
+            logger.info("Skipping automatic news analysis: GROQ_API_KEY is not configured.")
+            return 0, 0
+        if not (settings.news_analysis_model and settings.news_analysis_model.strip()):
+            logger.info("Skipping automatic news analysis: NEWS_ANALYSIS_MODEL is not configured.")
+            return 0, 0
+
+        analysis_service = NewsAnalysisService()
+        async with self.session_factory() as session:
+            stmt = (
+                select(ArticleCompanyLink.article_id, ArticleCompanyLink.company_id)
+                .join(NewsArticle, NewsArticle.id == ArticleCompanyLink.article_id)
+                .outerjoin(
+                    NewsAnalysis,
+                    and_(
+                        NewsAnalysis.article_id == ArticleCompanyLink.article_id,
+                        NewsAnalysis.company_id == ArticleCompanyLink.company_id,
+                    ),
+                )
+                .where(
+                    ArticleCompanyLink.link_status == "confirmed",
+                    NewsAnalysis.id.is_(None),
+                )
+                .order_by(NewsArticle.published_at.desc().nullslast())
+                .limit(limit)
+            )
+            pending = list((await session.execute(stmt)).all())
+
+        analyzed = 0
+        failed = 0
+        for index, (article_id, company_id) in enumerate(pending):
+            if index > 0 and delay_seconds > 0:
+                await asyncio.sleep(delay_seconds)
+            try:
+                async with self.session_factory() as session:
+                    await analysis_service.analyze_article(
+                        session,
+                        article_id=article_id,
+                        company_id=company_id,
+                    )
+                    await session.commit()
+                analyzed += 1
+            except Exception:
+                failed += 1
+                logger.exception(
+                    "Could not analyze article %s for company %s",
+                    article_id,
+                    company_id,
+                )
+        return analyzed, failed
 
     async def list_articles(
         self,

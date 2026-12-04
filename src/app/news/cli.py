@@ -11,7 +11,13 @@ from app.news.sources.registry import create_default_registry
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
 
-async def main(source_key: str | None = None) -> None:
+async def main(
+    source_key: str | None = None,
+    *,
+    analyze: bool = True,
+    analyze_only: bool = False,
+    limit: int = 100,
+) -> None:
     now = datetime.now(CAIRO_TZ)
     since = now - timedelta(days=3)
 
@@ -23,30 +29,60 @@ async def main(source_key: str | None = None) -> None:
     )
 
     try:
-        sources = registry.all()
-        if source_key:
-            sources = (registry.get(source_key),)
+        if not analyze_only:
+            sources = registry.all()
+            if source_key:
+                sources = (registry.get(source_key),)
 
-        for source in sources:
-            summary = await service.ingest_source(source.source_key, since=since)
-            print("\n=== Ingestion summary ===")
-            print(f"Source: {summary.source_key}")
-            print(f"Fetched: {summary.fetched}")
-            print(f"Saved: {summary.saved}")
-            print(f"Duplicates: {summary.duplicates}")
-            print(f"Failed: {summary.failed}")
-            print(f"Run ID: {summary.run_id}")
+            for source in sources:
+                summary = await service.ingest_source(source.source_key, since=since)
+                print("\n=== Ingestion summary ===")
+                print(f"Source: {summary.source_key}")
+                print(f"Fetched: {summary.fetched}")
+                print(f"Saved: {summary.saved}")
+                print(f"Duplicates: {summary.duplicates}")
+                print(f"Failed: {summary.failed}")
+                print(f"Run ID: {summary.run_id}")
+
+        if analyze or analyze_only:
+            analyzed, failed = await service.analyze_unanalyzed_articles(limit=limit)
+            print("\n=== Analysis summary ===")
+            print(f"Analyzed: {analyzed}")
+            print(f"Failed: {failed}")
 
     finally:
         await engine.dispose()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run FinMind news ingestion")
+    parser = argparse.ArgumentParser(description="Run FinMind news ingestion and analysis")
     parser.add_argument(
         "--source",
         choices=("mubasher", "daily_news_egypt"),
         help="Run one source only; omit it to run all registered sources.",
     )
+    parser.add_argument(
+        "--analyze-only",
+        action="store_true",
+        help="Skip scraping and only classify existing unanalyzed linked articles.",
+    )
+    parser.add_argument(
+        "--no-analyze",
+        action="store_true",
+        help="Run ingestion without automatic article classification.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=100,
+        help="Maximum number of unanalyzed article-company links to classify (default: 100).",
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.source))
+    asyncio.run(
+        main(
+            args.source,
+            analyze=not args.no_analyze,
+            analyze_only=args.analyze_only,
+            limit=args.limit,
+        )
+    )
