@@ -10,7 +10,7 @@ import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
 import { DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
 import { FAMILIES, HAS_RESULT, mainReason, NOT_ADVICE } from '../../lib/domain';
-import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
+import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { watchlist } from '../../lib/storage';
 import { NewsRow } from '../news/articles';
@@ -89,7 +89,7 @@ function Overview({ stock: s }: { stock: MarketStock }) {
         </section>
       </div>
       <div className="stats four">
-        {([['RSI (14)', f1(snap.data?.rsi)], ['ADX (14)', f1(ind.adx14)], ['ATR percentile', ind.atr_pct_percentile_1y != null ? `${f0(ind.atr_pct_percentile_1y)}th` : '—'], ['Liquidity', ind.liquidity_rank_pct != null ? `${f0(ind.liquidity_rank_pct)}th pct` : '—']] as const).map(([a, b]) => (
+        {([['RSI (14)', f1(snap.data?.rsi)], ['ADX (14)', f1(ind.adx14)], ['ATR percentile', ind.atr_pct_percentile_1y != null ? ord(ind.atr_pct_percentile_1y) : '—'], ['Liquidity', ind.liquidity_rank_pct != null ? `${ord(ind.liquidity_rank_pct)} pct` : '—']] as const).map(([a, b]) => (
           <div key={a}><div className="lbl">{a}</div><div className="big">{b}</div></div>
         ))}
       </div>
@@ -126,8 +126,8 @@ function Technicals({ sym }: { sym: string }) {
             <div><dt>Market regime</dt><dd>{sentence(x.regime ?? '—')}</dd></div><div><dt>Risk label</dt><dd>{sentence(x.risk_label ?? '—')}</dd></div>
             <div><dt>RSI (14)</dt><dd>{f1(x.rsi)}</dd></div><div><dt>ADX (14)</dt><dd>{f1(ind.adx14)}</dd></div>
             <div><dt>SMA 20 / 50</dt><dd>{f2(x.sma_20)} / {f2(x.sma_50)}</dd></div><div><dt>SMA 200</dt><dd>{f2(ind.sma200)}</dd></div>
-            <div><dt>ATR (14) · percentile</dt><dd>{f2(x.atr)} · {f0(ind.atr_pct_percentile_1y)}th</dd></div>
-            <div><dt>Liquidity percentile</dt><dd>{ind.liquidity_rank_pct != null ? `${f0(ind.liquidity_rank_pct)}th` : 'Not ranked'}</dd></div>
+            <div><dt>ATR (14) · percentile</dt><dd>{f2(x.atr)} · {ord(ind.atr_pct_percentile_1y)}</dd></div>
+            <div><dt>Liquidity percentile</dt><dd>{ind.liquidity_rank_pct != null ? ord(ind.liquidity_rank_pct) : 'Not ranked'}</dd></div>
             <div><dt>Support / resistance</dt><dd>{f2(ind.support)} / {f2(ind.resistance)}</dd></div>
             <div><dt>Setup score</dt><dd>{x.setup_score != null ? `${f0(x.setup_score)}/100` : '—'}</dd></div>
           </dl></section>

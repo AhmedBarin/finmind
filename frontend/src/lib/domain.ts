@@ -1,6 +1,6 @@
 /** Domain labels and rules mirrored from the backend, kept in one place. */
 import type { Decision, Evaluation, Experience, Goal, Horizon, Profile, RecommendationResult, RiskProfile, Rule } from '../api/types';
-import { f0, fdy, num, sentence } from './format';
+import { f0, fdy, num, ord, sentence } from './format';
 
 export const GOAL: Record<Goal, string> = {
   growth: 'Capital growth',
@@ -20,6 +20,9 @@ export const isFresh = (s: { sessions_behind?: number | null }) => s.sessions_be
 export const RISK_RANK: Record<RiskProfile, number> = { conservative: 0, moderate: 1, aggressive: 2 };
 /** Mirrors investor.schemas.GATING_MATRIX: [liquidity floor pct, max ATR percentile]. */
 export const GATING: Record<RiskProfile, [number, number]> = { conservative: [50, 60], moderate: [70, 75], aggressive: [85, 90] };
+/** The liquidity floor is a "top X%" share of EGX30; ranks are percentiles where 100 is
+ *  the most liquid, so top 85% means a rank of at least 15. Mirrors recommendation.decision. */
+export const liquidityMinRank = (floorPct: number | null | undefined) => Math.max(0, 100 - (floorPct ?? 0));
 
 /** Canonical sector names. Keep in sync with investor.extraction.SECTOR_KEYWORDS
  *  and companies.catalog.EGX_COMPANY_SECTORS: the engine compares them as text. */
@@ -126,7 +129,7 @@ export function gatesFor(r: RecommendationResult, profile: Profile | null | unde
     name: 'Liquidity',
     status: fp.includes('liquidity') ? 'pass' : has('liquidity_below_profile_minimum') || has('liquidity_rank_unavailable') ? 'fail' : 'skip',
     detail: liq !== null
-      ? `${f0(liq)}th percentile in EGX30 · your floor is ${f0(profile?.liquidity_floor_pct)}th`
+      ? `${ord(liq)} percentile in EGX30 · you need the top ${f0(profile?.liquidity_floor_pct)}% (${ord(liquidityMinRank(profile?.liquidity_floor_pct))} or above)`
       : has('liquidity_rank_unavailable') ? reasonText('liquidity_rank_unavailable') : 'Not checked',
   });
   const vol = r.families?.volatility ?? {};

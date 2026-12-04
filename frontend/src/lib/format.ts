@@ -19,6 +19,14 @@ export const f0 = (v: Num) => {
   const n = num(v);
   return n === null ? '—' : Math.round(n).toLocaleString('en-US');
 };
+/** Rounded English ordinal: 41 → "41st", 72 → "72nd", 13 → "13th". */
+export const ord = (v: Num) => {
+  const n = num(v);
+  if (n === null) return '—';
+  const r = Math.round(n), tens = r % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[r % 10] ?? 'th';
+  return `${r}${suffix}`;
+};
 export const pct = (v: Num) => {
   const n = num(v);
   return n === null ? '—' : `${n >= 0 ? '▲' : '▼'} ${Math.abs(n).toFixed(2)}%`;

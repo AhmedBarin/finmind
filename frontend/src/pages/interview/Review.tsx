@@ -7,6 +7,7 @@ import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
 import { ErrorBox, Icon, Notice, PageHead, PageSkeleton } from '../../components/ui';
 import { arSummary, EXPERIENCE, GATING, GOAL, HORIZON, RISK, RISK_RANK, SECTORS } from '../../lib/domain';
+import { ord } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { SectorChips } from '../profile/SectorChips';
 import { useInterview } from './useInterview';
@@ -97,7 +98,7 @@ function ReviewForm({ extracted, title, impact, sessionId, onConfirmed }: {
           </div>
           <div className="banner" style={{ background: 'var(--accent-tint)', borderColor: 'transparent' }}>
             <div><div className="eyebrow">Gates for this risk profile</div><div className="big" style={{ marginTop: 6 }}>{RISK[d.risk_profile]}</div></div>
-            <div className="meta" style={{ maxWidth: '34ch' }}>Stocks must be at or above the <b>{floor}th</b> EGX30 liquidity percentile and at or below the <b>{cap}th</b> ATR percentile.</div>
+            <div className="meta" style={{ maxWidth: '34ch' }}>Stocks must be in the <b>top {floor}%</b> of EGX30 by liquidity and at or below the <b>{ord(cap)}</b> ATR percentile.</div>
           </div>
           {raised && (
             <label className="row" style={{ gap: 10, fontSize: 14 }}>

@@ -20,7 +20,8 @@ describe('gatesFor', () => {
   it('passes every gate for a clean BUY', () => {
     const gates = gatesFor(base({}), profile);
     expect(gates.map((g) => g.status)).toEqual(Array(8).fill('pass'));
-    expect(gates[2]!.detail).toContain('your floor is 70th');
+    // Top 70% of EGX30 means a rank of at least 30, not 70.
+    expect(gates[2]!.detail).toBe('90th percentile in EGX30 · you need the top 70% (30th or above)');
   });
 
   it('stops at the exclusion gate and leaves later gates unchecked', () => {

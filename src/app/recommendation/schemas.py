@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.tickers import normalize_egx_ticker
 from app.investor.schemas import InvestorProfilePayload
 from app.technical_analysis.schemas import TechnicalSnapshotRead
 
@@ -34,10 +35,8 @@ class RecommendationEvaluateRequest(BaseModel):
     @field_validator("ticker")
     @classmethod
     def normalize_ticker(cls, value: str) -> str:
-        ticker = value.strip().upper()
-        if not ticker:
-            raise ValueError("ticker must not be empty")
-        return ticker
+        """EGX symbol: ``comi`` becomes ``COMI.CA``; malformed input is a 422."""
+        return normalize_egx_ticker(value)
 
 
 class RecommendationInputs(BaseModel):
@@ -182,7 +181,7 @@ class RecommendationBatchRequest(BaseModel):
     def normalize_tickers(cls, values: list[str] | None) -> list[str] | None:
         if values is None:
             return None
-        cleaned = [value.strip().upper() for value in values if value.strip()]
+        cleaned = [normalize_egx_ticker(value) for value in values if value.strip()]
         if not cleaned:
             raise ValueError("tickers must not be empty")
         return list(dict.fromkeys(cleaned))
