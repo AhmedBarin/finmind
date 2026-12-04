@@ -14,12 +14,15 @@ CAIRO_TZ = ZoneInfo("Africa/Cairo")
 async def main(
     source_key: str | None = None,
     *,
+    days: int = 3,
     analyze: bool = True,
     analyze_only: bool = False,
     limit: int = 100,
 ) -> None:
+    if days < 1:
+        raise ValueError("days must be at least 1")
     now = datetime.now(CAIRO_TZ)
-    since = now - timedelta(days=3)
+    since = now - timedelta(days=days)
 
     registry = create_default_registry()
     service = NewsService(
@@ -72,6 +75,12 @@ if __name__ == "__main__":
         help="Run ingestion without automatic article classification.",
     )
     parser.add_argument(
+        "--days",
+        type=int,
+        default=3,
+        help="Lookback window in days when scraping news (default: 3).",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=100,
@@ -81,6 +90,7 @@ if __name__ == "__main__":
     asyncio.run(
         main(
             args.source,
+            days=args.days,
             analyze=not args.no_analyze,
             analyze_only=args.analyze_only,
             limit=args.limit,
