@@ -10,7 +10,7 @@ from app.api.middleware import check_news_agent_rate_limit
 from app.core.dependencies import get_db_session
 from app.monitoring.dependencies import get_current_user_id
 from app.orchestration.schemas import ChatHistoryResponse, ChatRequest, ChatResponse, ChatTurn
-from app.orchestration.service import UnifiedCopilotService
+from app.orchestration.service import ConversationMemoryUnavailable, UnifiedCopilotService
 
 
 router = APIRouter(
@@ -37,7 +37,10 @@ async def chat(
     session: SessionDep,
     service: UnifiedCopilotService = Depends(get_orchestrator),
 ) -> ChatResponse:
-    return await service.chat(body, user_id=user_id, session=session)
+    try:
+        return await service.chat(body, user_id=user_id, session=session)
+    except ConversationMemoryUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/threads/{thread_id}", response_model=ChatHistoryResponse)

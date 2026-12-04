@@ -51,6 +51,10 @@ from app.recommendation.results import build_recommendation_result
 
 logger = logging.getLogger(__name__)
 
+
+class ConversationMemoryUnavailable(RuntimeError):
+    """Raised when persistent conversation memory cannot be accessed."""
+
 _STYLE_INSTRUCTIONS: dict[str, str] = {
     "normal": "Give a clear, helpful explanation.",
     "simpler": (
@@ -288,8 +292,11 @@ class UnifiedCopilotService:
                     config={"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}},
                 )
                 return ChatResponse.model_validate(result["response"])
-            except Exception:
-                logger.exception("Orchestrator Postgres checkpointer failed; falling back to isolated process memory")
+            except Exception as exc:
+                logger.exception("Orchestrator Postgres checkpointer failed")
+                raise ConversationMemoryUnavailable(
+                    "Conversation memory is temporarily unavailable. Please retry."
+                ) from exc
 
         state = self._memory.setdefault(key, OrchestratorState(turns=[], active_tickers=[]))
         update = await run_turn(state)
