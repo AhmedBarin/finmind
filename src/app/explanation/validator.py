@@ -84,6 +84,19 @@ _DESCRIPTIVE_ACTIVITY_RE = re.compile(
     r"|(?<!\w)(?:ضغط|ضغوط|عمليات|اوامر|قوة)\s+(?:ال)?(?:شراء|بيع)(?!\w)"
 )
 
+# Natural avoidance phrasing allowed in RECOMMENDATION mode when the prepared
+# decision is AVOID (e.g. "تجنب الشراء" / "avoid buying").
+_AVOID_NEGATED_BUY_RE = re.compile(
+    r"(?<![a-z])(?:avoid(?:s|ed|ing)?|refrain\s+from|hold\s+off\s+on)\s+(?:buying|purchasing)(?![a-z])"
+    r"|(?<!\w)(?:تجنب|عدم)\s+(?:ال)?شراء(?!\w)"
+)
+
+# Gentle framing verbs allowed only when explaining a prepared recommendation
+# (never in Stock Q&A, Alert, or Follow-up modes where allowed_decision is None).
+_RECOMMENDATION_FRAMING_TERMS = frozenset(
+    {"recommend", "انصح", "انصحك", "أنصح بـ", "اوصي", "اوصيك"}
+)
+
 # Terms that tell the reader what to do, grouped by the decision they imply.
 # Nouns such as "recommendation"/"توصية" are allowed in prepared modes because
 # those explanations describe a recorded recommendation by design.
@@ -118,12 +131,18 @@ def find_advisory_language(
     text: str, *, allowed_decision: RecommendationDecision | None = None
 ) -> list[str]:
     """Return action/advice terms, allowing only those of ``allowed_decision``."""
+    check_text = text
+    if allowed_decision is RecommendationDecision.AVOID:
+        check_text = _AVOID_NEGATED_BUY_RE.sub(" ", _normalize_text(text))
     found = []
-    for term in find_recommendation_language(text):
+    for term in find_recommendation_language(check_text):
         key = term if term in _ACTION_TERM_DECISIONS else _normalize_text(term)
         if key not in _ACTION_TERM_DECISIONS:
             continue  # descriptive noun such as "recommendation" / "توصية"
-        if allowed_decision is not None and _ACTION_TERM_DECISIONS[key] is allowed_decision:
+        if allowed_decision is not None and (
+            _ACTION_TERM_DECISIONS[key] is allowed_decision
+            or key in _RECOMMENDATION_FRAMING_TERMS
+        ):
             continue
         found.append(term)
     return found

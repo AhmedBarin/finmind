@@ -29,7 +29,14 @@ async def main(
     *,
     skip_analysis: bool = False,
     days: int | None = None,
-) -> NewsPipelineSummary:
+    analyze: bool = True,
+    analyze_only: bool = False,
+    reindex: bool = False,
+    limit: int | None = None,
+) -> NewsPipelineSummary | None:
+    if days is not None and days < 1:
+        raise ValueError("days must be at least 1")
+
     from app.core.dependencies import get_news_retrieval_indexer
     from app.news.service import NewsService
     from app.news.sources.registry import create_default_registry
@@ -41,11 +48,27 @@ async def main(
         retrieval_indexer=get_news_retrieval_indexer(),
     )
     try:
+        if reindex:
+            indexed, skipped = await news_service.reindex_articles()
+            print("\n=== Reindex summary ===")
+            print(f"Indexed: {indexed}")
+            print(f"Skipped/Failed: {skipped}")
+            return None
+
+        if analyze_only:
+            analyzed, failed = await news_service.analyze_unanalyzed_articles(
+                limit=limit if limit is not None else 100
+            )
+            print("\n=== Analysis summary ===")
+            print(f"Analyzed: {analyzed}")
+            print(f"Failed: {failed}")
+            return None
+
         summary = await run_news_pipeline(
             SessionLocal,
             news_service=news_service,
-            batch_limit=0 if skip_analysis else None,
-            since=datetime.now(UTC) - timedelta(days=days) if days else None,
+            batch_limit=0 if (skip_analysis or not analyze) else limit,
+            since=datetime.now(UTC) - timedelta(days=days) if days is not None else None,
         )
     finally:
         await engine.dispose()
@@ -63,17 +86,51 @@ async def main(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run the FinMind news pipeline")
+    parser = argparse.ArgumentParser(
+        description="Run FinMind news ingestion, analysis, and vector reindexing"
+    )
     parser.add_argument(
         "--source",
         choices=("mubasher", "daily_news_egypt"),
         help="Ingest one source only; omit it to run all registered sources.",
     )
     parser.add_argument(
-        "--skip-analysis", action="store_true", help="Ingest and link only."
+        "--skip-analysis",
+        "--no-analyze",
+        dest="skip_analysis",
+        action="store_true",
+        help="Ingest and link only without running automatic article classification.",
     )
     parser.add_argument(
-        "--days", type=int, help="Ingest the last N days (default: since the last run)."
+        "--analyze-only",
+        action="store_true",
+        help="Skip scraping and only classify existing unanalyzed linked articles.",
+    )
+    parser.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Ingest the last N days (default: since the last successful run).",
+    )
+    parser.add_argument(
+        "--reindex",
+        action="store_true",
+        help="Re-index existing PostgreSQL articles into ChromaDB without scraping.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Maximum number of pending articles/links to classify.",
     )
     args = parser.parse_args()
-    asyncio.run(main(args.source, skip_analysis=args.skip_analysis, days=args.days))
+    asyncio.run(
+        main(
+            args.source,
+            skip_analysis=args.skip_analysis,
+            days=args.days,
+            analyze_only=args.analyze_only,
+            reindex=args.reindex,
+            limit=args.limit,
+        )
+    )

@@ -85,6 +85,34 @@ def test_price_jumps_use_threshold_and_ignore_recorded_actions() -> None:
     assert result.unexplained_price_jumps[0].return_fraction == 0.5
 
 
+def test_price_jumps_are_diagnostic_and_do_not_block_a_snapshot() -> None:
+    prices = _prices(["2024-01-01", "2024-01-02"])
+    prices["Close"] = [100.0, 150.0]
+    prices["Adj Close"] = prices["Close"]
+    result = inspect_price_history(
+        prices,
+        as_of_date="2024-01-02",
+        max_abs_price_change=0.20,
+        minimum_history=1,
+        expected_trading_sessions=pd.to_datetime(prices["Date"]),
+    )
+    assert result.status is DataQualityStatus.VALID
+    assert "unexplained_price_jump" in result.flags
+
+
+def test_missing_sessions_are_diagnostic_and_do_not_block_a_snapshot() -> None:
+    prices = _prices(["2024-01-01", "2024-01-03"])
+    result = inspect_price_history(
+        prices,
+        as_of_date="2024-01-03",
+        minimum_history=1,
+        expected_trading_sessions=pd.date_range("2024-01-01", "2024-01-03"),
+    )
+    assert result.status is DataQualityStatus.VALID
+    assert result.missing_sessions == (pd.Timestamp("2024-01-02"),)
+    assert "missing_sessions" in result.flags
+
+
 def test_unresolved_checks_remain_explicitly_unassessed() -> None:
     result = inspect_price_history(_prices(["2024-01-01"]))
     assert result.missing_sessions == ()
@@ -107,7 +135,7 @@ def test_zero_volume_only_makes_volume_unreliable_not_overall_data_flagged() -> 
     assert "zero_volume_sessions" in result.flags
 
 
-def test_status_prioritizes_insufficient_history_then_stale_then_flags() -> None:
+def test_status_prioritizes_insufficient_history_then_stale_then_blocking_flags() -> None:
     short = _prices(pd.date_range("2024-01-01", periods=30).astype(str).tolist())
     assert (
         inspect_price_history(short, as_of_date=short["Date"].iloc[-1]).status
@@ -125,8 +153,18 @@ def test_status_prioritizes_insufficient_history_then_stale_then_flags() -> None
         as_of_date=expected[-1],
         expected_trading_sessions=expected,
     )
-    assert flagged.status is DataQualityStatus.FLAGGED
+    assert flagged.status is DataQualityStatus.VALID
     assert flagged.missing_sessions == (expected[100],)
+
+    bad_price = _prices(expected.astype(str).tolist())
+    bad_price.loc[100, "Close"] = float("nan")
+    invalid = inspect_price_history(
+        bad_price,
+        as_of_date=expected[-1],
+        expected_trading_sessions=expected,
+    )
+    assert invalid.status is DataQualityStatus.FLAGGED
+    assert "missing_price_data" in invalid.flags
 
 
 def test_invalid_settings_and_missing_columns_are_rejected() -> None:

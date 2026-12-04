@@ -83,6 +83,7 @@ class NewsToolRepository:
         # prevents a query such as ``COMI`` from returning arbitrary articles
         # whose full body happens to contain the same text.
         company_scope = company_id
+        query_matched_company = False
         if company_scope is None and not tickers and query:
             normalized_query = self._normalize_query(query)
             company_scope = await session.scalar(
@@ -93,14 +94,42 @@ class NewsToolRepository:
                     CompanyAlias.alias_normalized == normalized_query,
                 )
             )
+            query_matched_company = company_scope is not None
 
+        canonical_tickers: list[str] = []
+        if company_scope is None and tickers:
+            from app.orchestration.ticker_resolver import canonicalize_ticker
+
+            canonical_tickers = [
+                canonicalize_ticker(t) or t.strip().upper().removesuffix(".CA")
+                for t in tickers
+                if t and t.strip()
+            ]
+
+        analysis_company_id = company_scope
+        if analysis_company_id is None and len(canonical_tickers) == 1:
+            analysis_company_id = await session.scalar(
+                select(Company.id).where(
+                    Company.ticker == canonical_tickers[0],
+                    Company.is_active.is_(True),
+                )
+            )
+
+        latest_analysis_query = select(NewsAnalysis.id).where(
+            NewsAnalysis.article_id == NewsArticle.id
+        )
+        if analysis_company_id is not None:
+            latest_analysis_query = latest_analysis_query.where(
+                NewsAnalysis.company_id == analysis_company_id
+            ).order_by(NewsAnalysis.analyzed_at.desc(), NewsAnalysis.created_at.desc())
+        else:
+            latest_analysis_query = latest_analysis_query.order_by(
+                NewsAnalysis.relevance_score.desc(),
+                NewsAnalysis.analyzed_at.desc(),
+                NewsAnalysis.created_at.desc(),
+            )
         latest_analysis = (
-            select(NewsAnalysis.id)
-            .where(NewsAnalysis.article_id == NewsArticle.id)
-            .order_by(NewsAnalysis.analyzed_at.desc(), NewsAnalysis.created_at.desc())
-            .limit(1)
-            .correlate(NewsArticle)
-            .scalar_subquery()
+            latest_analysis_query.limit(1).correlate(NewsArticle).scalar_subquery()
         )
         statement = (
             select(NewsArticle, NewsSource, ArticleCompanyLink, Company, NewsAnalysis)
@@ -117,14 +146,7 @@ class NewsToolRepository:
                 ArticleCompanyLink.company_id == company_scope,
                 ArticleCompanyLink.link_status == "confirmed",
             )
-        elif tickers:
-            from app.orchestration.ticker_resolver import canonicalize_ticker
-
-            canonical_tickers = [
-                canonicalize_ticker(t) or t.strip().upper().removesuffix(".CA")
-                for t in tickers
-                if t and t.strip()
-            ]
+        elif canonical_tickers:
             statement = statement.where(
                 Company.ticker.in_(canonical_tickers),
                 ArticleCompanyLink.link_status == "confirmed",
@@ -132,7 +154,7 @@ class NewsToolRepository:
         # Exact company aliases are already enforced by the confirmed link;
         # applying a second substring filter would incorrectly exclude an
         # article that says ``CIB`` when the caller searched for ``COMI``.
-        if query and company_scope is None:
+        if query and not query_matched_company:
             pattern = f"%{query}%"
             statement = statement.where(
                 or_(
@@ -199,7 +221,7 @@ class NewsToolRepository:
                 analysis or (current.analysis if current else None),
             )
         rows = list(grouped.values())
-        if query and company_scope is None:
+        if query and not query_matched_company:
             # Stable sort: equal relevance keeps the newest-first order.
             rows.sort(key=lambda row: self._relevance_score(row, query), reverse=True)
         return rows[:limit]

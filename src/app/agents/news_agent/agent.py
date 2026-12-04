@@ -86,6 +86,7 @@ class LangChainNewsAgent:
         )
         if not isinstance(answer, str):
             answer = str(answer)
+        answer = answer.replace("\\n", "\n")
         citations, coverage_status, warnings = self._collect_tool_evidence(messages)
         return NewsAgentResponse(
             status="ok",

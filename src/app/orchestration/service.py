@@ -97,6 +97,11 @@ class OrchestratorState(TypedDict, total=False):
     last_alert_id: str | None
 
 
+def _clean_reply_text(text: str) -> str:
+    """Turn double-escaped newlines from JSON LLM outputs into real line breaks."""
+    return text.replace("\\r\\n", "\n").replace("\\n", "\n").strip()
+
+
 def _disclaimer_for(language: str) -> str:
     return ARABIC_RISK_DISCLAIMER if language == "ar" else ENGLISH_RISK_DISCLAIMER
 
@@ -387,6 +392,7 @@ class UnifiedCopilotService:
                     {"message": request.message},
                     config=_thread_config(key),
                 )
+                self._memory[key] = dict(result)
                 return ChatResponse.model_validate(result["response"])
             except Exception as exc:
                 logger.exception("Orchestrator Postgres checkpointer failed")
@@ -401,15 +407,27 @@ class UnifiedCopilotService:
 
     async def history(self, *, user_id: UUID, thread_id: str) -> list[ChatTurn]:
         key = f"chat:{user_id}:{thread_id}"
-        state = self._memory.get(key, {})
-        if self.checkpointer is not None:
+        state: dict[str, Any] = dict(self._memory.get(key, {}))
+        if not state.get("turns") and self.checkpointer is not None:
             try:
                 saved = await self.checkpointer.aget_tuple(_thread_config(key))
                 if saved is not None:
                     values = saved.checkpoint.get("channel_values", {})
-                    state = values if isinstance(values, dict) else state
+                    if isinstance(values, dict) and values.get("turns"):
+                        state = values
             except Exception:
                 logger.exception("Failed reading orchestrator checkpoint history")
+            if not state.get("turns"):
+                try:
+                    saved = await self.checkpointer.aget_tuple(
+                        {"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}}
+                    )
+                    if saved is not None:
+                        values = saved.checkpoint.get("channel_values", {})
+                        if isinstance(values, dict) and values.get("turns"):
+                            state = values
+                except Exception:
+                    logger.exception("Failed reading legacy orchestrator checkpoint history")
         return [ChatTurn.model_validate(turn) for turn in state.get("turns", [])]
 
     async def _grounded_follow_up_reply(
@@ -561,7 +579,7 @@ class UnifiedCopilotService:
                 language=plan.language,
                 intents=plan.intents,
                 resolved_tickers=resolved_tickers,
-                reply=reply,
+                reply=_clean_reply_text(reply),
                 recommendation=recommendation,
                 explanation=explanation,
                 limitations=limitations,
@@ -588,7 +606,7 @@ class UnifiedCopilotService:
             language=plan.language,
             intents=plan.intents,
             resolved_tickers=resolved_tickers,
-            reply=reply,
+            reply=_clean_reply_text(reply),
             news=carried_news,
             limitations=extra_lims,
             disclaimer=disclaimer,
@@ -693,10 +711,25 @@ class UnifiedCopilotService:
                 )
                 news_prompt = plan.rewritten_question
                 if base_tickers:
+                    from app.companies.catalog import (
+                        EGX30_EXTRA_COMPANIES,
+                        EGX_COMPANIES,
+                        EGX_COMPANY_ARABIC_NAMES,
+                    )
+
+                    all_en = {**EGX_COMPANIES, **EGX30_EXTRA_COMPANIES}
+                    ticker_labels = []
+                    for t in base_tickers:
+                        en_name = all_en.get(t, "")
+                        ar_name = EGX_COMPANY_ARABIC_NAMES.get(t, "")
+                        label = " / ".join(p for p in (en_name, ar_name) if p)
+                        ticker_labels.append(f"{t} ({label})" if label else t)
                     news_prompt = (
                         f"{plan.rewritten_question}\n"
-                        f"[Resolved canonical EGX ticker(s): {', '.join(base_tickers)}. "
-                        f"Use these exact EGX ticker symbol(s) with get_company_news or get_recent_news.]"
+                        f"[Resolved canonical EGX company: {', '.join(ticker_labels)}. "
+                        f"Use exact ticker(s) {', '.join(base_tickers)} with get_company_news or get_recent_news. "
+                        f"Never confuse this company with another company mentioned in an article; "
+                        f"skip any article that is primarily about a different company.]"
                     )
                 raw_news = (
                     await agent.ask(
@@ -839,7 +872,7 @@ class UnifiedCopilotService:
             language=plan.language,
             intents=plan.intents,
             resolved_tickers=base_tickers,
-            reply="\n\n".join(x for x in reply_parts if x),
+            reply=_clean_reply_text("\n\n".join(x for x in reply_parts if x)),
             recommendation=recommendation,
             explanation=explanation_payload,
             alert=alert_payload,

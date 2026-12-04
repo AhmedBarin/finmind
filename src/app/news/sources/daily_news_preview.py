@@ -206,6 +206,23 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         "[class*='sharedaddy']",
         "[class*='jp-relatedposts']",
     )
+    _BOILERPLATE_MARKERS = (
+        re.compile(r"\bTo follow Daily News Egypt on WhatsApp\b", re.IGNORECASE),
+        re.compile(r"\bTo follow Daily News Egypt on Telegram\b", re.IGNORECASE),
+        re.compile(r"\bTAGGED:", re.IGNORECASE),
+        re.compile(r"\bShare This Article\b", re.IGNORECASE),
+        re.compile(r"\bYou Might Also Like\b", re.IGNORECASE),
+    )
+
+    @classmethod
+    def strip_boilerplate(cls, text: str) -> str:
+        """Remove trailing Daily News promos, tags, share widgets, and related links."""
+        cutoff = len(text)
+        for pattern in cls._BOILERPLATE_MARKERS:
+            match = pattern.search(text)
+            if match is not None and match.start() < cutoff:
+                cutoff = match.start()
+        return text[:cutoff].strip()
 
     @classmethod
     def extract_body(cls, soup: BeautifulSoup) -> str:
@@ -216,7 +233,12 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                 text
                 for selector in selectors
                 for element in soup.select(selector)
-                if len(text := cls.clean_text(element.get_text(" ", strip=True))) >= 120
+                if len(
+                    text := cls.strip_boilerplate(
+                        cls.clean_text(element.get_text(" ", strip=True))
+                    )
+                )
+                >= 120
             ]
             if candidates:
                 return max(candidates, key=len)
@@ -255,12 +277,10 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         title = article.title_original
         body = article.body_original or ""
         pattern = rf"(?<![A-Za-z]){re.escape(alias)}(?![A-Za-z])"
+        # Match uppercase ticker symbols case-sensitively so tickers like EAST
+        # do not match ordinary prose such as "Middle East".
         ticker_pattern = rf"(?<![A-Za-z]){re.escape(ticker)}(?![A-Za-z])"
-        # Tickers match in upper case only: "EAST" is Eastern Company, while
-        # "Middle East" is not.
-        if re.search(pattern, title, re.IGNORECASE) or re.search(
-            ticker_pattern, title
-        ):
+        if re.search(pattern, title, re.IGNORECASE) or re.search(ticker_pattern, title):
             return True
         body_hits = len(re.findall(pattern, body, re.IGNORECASE))
         body_hits += len(re.findall(ticker_pattern, body))

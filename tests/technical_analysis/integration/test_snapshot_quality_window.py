@@ -116,7 +116,9 @@ async def test_a_day_other_tickers_traded_is_still_a_missing_session(
 
     snapshot = await calculate_and_persist_snapshot(db_session, gapped, sessions[-1])
 
-    assert snapshot.data_quality_status == "flagged"
+    # Missing sessions remain diagnostic (non-blocking) per market_data.quality,
+    # while still being recorded for the day other tickers traded.
+    assert snapshot.data_quality_status == "valid"
     assert "missing_sessions" in snapshot.quality_flags
     assert snapshot.input_data["data_quality"]["missing_sessions"] == [
         f"{sessions[-30].isoformat()}T00:00:00"
@@ -124,7 +126,7 @@ async def test_a_day_other_tickers_traded_is_still_a_missing_session(
 
 
 @pytest.mark.asyncio
-async def test_a_jump_inside_the_calculation_window_is_still_flagged(
+async def test_a_jump_inside_the_calculation_window_is_still_recorded(
     db_session: AsyncSession,
 ) -> None:
     sessions = _weekday_sessions(320)
@@ -134,5 +136,5 @@ async def test_a_jump_inside_the_calculation_window_is_still_flagged(
 
     snapshot = await calculate_and_persist_snapshot(db_session, ticker, sessions[-1])
 
-    assert snapshot.data_quality_status == "flagged"
+    assert snapshot.data_quality_status == "valid"
     assert "unexplained_price_jump" in snapshot.quality_flags

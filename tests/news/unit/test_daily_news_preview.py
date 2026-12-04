@@ -168,3 +168,49 @@ def test_body_is_the_post_text_without_the_related_articles_list():
     result = DailyNewsPreviewSource.extract_article(html, "https://dailynewsegypt.com/x")
     assert result is not None
     assert result.body_original == post
+
+
+def test_extract_article_prefers_entry_content_and_strips_footer_boilerplate():
+    html = """
+    <html><head><meta property='og:title' content='EFG Holding Q3 results'/>
+    <meta property='article:published_time' content='2026-11-18T10:00:00+02:00'/></head>
+    <body>
+      <main>
+        <div class='breadcrumb'>Business Egypt</div>
+        <article>
+          <div class='entry-content'>
+            <p>EFG Holding reported a 5% rise in Q3 revenue to EGP 6.7bn across operations, supported by solid growth at Valu and brokerage commissions.</p>
+            <p>To follow Daily News Egypt on WhatsApp press here</p>
+            <p>TAQA Arabia sets up joint venture in Saudi Arabia</p>
+            <p>TAGGED: EFG Holding</p>
+          </div>
+          <div class='related'>You Might Also Like Egypt approves TMG 506-acre project</div>
+        </article>
+      </main>
+    </body></html>
+    """
+    result = DailyNewsPreviewSource.extract_article(
+        html, "https://dailynewsegypt.com/2026/11/18/efg-holding/"
+    )
+    assert result is not None
+    body = result.body_original or ""
+    assert "EFG Holding reported a 5% rise" in body
+    assert "WhatsApp" not in body
+    assert "TAQA Arabia" not in body
+    assert "You Might Also Like" not in body
+    assert "TMG" not in body
+
+
+def test_matches_ticker_requires_uppercase_for_ticker_symbol():
+    assert not DailyNewsPreviewSource.matches_ticker(
+        article("Middle East diplomatic talks", "Middle East tensions and East Cairo"),
+        "EAST",
+    )
+    assert DailyNewsPreviewSource.matches_ticker(
+        article("Eastern Company posts Q3 update", "Revenue rose."),
+        "EAST",
+    )
+    assert DailyNewsPreviewSource.matches_ticker(
+        article("EGX wrap: EAST leads gainers", "Market closed higher."),
+        "EAST",
+    )

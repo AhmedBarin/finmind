@@ -6,8 +6,35 @@ import type { ChatResponse } from '../api/types';
 import { usePageMeta } from '../components/Layout';
 import { DecisionPill, PageHead, Typing } from '../components/ui';
 import { isArabic, symbolOf } from '../lib/format';
+import { useSession } from '../lib/session';
 
-const THREAD_KEY = 'finmind-copilot-thread';
+const threadStorageKey = (userId?: string) => `finmind-copilot-thread:${userId ?? 'anon'}`;
+const logStorageKey = (userId?: string) => `finmind-copilot-log:${userId ?? 'anon'}`;
+
+type ChatLogItem = { q: string; a?: ChatResponse; err?: unknown };
+
+function readStoredLog(key: string): ChatLogItem[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredLog(key: string, items: ChatLogItem[]) {
+  try {
+    const persistable = items
+      .filter((item) => item.a !== undefined)
+      .slice(-30)
+      .map((item) => ({ q: item.q, a: item.a }));
+    localStorage.setItem(key, JSON.stringify(persistable));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
 
 const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<https?:\/\/[^>\s]+>|https?:\/\/[^\s)<>]+)/g;
 
@@ -183,32 +210,47 @@ function CopilotCard({ response }: { response: ChatResponse }) {
 
 export function Assistant() {
   usePageMeta(['Assistant']);
+  const { user } = useSession();
+  const threadKey = threadStorageKey(user?.id);
+  const logKey = logStorageKey(user?.id);
   const [params] = useSearchParams();
   // An alert link starts its own conversation. Resuming the stored thread at
   // the same time let the loaded history replace the pending alert question,
   // and the answer then overwrote the old thread's last message.
-  const [threadId, setThreadId] = useState(() => (params.get('alert') ? '' : sessionStorage.getItem(THREAD_KEY) ?? ''));
-  const [log, setLog] = useState<Array<{ q: string; a?: ChatResponse; err?: unknown }>>([]);
+  const isAlertLaunch = useRef(Boolean(params.get('alert')));
+  const [threadId, setThreadId] = useState(() => (isAlertLaunch.current ? '' : localStorage.getItem(threadKey) ?? ''));
+  const [log, setLog] = useState<ChatLogItem[]>(() => (isAlertLaunch.current ? [] : readStoredLog(logKey)));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [log, busy]);
+  const prevKeysRef = useRef({ threadKey, logKey });
+  useEffect(() => {
+    const keysChanged = prevKeysRef.current.threadKey !== threadKey || prevKeysRef.current.logKey !== logKey;
+    prevKeysRef.current = { threadKey, logKey };
+    if (!keysChanged || isAlertLaunch.current) return;
+    setThreadId(localStorage.getItem(threadKey) ?? '');
+    setLog(readStoredLog(logKey));
+  }, [threadKey, logKey]);
   useEffect(() => {
     if (!threadId || log.length) return;
     void api.chat.history(threadId).then((history) => {
-      setLog(history.turns.reduce<Array<{ q: string; a?: ChatResponse }>>((items, turn) => {
+      const restored = history.turns.reduce<ChatLogItem[]>((items, turn) => {
         if (turn.role === 'user') items.push({ q: turn.message });
         else if (turn.response) {
           const last = items.at(-1);
           if (last) last.a = turn.response;
         }
         return items;
-      }, []));
+      }, []);
+      if (restored.length) {
+        setLog(restored);
+        writeStoredLog(logKey, restored);
+      }
     }).catch(() => {
-      sessionStorage.removeItem(THREAD_KEY);
-      setThreadId('');
+      // Keep the user's threadId intact; only "New chat" clears the conversation.
     });
-  }, [threadId, log.length]);
+  }, [threadId, log.length, logKey]);
   useEffect(() => {
     const alertId = params.get('alert');
     if (alertId && !log.length) void ask('Explain this alert', { alert_id: alertId });
@@ -219,13 +261,23 @@ export function Assistant() {
     setBusy(true); setLog((old) => [...old, { q: question }]);
     try {
       const answer = await api.chat.send({ message: question, thread_id: threadId || undefined, context_hint });
-      setThreadId(answer.thread_id); sessionStorage.setItem(THREAD_KEY, answer.thread_id);
-      setLog((old) => [...old.slice(0, -1), { q: question, a: answer }]);
+      setThreadId(answer.thread_id); localStorage.setItem(threadKey, answer.thread_id);
+      setLog((old) => {
+        const next = [...old.slice(0, -1), { q: question, a: answer }];
+        writeStoredLog(logKey, next);
+        return next;
+      });
     } catch (err) { setLog((old) => [...old.slice(0, -1), { q: question, err }]); }
     finally { setBusy(false); }
   };
   const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) { void ask(text.trim()); setText(''); } };
-  const newChat = () => { sessionStorage.removeItem(THREAD_KEY); setThreadId(''); setLog([]); };
+  const newChat = () => {
+    isAlertLaunch.current = false;
+    localStorage.removeItem(threadKey);
+    localStorage.removeItem(logKey);
+    setThreadId('');
+    setLog([]);
+  };
 
   return <>
     <PageHead eyebrow="FinMind Copilot" title="Assistant" lead="Ask naturally in Arabic or English about news, technical data, recommendations, and alerts." actions={<button className="btn" onClick={newChat}>New chat</button>} />

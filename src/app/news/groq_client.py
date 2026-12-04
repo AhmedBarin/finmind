@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -17,6 +18,8 @@ GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 # as ``retry-after`` asks (capped) and try again, instead of giving up at once.
 RATE_LIMIT_RETRIES = 3
 MAX_RATE_LIMIT_WAIT_SECONDS = 30.0
+
+logger = logging.getLogger(__name__)
 
 
 class GroqAnalysisError(RuntimeError):
@@ -159,7 +162,14 @@ class GroqAnalysisClient:
             )
             if response.status_code != 429 or attempt == self._rate_limit_retries:
                 return response
-            await self._sleep(_retry_after_seconds(response, attempt))
+            wait_seconds = _retry_after_seconds(response, attempt)
+            logger.warning(
+                "Groq rate limited (HTTP 429); retrying in %.1fs (attempt %d/%d)",
+                wait_seconds,
+                attempt + 1,
+                self._rate_limit_retries,
+            )
+            await self._sleep(wait_seconds)
         return response  # pragma: no cover - the loop always returns
 
 

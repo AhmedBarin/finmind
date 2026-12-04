@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from app.market_data.quality import BLOCKING_DATA_QUALITY_FLAGS
 from app.recommendation.config import RECOMMENDATION_CONFIG_VERSION
 from app.recommendation.decision import DecisionEvaluation
 from app.recommendation.schemas import (
@@ -214,7 +215,10 @@ def calculate_confidence(
     ):
         points += 1
 
-    if snapshot.data_quality_status == "valid" and not snapshot.quality_flags:
+    blocking_quality_flags = BLOCKING_DATA_QUALITY_FLAGS.intersection(
+        snapshot.quality_flags or []
+    )
+    if snapshot.data_quality_status == "valid" and not blocking_quality_flags:
         points += 1
 
     volatility_gate = evaluation.family_gates.get("volatility")
