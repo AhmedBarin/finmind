@@ -17,6 +17,7 @@ async def main(
     days: int = 3,
     analyze: bool = True,
     analyze_only: bool = False,
+    reindex: bool = False,
     limit: int = 100,
 ) -> None:
     if days < 1:
@@ -32,6 +33,13 @@ async def main(
     )
 
     try:
+        if reindex:
+            indexed, skipped = await service.reindex_articles()
+            print("\n=== Reindex summary ===")
+            print(f"Indexed: {indexed}")
+            print(f"Skipped/Failed: {skipped}")
+            return
+
         if not analyze_only:
             sources = registry.all()
             if source_key:
@@ -81,6 +89,11 @@ if __name__ == "__main__":
         help="Lookback window in days when scraping news (default: 3).",
     )
     parser.add_argument(
+        "--reindex",
+        action="store_true",
+        help="Re-index existing PostgreSQL articles into ChromaDB without scraping.",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=100,
@@ -93,6 +106,7 @@ if __name__ == "__main__":
             days=args.days,
             analyze=not args.no_analyze,
             analyze_only=args.analyze_only,
+            reindex=args.reindex,
             limit=args.limit,
         )
     )

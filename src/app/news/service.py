@@ -168,12 +168,18 @@ class NewsService:
                                         for match in matches
                                         if match.status == "confirmed"
                                     ]
+                                    confirmed_company_ids = [
+                                        str(match.company_id)
+                                        for match in matches
+                                        if match.status == "confirmed"
+                                    ]
                                     if stored_article is not None:
                                         index_result = (
                                             self.retrieval_indexer.index_article(
                                                 article=stored_article,
                                                 source_name=source.name,
                                                 ticker_links=confirmed_tickers,
+                                                company_ids=confirmed_company_ids,
                                             )
                                         )
                                         if index_result.status != "ok":
@@ -295,6 +301,67 @@ class NewsService:
                     company_id,
                 )
         return analyzed, failed
+
+    async def reindex_articles(self) -> tuple[int, int]:
+        """Re-index all stored articles from PostgreSQL into the retrieval vector store."""
+        from sqlalchemy import select
+
+        from app.companies.models import Company
+        from app.news.models import ArticleCompanyLink
+
+        if self.retrieval_indexer is None:
+            raise RuntimeError("News retrieval indexer is not configured.")
+
+        indexed = 0
+        skipped_or_failed = 0
+        async with self.session_factory() as session:
+            articles = list(
+                (
+                    await session.execute(
+                        select(NewsArticle, NewsSource)
+                        .join(NewsSource, NewsSource.id == NewsArticle.source_id)
+                        .order_by(NewsArticle.published_at.desc().nulls_last())
+                    )
+                ).all()
+            )
+            link_rows = list(
+                (
+                    await session.execute(
+                        select(
+                            ArticleCompanyLink.article_id,
+                            Company.ticker,
+                            Company.id,
+                        )
+                        .join(Company, Company.id == ArticleCompanyLink.company_id)
+                        .where(ArticleCompanyLink.link_status == "confirmed")
+                    )
+                ).all()
+            )
+
+        links_by_article: dict[UUID, tuple[list[str], list[str]]] = {}
+        for article_id, ticker, company_id in link_rows:
+            tickers, ids = links_by_article.setdefault(article_id, ([], []))
+            tickers.append(ticker)
+            ids.append(str(company_id))
+
+        for article, source in articles:
+            tickers, company_ids = links_by_article.get(article.id, ([], []))
+            result = self.retrieval_indexer.index_article(
+                article=article,
+                source_name=source.name,
+                ticker_links=tickers,
+                company_ids=company_ids,
+            )
+            if result.status == "ok":
+                indexed += 1
+            else:
+                skipped_or_failed += 1
+                logger.warning(
+                    "Article %s skipped during reindex: %s",
+                    article.id,
+                    result.error or result.skipped_reason,
+                )
+        return indexed, skipped_or_failed
 
     async def list_articles(
         self,
