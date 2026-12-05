@@ -191,10 +191,12 @@ class NewsToolRepository:
         if not article_ids:
             return []
 
-        if company_scope is not None or company_id is not None or tickers or not query:
-            statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
-                NewsArticle.published_at.desc()
-            )
+        # Load every joined row of the chosen articles. Without this filter a
+        # text search loaded all matching rows in no particular order and kept
+        # whichever ``limit`` articles came first.
+        statement = statement.where(NewsArticle.id.in_(article_ids)).order_by(
+            NewsArticle.published_at.desc(), NewsArticle.id
+        )
         rows = (await session.execute(statement)).all()
         grouped: dict[UUID, ToolArticleRow] = {}
         for article, source, link, company, analysis in rows:
@@ -209,6 +211,8 @@ class NewsToolRepository:
                 links.append(link)
                 if company and company.ticker not in tickers:
                     tickers.append(company.ticker)
+            # Keep collecting rows for an article already chosen; stopping at
+            # ``limit`` articles dropped the company links of the last one.
             grouped[article.id] = ToolArticleRow(
                 article,
                 source,
@@ -216,10 +220,9 @@ class NewsToolRepository:
                 tuple(tickers),
                 analysis or (current.analysis if current else None),
             )
-            if len(grouped) >= limit:
-                break
         rows = list(grouped.values())
         if query and not query_matched_company:
+            # Stable sort: equal relevance keeps the newest-first order.
             rows.sort(key=lambda row: self._relevance_score(row, query), reverse=True)
         return rows[:limit]
 

@@ -23,6 +23,7 @@ from app.investor.schemas import (
 from app.main import app
 from app.market_data.fetcher import FetchedPriceHistory
 from app.market_data.ingestion import ingest_price_history
+from app.recommendation import inputs as recommendation_inputs
 from app.recommendation.dependencies import get_recommendation_session
 from app.technical_analysis.liquidity_ranker import rank_egx30_snapshots
 from app.technical_analysis.snapshot_service import calculate_and_persist_snapshot
@@ -82,6 +83,7 @@ def _provider_history(
 @pytest.mark.asyncio
 async def test_ingested_egx30_ranked_snapshot_returns_and_logs_recommendation(
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Exercise ingestion -> snapshots -> EGX30 rank -> evaluate API -> audit reads."""
     ticker = f"T{uuid4().hex[:10]}".upper() + ".CA"
@@ -140,6 +142,10 @@ async def test_ingested_egx30_ranked_snapshot_returns_and_logs_recommendation(
     async def override_session() -> AsyncIterator[AsyncSession]:
         yield db_session
 
+    # Evaluate on the day after the last session so the snapshot is fresh.
+    monkeypatch.setattr(
+        recommendation_inputs, "today_cairo", lambda: dates[-1] + timedelta(days=1)
+    )
     app.dependency_overrides[get_recommendation_session] = override_session
     try:
         transport = httpx.ASGITransport(app=app)

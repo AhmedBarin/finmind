@@ -6,10 +6,11 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.monitoring.models.monitoring_rule import MonitoringRule
+from app.monitoring.models.monitoring_rule_state import MonitoringRuleState
 from app.monitoring.schemas.rules import RuleCreateRequest, RuleUpdateRequest
 
 
@@ -59,7 +60,7 @@ async def create_rule(
         name=req.name,
         ticker=req.ticker,
         rule_type=req.parameters.rule_type.value,
-        parameters=req.parameters.model_dump(),
+        parameters=req.parameters.model_dump(mode="json"),
         cooldown_minutes=req.cooldown_minutes,
     )
     session.add(rule)
@@ -82,8 +83,20 @@ async def update_rule(
     if req.name is not None:
         rule.name = req.name
     if req.parameters is not None:
-        rule.rule_type = req.parameters.rule_type.value
-        rule.parameters = req.parameters.model_dump()
+        new_parameters = req.parameters.model_dump(mode="json")
+        if (
+            new_parameters != rule.parameters
+            or req.parameters.rule_type.value != rule.rule_type
+        ):
+            rule.rule_type = req.parameters.rule_type.value
+            rule.parameters = new_parameters
+            # The saved state (last value, which side of the average the price
+            # was on) belongs to the old settings. Keeping it would compare an
+            # RSI reading with a setup score, or report a crossover that never
+            # happened, on the next run.
+            await session.execute(
+                delete(MonitoringRuleState).where(MonitoringRuleState.rule_id == rule.id)
+            )
     if req.is_active is not None:
         rule.is_active = req.is_active
         if not req.is_active:

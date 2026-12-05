@@ -62,13 +62,19 @@ export const api = {
       post<T.RoutedQuestion>(`${V1}/explanations/question`, { question, tickers, language }),
   },
   news: {
-    recent: (tickers: string[], lookback_hours: number) =>
-      post<T.NewsToolResponse>('/news/recent', { tickers, lookback_hours, limit: 20 }),
+    // The news tool takes at most 20 tickers per call, so the EGX30 feed is
+    // fetched in chunks and merged newest first.
+    recent: async (tickers: string[], lookback_hours: number): Promise<T.NewsToolResponse> => {
+      const chunks: string[][] = [];
+      for (let i = 0; i < tickers.length; i += NEWS_TICKERS_PER_CALL) chunks.push(tickers.slice(i, i + NEWS_TICKERS_PER_CALL));
+      const parts = await Promise.all((chunks.length ? chunks : [[]]).map((chunk) =>
+        post<T.NewsToolResponse>('/news/recent', { tickers: chunk, lookback_hours, limit: 20 })));
+      return mergeNewsResponses(parts, 20);
+    },
     search: (body: { query: string; tickers: string[]; start_at: string; end_at: string; limit: number }) =>
       post<T.NewsToolResponse>('/news/search', body),
-    // The route validates the body before copying the path ticker, so send both.
     company: (ticker: string) =>
-      post<T.NewsToolResponse>(`/news/companies/${encodeURIComponent(ticker)}/news`, { ticker, limit: 20 }),
+      post<T.NewsToolResponse>(`/news/companies/${encodeURIComponent(ticker)}/news`, { limit: 20 }),
     ask: (message: string, language: 'ar' | 'en') => post<T.NewsAgentResponse>('/news/ask', { message, language }),
   },
   chat: {
@@ -86,3 +92,26 @@ export const api = {
     runNow: () => post(`${V1}/monitoring/admin/run`),
   },
 };
+
+export const NEWS_TICKERS_PER_CALL = 20;
+
+/** Merge chunked news responses: unique articles, newest first, worst status wins. */
+export function mergeNewsResponses(parts: T.NewsToolResponse[], limit: number): T.NewsToolResponse {
+  const first = parts[0]!;
+  if (parts.length === 1) return first;
+  const seen = new Set<string>();
+  const articles = parts.flatMap((p) => p.data.articles)
+    .filter((a) => (seen.has(a.article_id) ? false : (seen.add(a.article_id), true)))
+    .sort((a, b) => Date.parse(b.published_at ?? '') - Date.parse(a.published_at ?? ''))
+    .slice(0, limit);
+  const status = parts.find((p) => p.status === 'unavailable')?.status
+    ?? parts.find((p) => p.status === 'partial')?.status
+    ?? (articles.length ? 'ok' : first.status);
+  return {
+    ...first,
+    status,
+    data: { ...first.data, articles, coverage_status: articles.length && first.data.coverage_status === 'no_relevant_news' ? 'available' : first.data.coverage_status },
+    warnings: [...new Set(parts.flatMap((p) => p.warnings))],
+    errors: [...new Set(parts.flatMap((p) => p.errors))],
+  };
+}

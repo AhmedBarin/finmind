@@ -187,8 +187,10 @@ class ExplanationGraph:
         self.graph = self._build(checkpointer)
         # One-shot requests (no thread_id) can never be resumed, so they run
         # without a checkpointer instead of writing unreachable rows.
+        # False (not None) so that, run inside the chat turn, it doesn't
+        # inherit the chat's checkpointer either.
         self._stateless_graph = (
-            self.graph if checkpointer is None else self._build(None)
+            self.graph if checkpointer is None else self._build(False)
         )
 
     def _build(self, checkpointer: Any):
@@ -254,10 +256,16 @@ class ExplanationGraph:
                 )
                 return {"draft": draft.model_dump(mode="json"), "validation_errors": []}
             except Exception as exc:
-                logger.warning("Explanation generation failed mode=%s error=%s", adapted.mode.value, type(exc).__name__)
+                logger.warning(
+                    "Explanation generation failed mode=%s error=%s: %s",
+                    adapted.mode.value, type(exc).__name__, exc,
+                )
                 return {"draft": {}, "validation_errors": ["generation_failed"]}
 
         async def validate(state: ExplanationState) -> dict[str, Any]:
+            if not state.get("draft") and state.get("validation_errors") == ["generation_failed"]:
+                # Keep the real reason instead of reporting an empty draft's schema.
+                return {"validation_errors": ["generation_failed"]}
             try:
                 draft = ExplanationDraft.model_validate(state.get("draft", {}))
             except ValidationError:

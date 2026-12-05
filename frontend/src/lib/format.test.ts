@@ -1,4 +1,4 @@
-import { f0, f2, fd, fdy, pct, symbolOf, tickerOf } from './format';
+import { f0, f2, fd, fdy, ord, pct, symbolOf, tickerOf } from './format';
 
 describe('format', () => {
   it('formats numbers and handles missing values', () => {
@@ -17,5 +17,15 @@ describe('format', () => {
     expect(symbolOf('comi.ca')).toBe('COMI');
     expect(tickerOf('COMI')).toBe('COMI.CA');
     expect(tickerOf('COMI.CA')).toBe('COMI.CA');
+  });
+});
+
+describe('ord', () => {
+  it('uses the right English ordinal suffix', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 41, 72, 100, 101, 111].map(ord)).toEqual(
+      ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '41st', '72nd', '100th', '101st', '111th'],
+    );
+    expect(ord(null)).toBe('—');
+    expect(ord(40.6)).toBe('41st');
   });
 });

@@ -1,3 +1,5 @@
+import os
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,8 +13,12 @@ class Settings(BaseSettings):
     news_agent_api_token: SecretStr | None = None
     news_agent_rate_limit_per_minute: int = 30
     explanation_rate_limit_per_minute: int = 30
+    # Interview turns per user per minute (each turn may call the LLM).
+    interview_rate_limit_per_minute: int = 20
     news_vector_store_path: str = "./data/chroma"
     news_vector_collection: str = "finmind_news"
+    # Pending articles the scheduled news pipeline analyses with Groq per run.
+    news_analysis_batch_limit: int = 25
 
     # JWT Authentication. No default: the app refuses to start without a secret.
     jwt_secret_key: SecretStr | None = None
@@ -34,6 +40,9 @@ class Settings(BaseSettings):
     ollama_base_url: str | None = None
     investor_llm_model: str = "qwen3.5:4b"
     investor_llm_timeout_seconds: float = 180.0
+    # Groq answers in seconds; a stuck call shouldn't hold an interview turn
+    # for the 180 s sized for a local Ollama model.
+    investor_groq_timeout_seconds: float = 30.0
     # Let reasoning models think before answering (slower, more accurate).
     investor_llm_think: bool = True
     # Ollama context window (tokens). Ollama's default can be huge and spill a
@@ -41,14 +50,14 @@ class Settings(BaseSettings):
     investor_llm_num_ctx: int = 8192
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        # FINMIND_ENV_FILE="" disables the .env file (the test suite does this
+        # so a developer's real keys never reach tests).
+        env_file=os.environ.get("FINMIND_ENV_FILE", ".env") or None,
         extra="ignore",
     )
 
 
 settings = Settings()
-
-import os
 
 if settings.groq_api_key and not os.environ.get("GROQ_API_KEY"):
     os.environ["GROQ_API_KEY"] = settings.groq_api_key.get_secret_value()

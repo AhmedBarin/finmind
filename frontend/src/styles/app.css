@@ -696,3 +696,215 @@ kbd{font:600 11px var(--font-ui);padding:4px 8px;border-radius:8px;background:va
 .page:focus{outline:none}
 .tbl td.wrap{white-space:normal;max-width:190px}
 @media (max-width:760px){.asst-grid{grid-template-columns:minmax(0,1fr)!important}}
+
+/* ================================================================
+   Motion and polish layer. Entrances use fill-mode "backwards" so
+   no animation keeps overriding hover transforms after it ends.
+   Everything collapses to the final state under reduced motion.
+   ================================================================ */
+:root{--ease-out:cubic-bezier(.2,.7,.2,1);--ease-expo:cubic-bezier(.16,1,.3,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--ease-io:cubic-bezier(.65,0,.35,1);
+  --dur-1:.15s;--dur-2:.28s;--dur-3:.55s;--stagger:55ms}
+@keyframes riseIn{from{opacity:0;transform:translateY(14px)}}
+@keyframes riseSm{from{opacity:0;transform:translateY(6px)}}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes heroIn{from{opacity:0;transform:translateY(16px) scale(.985)}}
+@keyframes pop{0%{opacity:0;transform:scale(.6)}}
+@keyframes growX{from{transform:scaleX(0)}}
+@keyframes sparkDraw{from{stroke-dashoffset:1}}
+@keyframes ringIn{from{stroke-dashoffset:var(--c)}}
+@keyframes ringPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 45%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
+@keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes iconIn{from{opacity:0;transform:rotate(-90deg) scale(.5)}}
+@keyframes toastLife{to{transform:scaleX(0)}}
+@keyframes slideFwd{from{opacity:0;transform:translateX(28px)}}
+@keyframes slideBack{from{opacity:0;transform:translateX(-28px)}}
+@keyframes msgL{from{opacity:0;transform:translate(-10px,6px) scale(.98)}}
+@keyframes msgR{from{opacity:0;transform:translate(10px,6px) scale(.98)}}
+@keyframes floatY{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@property --ang{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes angle{to{--ang:360deg}}
+
+/* page entrance: each top-level block rises in turn as it mounts, so a page
+   (and content replacing its skeleton) builds up instead of popping in */
+.page>*{animation:riseIn var(--dur-3) var(--ease-out) backwards}
+.page>:nth-child(2){animation-delay:calc(1*var(--stagger))}
+.page>:nth-child(3){animation-delay:calc(2*var(--stagger))}
+.page>:nth-child(4){animation-delay:calc(3*var(--stagger))}
+.page>:nth-child(5){animation-delay:calc(4*var(--stagger))}
+.page>:nth-child(6){animation-delay:calc(5*var(--stagger))}
+.page>:nth-child(n+7){animation-delay:calc(6*var(--stagger))}
+.app[data-shell="auth"] .page>*,.page>.celebrate{animation:none}
+[data-anim="head"] .back,[data-anim="head"] .eyebrow{animation:fadeIn var(--dur-3) ease backwards}
+[data-anim="head"] .h1{animation:riseSm var(--dur-3) var(--ease-out) 40ms backwards}
+[data-anim="head"] .lead{animation:fadeIn .7s ease .12s backwards}
+[data-anim="head"] .actions{animation:fadeIn .7s ease .18s backwards}
+[data-anim="hero"]{animation:heroIn .75s var(--ease-expo) backwards}
+
+/* sections further down reveal as they scroll into view (where supported) */
+@supports (animation-timeline:view()){
+  .page>.section{animation:riseIn linear backwards;animation-timeline:view();animation-range:entry 0% entry 35%}
+}
+
+/* staggered children: card grids, lists, timelines, table rows */
+.grid>*{animation:riseIn var(--dur-3) var(--ease-out) backwards;animation-delay:calc(var(--n,0)*70ms + 60ms)}
+.grid>:nth-child(2){--n:1}.grid>:nth-child(3){--n:2}.grid>:nth-child(4){--n:3}.grid>:nth-child(5){--n:4}.grid>:nth-child(n+6){--n:5}
+.list>*,.timeline>.tl,.tbl tbody tr{animation:riseSm .45s var(--ease-out) backwards;animation-delay:calc(var(--n,0)*40ms + 80ms)}
+:is(.list,.timeline,.tbl tbody)>:nth-child(2){--n:1}:is(.list,.timeline,.tbl tbody)>:nth-child(3){--n:2}:is(.list,.timeline,.tbl tbody)>:nth-child(4){--n:3}
+:is(.list,.timeline,.tbl tbody)>:nth-child(5){--n:4}:is(.list,.timeline,.tbl tbody)>:nth-child(6){--n:5}:is(.list,.timeline,.tbl tbody)>:nth-child(7){--n:6}
+:is(.list,.timeline,.tbl tbody)>:nth-child(8){--n:7}:is(.list,.timeline,.tbl tbody)>:nth-child(n+9){--n:8}
+.stats>*{animation:riseSm var(--dur-3) var(--ease-out) backwards}
+.stats>:nth-child(2){animation-delay:70ms}.stats>:nth-child(3){animation-delay:140ms}.stats>:nth-child(4){animation-delay:210ms}
+
+/* data that draws itself */
+.ring .val{animation:ringIn 1.1s var(--ease-expo) .15s backwards}
+.meter i,.thresh i,.progress i{transform-origin:left center;animation:growX 1s var(--ease-expo) .15s backwards}
+[dir="rtl"] .meter i,[dir="rtl"] .progress i,.rtl .progress i{transform-origin:right center}
+.progress i{transition:width .7s var(--ease-spring)}
+.spark path{stroke-dasharray:1;animation:sparkDraw 1.1s var(--ease-out) .2s backwards}
+.chart .area.draw{animation:fadeIn .8s ease .55s backwards}
+.chart .endpt.draw{animation:pop .5s var(--ease-spring) 1s backwards;transform-box:fill-box;transform-origin:center}
+.chart .halo{transform-box:fill-box;transform-origin:center;animation:haloPulse 2.4s ease-out 1.4s infinite}
+@keyframes haloPulse{0%{opacity:.28;transform:scale(.8)}70%,100%{opacity:0;transform:scale(2.2)}}
+.chart .hover{transition:transform .14s var(--ease-out)}
+.chart .xd{transition:cy .14s var(--ease-out)}
+.chart .tip{transition:opacity .12s,left .14s var(--ease-out)}
+.pill.dec{animation:pop .5s var(--ease-spring) .25s backwards}
+.pill.dec.pos{animation:pop .5s var(--ease-spring) .25s backwards,ringPulse 1.4s ease-out .8s 1}
+.gate .gi{animation:pop .45s var(--ease-spring) backwards;animation-delay:calc(var(--n,0)*90ms + 200ms)}
+.list>.gate:nth-child(2) .gi{--n:1}.list>.gate:nth-child(3) .gi{--n:2}.list>.gate:nth-child(4) .gi{--n:3}.list>.gate:nth-child(5) .gi{--n:4}.list>.gate:nth-child(n+6) .gi{--n:5}
+.countup{font-variant-numeric:tabular-nums}
+
+/* cards: spring lift, a light that follows the pointer, and an animated
+   frame on the top pick */
+.lift{transition:transform .35s var(--ease-spring),box-shadow .35s var(--ease-out)}
+.lift:hover{transform:translateY(-4px)}
+.lift:active{transform:translateY(-1px) scale(.995);transition-duration:.1s}
+.glow{isolation:isolate}
+.glow::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;opacity:0;transition:opacity .35s;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,0%),color-mix(in srgb,var(--accent-2) 22%,transparent),transparent 65%)}
+.glow:hover::after{opacity:1}
+.rcard.top1::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:conic-gradient(from var(--ang),var(--accent-2),var(--lime),transparent 40%,transparent 60%,var(--accent-2));
+  -webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+  animation:angle 7s linear infinite;opacity:.85}
+.clickrow{transition:background var(--dur-2) var(--ease-out)}
+.clickrow>svg.i:last-child,.li.clickrow>svg.i:last-child{transition:transform var(--dur-2) var(--ease-spring),color var(--dur-1)}
+.clickrow:hover>svg.i:last-child{transform:translateX(4px);color:var(--accent)}
+.stats>a{transition:background var(--dur-2) var(--ease-out)}
+.stats>a .big{transition:transform var(--dur-2) var(--ease-spring)}
+.stats>a:hover .big{transform:translateX(3px)}
+
+/* controls */
+.btn{transition:background var(--dur-1),border-color var(--dur-1),color var(--dur-1),box-shadow var(--dur-2),transform .25s var(--ease-spring)}
+.btn:active:not([disabled]){transform:scale(.96);transition-duration:.08s}
+.btn.primary,.btn.accent{position:relative;overflow:hidden;isolation:isolate}
+.btn.primary::after,.btn.accent::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;transform:translateX(-120%);
+  background:linear-gradient(110deg,transparent 30%,color-mix(in srgb,var(--bg) 22%,transparent) 50%,transparent 70%)}
+.btn.primary:hover::after,.btn.accent:hover::after{transform:translateX(120%);transition:transform .75s var(--ease-out)}
+.btn.primary:hover,.btn.accent:hover{box-shadow:0 8px 22px -10px color-mix(in srgb,var(--ink) 60%,transparent)}
+.btn[aria-busy="true"]{opacity:.75}
+.btn[aria-busy="true"]::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-inline-end-color:transparent;animation:spin .7s linear infinite;flex:none}
+.btn[aria-busy="true"] svg.i{display:none}
+.seg button{transition:background var(--dur-2) var(--ease-out),color var(--dur-1),box-shadow var(--dur-2)}
+.chip{transition:background var(--dur-2) var(--ease-out),border-color var(--dur-1),color var(--dur-1),transform .25s var(--ease-spring)}
+.chip:active{transform:scale(.95)}
+.chat~.chips>.chip,.chips[dir="rtl"]>.chip{animation:pop .4s var(--ease-spring) backwards}
+.chips>.chip:nth-child(2){animation-delay:50ms}.chips>.chip:nth-child(3){animation-delay:100ms}.chips>.chip:nth-child(4){animation-delay:150ms}.chips>.chip:nth-child(n+5){animation-delay:200ms}
+.switch::after{transition:inset-inline-start .35s var(--ease-spring)}
+.input,.select,.textarea{transition:border-color var(--dur-1),box-shadow var(--dur-2) var(--ease-out),background var(--dur-1)}
+.input:focus,.select:focus,.textarea:focus{box-shadow:0 0 0 4px var(--accent-tint)}
+[aria-invalid="true"]{animation:shake .32s ease-in-out}
+.iconbtn{transition:background var(--dur-1),transform .25s var(--ease-spring)}
+.iconbtn:active{transform:scale(.9)}
+#theme-btn svg{animation:iconIn .5s var(--ease-spring)}
+.iconbtn .badge,.nav .count{animation:pop .45s var(--ease-spring)}
+
+/* overlays */
+.scrim{transition:opacity .3s var(--ease-out)}
+.drawer{transition:transform .5s var(--ease-expo)}
+.drawer.open .body>*{animation:riseSm .45s var(--ease-out) backwards}
+.drawer.open .body>:nth-child(1){animation-delay:.12s}.drawer.open .body>:nth-child(2){animation-delay:.17s}.drawer.open .body>:nth-child(3){animation-delay:.22s}.drawer.open .body>:nth-child(n+4){animation-delay:.27s}
+.modal{scale:.92;transition:opacity .2s ease,scale .4s var(--ease-spring)}
+.palette{translate:-50% -10px;scale:.98;transition:opacity .18s ease,translate .35s var(--ease-expo),scale .35s var(--ease-expo)}
+.palette.open{translate:-50% 0;scale:1}
+.palette.open li{animation:fadeIn .25s ease backwards}
+.palette.open li:nth-child(2){animation-delay:20ms}.palette.open li:nth-child(3){animation-delay:40ms}.palette.open li:nth-child(4){animation-delay:60ms}.palette.open li:nth-child(n+5){animation-delay:80ms}
+.palette li{transition:background var(--dur-1)}
+.toast{overflow:hidden;transition:opacity .25s ease,translate .5s var(--ease-spring)}
+.toast .life{position:absolute;inset-inline:0;bottom:0;height:3px;background:var(--accent-2);opacity:.8;transform-origin:left center;animation:toastLife 3.6s linear forwards}
+.menu:not([hidden]){animation:menuIn .22s var(--ease-expo)}
+@keyframes menuIn{from{opacity:0;transform:translateY(-6px) scale(.97)}}
+.menu{transform-origin:top right}
+
+/* route changes: a short cross-fade, the active sidebar marker and tab
+   underline slide to their new place, and a list item's name morphs into the
+   page title */
+::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
+::view-transition-group(nav-hl),::view-transition-group(tab-hl){animation-duration:.42s;animation-timing-function:var(--ease-expo)}
+::view-transition-group(vt-hero){animation-duration:.5s;animation-timing-function:var(--ease-expo)}
+.vt-hero,[data-vt-hero]{width:fit-content;max-width:100%}
+.nav-hl{display:none}
+.side .nav-hl{display:block;position:absolute;inset-inline-start:-14px;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--accent-2);box-shadow:0 0 12px var(--accent-2);view-transition-name:nav-hl}
+.side .nav[aria-current="page"]::before{content:none}
+.app:not(.rail-open) .side:not(:hover):not(:has(:focus-visible)) .nav-hl{display:none}
+.tab[aria-current="page"]::after{content:none}
+.tab-hl{position:absolute;inset-inline:12px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent);view-transition-name:tab-hl}
+.tab{transition:color var(--dur-1)}
+.vt-hero{view-transition-name:vt-hero}
+/* theme switch: the new theme grows as a circle from the toggle button */
+html.theme-vt::view-transition-old(root){animation:none}
+html.theme-vt::view-transition-new(root){animation:themeReveal .6s var(--ease-io)}
+@keyframes themeReveal{from{clip-path:circle(0 at var(--vt-x) var(--vt-y))}to{clip-path:circle(150vmax at var(--vt-x) var(--vt-y))}}
+
+/* chat: each message arrives from its speaker's side */
+.chat{scroll-behavior:smooth}
+.msg{animation:msgL .42s var(--ease-out) backwards;transform-origin:bottom left}
+.msg.me{animation-name:msgR;transform-origin:bottom right}
+.chat.rtl .msg{animation-name:msgR;transform-origin:bottom right}
+.chat.rtl .msg.me{animation-name:msgL;transform-origin:bottom left}
+.msg .cites>*{animation:pop .35s var(--ease-spring) backwards}
+.msg .cites>:nth-child(1){animation-delay:.25s}.msg .cites>:nth-child(2){animation-delay:.3s}.msg .cites>:nth-child(3){animation-delay:.35s}.msg .cites>:nth-child(n+4){animation-delay:.4s}
+
+/* onboarding */
+.slide-in{animation:slideFwd .5s var(--ease-expo) backwards}
+.slide-in.back{animation-name:slideBack}
+.stack>.slide-in{animation-delay:60ms}
+.slide .art svg,.slide .art>.mini{animation:floatY 6s ease-in-out infinite}
+.dots i{transition:width .45s var(--ease-spring),background .25s}
+.stepper .st i{transition:background .3s,border-color .3s,color .3s,box-shadow .3s}
+.stepper .st.cur i{animation:pop .45s var(--ease-spring)}
+.celebrate{position:fixed;inset:0;z-index:120;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;
+  background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);animation:fadeIn .3s ease}
+.celebrate .h2{animation:riseSm .5s var(--ease-out) .45s backwards}
+.celebrate .sub{animation:fadeIn .5s ease .6s backwards}
+.celebrate-mark{width:84px;height:84px;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.celebrate-mark circle{stroke:var(--accent);stroke-width:2.5;stroke-dasharray:1;animation:sparkDraw .6s var(--ease-out) backwards}
+.celebrate-mark path{stroke:var(--accent);stroke-width:4;stroke-dasharray:1;animation:sparkDraw .4s var(--ease-out) .45s backwards}
+.burst{position:absolute;top:50%;left:50%;width:0;height:0}
+.burst i{position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:2px;background:var(--accent-2);opacity:0;
+  transform:rotate(calc(var(--k)*22.5deg)) translateY(-120px) scale(.4);animation:burst .9s var(--ease-expo) .35s backwards}
+.burst i:nth-child(even){background:var(--lime);border-radius:50%}
+.burst i:nth-child(3n){background:var(--accent)}
+@keyframes burst{0%{opacity:1;transform:rotate(calc(var(--k)*22.5deg)) translateY(-20px) scale(1)}70%{opacity:1}}
+
+/* empty, error and locked states */
+.empty .ic,.errorbox .h3{animation:pop .5s var(--ease-spring) .1s backwards}
+.empty .ic svg{animation:floatY 4s ease-in-out .6s infinite}
+
+/* finishing touches */
+::selection{background:color-mix(in srgb,var(--accent) 28%,transparent)}
+html{scrollbar-color:var(--line-2) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:10px;border:3px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background-color:var(--muted)}
+*::-webkit-scrollbar-track{background:transparent}
+:focus-visible{transition:outline-offset .15s var(--ease-out)}
+.link{transition:color var(--dur-1)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-delay:0s!important;scroll-behavior:auto!important}
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
+  .rcard.top1::before{animation:none}
+  .burst{display:none}
+}

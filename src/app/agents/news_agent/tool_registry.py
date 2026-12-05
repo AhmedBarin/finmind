@@ -26,7 +26,7 @@ def _tool_error(tool_name: str, exc: Exception) -> dict[str, object]:
 
 
 def build_news_tools(
-    *, session: Any, news_tools: Any, retrieval_tools: Any, analysis_tools: Any
+    *, session: Any, news_tools: Any, retrieval_tools: Any
 ) -> list[Any]:
     """Build only the six explicitly approved tools.
 
@@ -114,12 +114,10 @@ def build_news_tools(
         try:
             from uuid import UUID
 
-            from app.agents.news_agent.analysis_schemas import StructuredAnalysisRequest
+            from app.agents.news_agent.analysis_tools import read_stored_analysis
 
             return (
-                await analysis_tools.structured_news_analysis(
-                    session, StructuredAnalysisRequest(article_ids=[UUID(article_id)])
-                )
+                await read_stored_analysis(session, UUID(article_id))
             ).model_dump(mode="json")
         except Exception as exc:
             return _tool_error("structured_news_analysis", exc)
@@ -154,7 +152,8 @@ def build_news_tools(
         (
             "structured_news_analysis",
             structured_news_analysis,
-            "Analyze one stored article with evidence-backed direction.",
+            "Read the stored evidence-backed analysis of one article "
+            "(direction, event type, quoted evidence). Never runs a new analysis.",
         ),
     ]
     return [

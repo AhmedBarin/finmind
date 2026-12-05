@@ -3,6 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.news_agent.agent import LangChainNewsAgent
@@ -14,6 +15,7 @@ from app.agents.news_agent.analysis_schemas import (
 from app.agents.news_agent.analysis_tools import NewsAnalysisTools
 from app.agents.news_agent.schemas import (
     CompanyNewsRequest,
+    NewsToolRequest,
     RecentNewsRequest,
     SearchNewsRequest,
     ToolResponse,
@@ -28,8 +30,8 @@ from app.core.dependencies import (
     get_news_analysis_tools,
     get_news_service,
 )
-from app.core.security import require_news_agent_auth
 from app.news.analysis_service import NewsAnalysisService
+from app.news.auth import require_news_caller, require_news_operator
 from app.news.groq_client import GroqAnalysisError
 from app.news.schemas import NewsAnalysisRead, NewsArticleRead
 from app.news.service import NewsService
@@ -40,7 +42,7 @@ router = APIRouter(
     prefix="/news",
     tags=["news"],
     dependencies=[
-        Depends(require_news_agent_auth),
+        Depends(require_news_caller),
         Depends(check_news_agent_rate_limit),
     ],
 )
@@ -62,7 +64,11 @@ async def ask_news_agent(
         ) from exc
 
 
-@router.post("/analyze", response_model=StructuredAnalysisResponse)
+@router.post(
+    "/analyze",
+    response_model=StructuredAnalysisResponse,
+    dependencies=[Depends(require_news_operator)],
+)
 async def structured_news_analysis_tool(
     request: StructuredAnalysisRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -95,14 +101,24 @@ async def recent_news_tool(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+class CompanyNewsBody(NewsToolRequest):
+    """Filters for the company route; the company always comes from the path."""
+
+    ticker: str | None = Field(default=None, max_length=20)
+
+
 @router.post("/companies/{ticker}/news", response_model=ToolResponse)
 async def company_news_tool(
     ticker: str,
-    request: CompanyNewsRequest,
+    body: CompanyNewsBody | None = None,
     session: AsyncSession = Depends(get_db_session),
     tools: NewsAgentTools = Depends(get_news_agent_tools),
 ) -> ToolResponse:
-    request.ticker = ticker
+    filters = (body or CompanyNewsBody()).model_dump(exclude={"ticker", "company_id"})
+    try:
+        request = CompanyNewsRequest(**filters, ticker=ticker)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid ticker") from exc
     try:
         return await tools.get_company_news(session, request)
     except LookupError as exc:
@@ -117,12 +133,17 @@ async def get_news_articles(
     since: datetime | None = None,
     service: NewsService = Depends(get_news_service),
 ) -> list[NewsArticleRead]:
-    return await service.list_articles(
+    articles = await service.list_articles(
         limit=limit, offset=offset, source_key=source_key, since=since
     )
+    return [NewsArticleRead.from_article(article) for article in articles]
 
 
-@router.post("/articles/{article_id}/analysis", response_model=NewsAnalysisRead)
+@router.post(
+    "/articles/{article_id}/analysis",
+    response_model=NewsAnalysisRead,
+    dependencies=[Depends(require_news_operator)],
+)
 async def analyze_news_article(
     article_id: UUID,
     company_id: UUID | None = None,

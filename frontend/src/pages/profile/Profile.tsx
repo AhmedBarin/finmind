@@ -5,9 +5,9 @@ import { api } from '../../api/endpoints';
 import type { Profile as ProfileT } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
-import { Empty, Icon, Motif, Notice, PageHead, PageSkeleton, Tabs } from '../../components/ui';
+import { Empty, ErrorBox, Icon, Motif, Notice, PageHead, PageSkeleton, Tabs } from '../../components/ui';
 import { arSummary, EXPERIENCE, GOAL, HORIZON, RISK, SECTORS } from '../../lib/domain';
-import { f0, fdt, sentence } from '../../lib/format';
+import { f0, fdt, ord, sentence } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { SectorChips } from './SectorChips';
 
@@ -37,6 +37,9 @@ export function Profile() {
     </>
   );
   if (audit.isPending || prefs.isPending) return <PageSkeleton />;
+  // A failed load showed empty history and preferences, as if there were none.
+  const loadError = audit.error ?? prefs.error;
+  if (loadError) return <ErrorBox error={loadError} onRetry={() => { void audit.refetch(); void prefs.refetch(); }} />;
   const auditList = audit.data ?? [], prefList = prefs.data ?? [];
   const p = profile;
 
@@ -123,8 +126,8 @@ export function Profile() {
               <section className="surface-main"><Motif />
                 <div className="grid g2" style={{ gap: 32, marginBottom: 32, alignItems: 'end' }}>
                   <div style={{ gridColumn: '1/-1' }}><div className="eyebrow">Risk profile</div><div className="display" style={{ marginTop: 10 }}>{RISK[p.risk_profile]}</div></div>
-                  <div><div className="row between"><span className="meta">Liquidity floor</span><b className="num">{f0(p.liquidity_floor_pct)}th pct</b></div><div className="meter" style={{ marginTop: 8 }}><i style={{ width: `${p.liquidity_floor_pct}%` }} /></div></div>
-                  <div><div className="row between"><span className="meta">Max ATR percentile</span><b className="num">{f0(p.max_atr_pctl_cap)}th</b></div><div className="meter" style={{ marginTop: 8 }}><i style={{ width: `${p.max_atr_pctl_cap}%`, background: 'var(--warn)' }} /></div></div>
+                  <div><div className="row between"><span className="meta">Liquidity</span><b className="num">Top {f0(p.liquidity_floor_pct)}%</b></div><div className="meter" style={{ marginTop: 8 }}><i style={{ width: `${p.liquidity_floor_pct}%` }} /></div></div>
+                  <div><div className="row between"><span className="meta">Max ATR percentile</span><b className="num">{ord(p.max_atr_pctl_cap)}</b></div><div className="meter" style={{ marginTop: 8 }}><i style={{ width: `${p.max_atr_pctl_cap}%`, background: 'var(--warn)' }} /></div></div>
                 </div>
                 <hr className="divider" style={{ marginBottom: 28 }} />
                 <dl className="kv three">

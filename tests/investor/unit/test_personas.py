@@ -28,6 +28,7 @@ async def test_persona_1_retired_saver_is_conservative_long_preservation() -> No
             "طويل الأجل",
             "الأموال فائضة ومستقرة لكني متحفظ ولا أتحمل الخسارة",
             "خبرة متوسطة",
+            "لا يوجد",
         ]
     )
     final = turns[-1]
@@ -66,6 +67,7 @@ async def test_persona_3_moderate_employee_is_moderate_medium_growth() -> None:
             "متوسط الأجل من 1 إلى 6 أشهر",
             "الأموال فائضة عن حاجتي وأتحمل تقلبات معقولة",
             "خبرتي متوسطة",
+            "لا يوجد",
         ]
     )
     params = turns[-1].summary_card.extracted_parameters
@@ -86,6 +88,7 @@ async def test_persona_4_conflicted_novice_triggers_resolution_then_moderate_cap
             "أختار النمو",
             "الأموال مرتبطة بالتزامات قريبة لكن أقبل المخاطرة",
             "مبتدئ",
+            "لا يوجد",
         ]
     )
     first = turns[0]

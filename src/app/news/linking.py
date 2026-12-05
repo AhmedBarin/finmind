@@ -66,6 +66,16 @@ def _contains_whole_alias(text: str, alias: str) -> bool:
     return pattern.search(text) is not None
 
 
+def _case_sensitive_form(alias: CompanyAlias) -> str | None:
+    """The upper-case token a ticker or acronym alias must match, else None."""
+    if normalize_company_text(alias.alias_text) == normalize_company_text(alias.ticker):
+        return alias.ticker.strip().upper()
+    text = alias.alias_text.strip()
+    if text.isascii() and text.isupper() and " " not in text:
+        return text
+    return None
+
+
 def match_companies(
     text: str,
     aliases: list[CompanyAlias],
@@ -73,6 +83,8 @@ def match_companies(
     context_tickers: list[str] | None = None,
 ) -> list[CompanyMatch]:
     """Find companies from exact text aliases and optional source context."""
+    # Tickers and uppercase acronyms match the original text case-sensitively so
+    # "EAST" doesn't match "Middle East" and "WE" doesn't match ordinary "we".
     raw_text = _normalize_exact_text(text)
     normalized_text = normalize_company_text(text)
 
@@ -80,7 +92,11 @@ def match_companies(
     folded_aliases_by_phrase: dict[str, dict[UUID, CompanyAlias]] = {}
 
     for alias in aliases:
-        if _is_case_sensitive_alias(alias.alias_text):
+        cased_alias = _case_sensitive_form(alias)
+        if cased_alias is not None:
+            phrase = cased_alias
+            aliases_map = exact_aliases_by_phrase
+        elif _is_case_sensitive_alias(alias.alias_text):
             phrase = _normalize_exact_text(alias.alias_text)
             aliases_map = exact_aliases_by_phrase
         else:

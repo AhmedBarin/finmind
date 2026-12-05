@@ -49,6 +49,25 @@ class NewsArticleRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @classmethod
+    def from_article(cls, article: Any) -> "NewsArticleRead":
+        """Expose bodies only as far as the article's content rights allow.
+
+        ``full_text`` sources return the full body; ``excerpt`` sources return
+        only the excerpt; anything else (``metadata_only``) returns no body.
+        """
+        read = cls.model_validate(article)
+        policy = (read.content_rights or "").casefold()
+        if policy not in FULL_TEXT_POLICIES:
+            read.body_original = None
+            read.body_cleaned = None
+            if policy != "excerpt":
+                read.body_excerpt = None
+        return read
+
+
+FULL_TEXT_POLICIES = frozenset({"full_text", "full_text_permitted"})
+
 
 class NewsAnalysisRead(BaseModel):
     """Public response model for one persisted news analysis."""

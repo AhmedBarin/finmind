@@ -77,7 +77,7 @@ def test_analyze_article_endpoint_returns_persisted_analysis_and_commits():
 
     app.dependency_overrides[get_db_session] = override_session
     app.dependency_overrides[get_news_analysis_service] = lambda: service
-    app.dependency_overrides[require_news_agent_auth] = lambda: "test-client"
+    app.dependency_overrides[require_news_agent_auth] = lambda: "news-agent-client"
     try:
         response = TestClient(app).post(
             f"/news/articles/{article_id}/analysis?company_id={company_id}"
@@ -102,12 +102,13 @@ def test_analyze_article_endpoint_maps_groq_failure_to_bad_gateway():
 
     app.dependency_overrides[get_db_session] = override_session
     app.dependency_overrides[get_news_analysis_service] = lambda: service
-    app.dependency_overrides[require_news_agent_auth] = lambda: "test-client"
+    app.dependency_overrides[require_news_agent_auth] = lambda: "news-agent-client"
     try:
         response = TestClient(app).post(f"/news/articles/{article_id}/analysis")
     finally:
         app.dependency_overrides.clear()
 
     assert response.status_code == 502
-    assert response.json() == {"detail": "Groq unavailable"}
+    assert response.json()["detail"] == "Groq unavailable"
+    assert response.json()["error"]["code"] == "upstream_error"
     assert session.committed is False

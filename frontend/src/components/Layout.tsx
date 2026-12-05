@@ -1,9 +1,11 @@
 /** App shell (sidebar, top bar, bottom bar, palette) and the onboarding shell. */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAlerts, useMarket } from '../api/hooks';
 import { RISK } from '../lib/domain';
 import { fd } from '../lib/format';
+import { prefersReducedMotion, themeReveal, usePointerGlow, useTransitionNavigate, type VTDoc } from '../lib/motion';
 import { initials, useSession } from '../lib/session';
 import { useTheme } from '../lib/theme';
 import { useOverlays } from './overlays';
@@ -39,15 +41,44 @@ function useRail() {
   return { open, toggle };
 }
 
+/** Turns in-app link clicks into view transitions where the browser supports
+ * them. Preventing the default in the capture phase makes React Router's Link
+ * skip its own navigation while still running the link's onClick. A link (or
+ * its [data-vt-scope] card) can mark an element with data-vt-hero to morph it
+ * into the next page's title. */
+function useLinkTransitions() {
+  const go = useTransitionNavigate();
+  const loc = useLocation();
+  const here = useRef('');
+  here.current = loc.pathname + loc.search + loc.hash;
+  useEffect(() => {
+    if (!(document as VTDoc).startViewTransition) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || prefersReducedMotion()) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]');
+      if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== '_self') || a.hasAttribute('download') || a.origin !== location.origin) return;
+      if (a.pathname !== '/app' && !a.pathname.startsWith('/app/')) return;
+      const to = (a.pathname.slice(4) || '/') + a.search + a.hash;
+      e.preventDefault();
+      go(to, { replace: to === here.current, hero: a.querySelector('[data-vt-hero]') ? a : a.closest('[data-vt-scope]') });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [go]);
+}
+
 function NavEntry({ item, unread }: { item: NavItem; unread: number }) {
   const { profile } = useSession();
   const [to, label, icon, lockable] = item;
   const locked = !profile && lockable;
   return (
     <NavLink to={to} end={to === '/'} className={`nav${locked ? ' locked' : ''}`} title={locked ? `${label} (confirm your profile to unlock)` : label}>
-      <Icon name={icon} /><span className="lbl">{label}</span>
-      {locked && <Icon name="lock" className="i lock" />}
-      {!locked && to === '/alerts' && unread > 0 && <span className="count">{unread}</span>}
+      {({ isActive }) => <>
+        {isActive && <i className="nav-hl" aria-hidden="true" />}
+        <Icon name={icon} /><span className="lbl">{label}</span>
+        {locked && <Icon name="lock" className="i lock" />}
+        {!locked && to === '/alerts' && unread > 0 && <span className="count" key={unread}>{unread}</span>}
+      </>}
     </NavLink>
   );
 }
@@ -67,6 +98,8 @@ export function AppShell() {
   const loc = useLocation();
   const unread = (alerts.data ?? []).filter((a) => !a.acknowledged_at).length;
   const groups = isAdmin ? [...NAV, ADMIN] : NAV;
+  useLinkTransitions();
+  usePointerGlow();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -125,12 +158,12 @@ export function AppShell() {
                 <i className={`dot ${fresh === m.count ? 'pos' : 'warn'}`} />Data {fd(m.as_of)} · {fresh}/{m.count} fresh
               </span>
             )}
-            <button className="iconbtn" id="theme-btn" onClick={theme.toggle} aria-label="Switch light or dark mode">
+            <button className="iconbtn" id="theme-btn" onClick={(e) => themeReveal(e.currentTarget, () => flushSync(theme.toggle))} aria-label="Switch light or dark mode">
               {theme.dark
-                ? <svg className="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-                : <svg className="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>}
+                ? <svg className="i" key="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                : <svg className="i" key="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>}
             </button>
-            <Link className="iconbtn" to="/alerts" aria-label="Alerts"><Icon name="bell" />{profile && unread > 0 && <span className="badge">{unread}</span>}</Link>
+            <Link className="iconbtn" to="/alerts" aria-label="Alerts"><Icon name="bell" />{profile && unread > 0 && <span className="badge" key={unread}>{unread}</span>}</Link>
             <div className="rel" ref={menuRef}>
               <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label="Account menu" onClick={() => setMenu((v) => !v)}>{initials(user)}</button>
               <div className="menu" hidden={!menu}>
@@ -165,6 +198,7 @@ export function OnboardingShell() {
   const { signOut } = useSession();
   const loc = useLocation();
   const idx = STEPS.findIndex((s) => s[1] === loc.pathname);
+  useLinkTransitions();
   return (
     <>
       <div className="ambient" aria-hidden="true" />

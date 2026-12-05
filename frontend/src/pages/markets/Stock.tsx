@@ -8,9 +8,9 @@ import type { MarketStock, RoutedQuestion, Snapshot } from '../../api/types';
 import { Chart, RangeButtons, RangeChange, useChartRange } from '../../components/Chart';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
-import { DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
+import { CountUp, DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
 import { FAMILIES, HAS_RESULT, mainReason, NOT_ADVICE } from '../../lib/domain';
-import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
+import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
 import { watchlist } from '../../lib/storage';
 import { NewsRow } from '../news/articles';
@@ -38,14 +38,14 @@ export function Stock() {
 
   return (
     <>
-      <PageHead back={['/markets', 'Markets']} eyebrow={`${s.sector ?? 'EGX'} · EGX · ${sym}`} title={s.name_en ?? sym}
+      <PageHead back={['/markets', 'Markets']} eyebrow={`${s.sector ?? 'EGX'} · EGX · ${sym}`} title={s.name_en ?? sym} hero
         actions={<>
           <button className={`btn${watching ? ' on' : ''}`} onClick={() => { const added = watch.toggle(sym); setWatching(added); toast(added ? `${sym} added to your watchlist on this device` : `${sym} removed from your watchlist`); }}><Icon name="star" />{watching ? 'Watching' : 'Watch'}</button>
           <Link className="btn primary" to={`/markets/${sym}/ask`}><Icon name="asst" />Ask about {sym}</Link>
         </>} />
       <div className="row wrap" style={{ gap: 18, alignItems: 'baseline', marginTop: -8 }}>
-        <span className="display">{f2(s.last_close)}</span><span className="meta">EGP</span>
-        <span className={`delta ${stale ? '' : dcls(s.change_pct)}`} style={{ fontSize: 18 }}>{stale ? `No close since ${fdy(s.last_price_date)}` : `${pct(s.change_pct)} on ${fd(s.last_price_date)}`}</span>
+        <span className="display"><CountUp value={s.last_close} format={f2} /></span><span className="meta">EGP</span>
+        <span className={`delta ${stale ? '' : dcls(s.change_pct)}`} style={{ fontSize: 18 }}>{s.last_price_date == null ? 'No price data yet' : stale ? `No close since ${fdy(s.last_price_date)}` : `${pct(s.change_pct)} on ${fd(s.last_price_date)}`}</span>
         {ev && <DecisionPill decision={ev.result.decision} />}
       </div>
       <Tabs items={[{ to: `/markets/${sym}`, label: 'Overview' }, { to: `/markets/${sym}/technicals`, label: 'Technicals' }, { to: `/markets/${sym}/snapshots`, label: 'Snapshots' }, { to: `/markets/${sym}/news`, label: 'News' }, { to: `/markets/${sym}/ask`, label: 'Ask' }]} />
@@ -89,7 +89,7 @@ function Overview({ stock: s }: { stock: MarketStock }) {
         </section>
       </div>
       <div className="stats four">
-        {([['RSI (14)', f1(snap.data?.rsi)], ['ADX (14)', f1(ind.adx14)], ['ATR percentile', ind.atr_pct_percentile_1y != null ? `${f0(ind.atr_pct_percentile_1y)}th` : '—'], ['Liquidity', ind.liquidity_rank_pct != null ? `${f0(ind.liquidity_rank_pct)}th pct` : '—']] as const).map(([a, b]) => (
+        {([['RSI (14)', f1(snap.data?.rsi)], ['ADX (14)', f1(ind.adx14)], ['ATR percentile', ind.atr_pct_percentile_1y != null ? ord(ind.atr_pct_percentile_1y) : '—'], ['Liquidity', ind.liquidity_rank_pct != null ? `${ord(ind.liquidity_rank_pct)} pct` : '—']] as const).map(([a, b]) => (
           <div key={a}><div className="lbl">{a}</div><div className="big">{b}</div></div>
         ))}
       </div>
@@ -126,8 +126,8 @@ function Technicals({ sym }: { sym: string }) {
             <div><dt>Market regime</dt><dd>{sentence(x.regime ?? '—')}</dd></div><div><dt>Risk label</dt><dd>{sentence(x.risk_label ?? '—')}</dd></div>
             <div><dt>RSI (14)</dt><dd>{f1(x.rsi)}</dd></div><div><dt>ADX (14)</dt><dd>{f1(ind.adx14)}</dd></div>
             <div><dt>SMA 20 / 50</dt><dd>{f2(x.sma_20)} / {f2(x.sma_50)}</dd></div><div><dt>SMA 200</dt><dd>{f2(ind.sma200)}</dd></div>
-            <div><dt>ATR (14) · percentile</dt><dd>{f2(x.atr)} · {f0(ind.atr_pct_percentile_1y)}th</dd></div>
-            <div><dt>Liquidity percentile</dt><dd>{ind.liquidity_rank_pct != null ? `${f0(ind.liquidity_rank_pct)}th` : 'Not ranked'}</dd></div>
+            <div><dt>ATR (14) · percentile</dt><dd>{f2(x.atr)} · {ord(ind.atr_pct_percentile_1y)}</dd></div>
+            <div><dt>Liquidity percentile</dt><dd>{ind.liquidity_rank_pct != null ? ord(ind.liquidity_rank_pct) : 'Not ranked'}</dd></div>
             <div><dt>Support / resistance</dt><dd>{f2(ind.support)} / {f2(ind.resistance)}</dd></div>
             <div><dt>Setup score</dt><dd>{x.setup_score != null ? `${f0(x.setup_score)}/100` : '—'}</dd></div>
           </dl></section>

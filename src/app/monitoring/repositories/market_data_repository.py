@@ -40,7 +40,7 @@ async def get_latest_market_data(
     ticker_upper = ticker.strip().upper()
     stmt = (
         select(StockPrice)
-        .where(StockPrice.ticker == ticker_upper)
+        .where(StockPrice.ticker.in_(_ticker_candidates(ticker_upper)))
         .order_by(StockPrice.date.desc())
         .limit(1)
     )
@@ -81,7 +81,7 @@ async def get_latest_signals(
     ticker_upper = ticker.strip().upper()
     stmt = (
         select(TechnicalSnapshot)
-        .where(TechnicalSnapshot.ticker == ticker_upper)
+        .where(TechnicalSnapshot.ticker.in_(_ticker_candidates(ticker_upper)))
         .order_by(
             TechnicalSnapshot.date.desc(),
             TechnicalSnapshot.calculated_at.desc(),
@@ -102,3 +102,8 @@ async def get_latest_signals(
         composite_score=row.setup_score,
         calculated_at=row.calculated_at,
     )
+
+
+def _ticker_candidates(ticker: str) -> tuple[str, ...]:
+    """Rules saved before tickers were normalised may hold ``COMI``; data uses ``COMI.CA``."""
+    return (ticker,) if "." in ticker else (ticker, f"{ticker}.CA")

@@ -52,8 +52,11 @@ class GroqStructuredLLMClient(LLMClient):
         output_model: type[ModelT],
         model_name: str | None = None,
     ) -> ModelT:
+        # Groq rejects json_object mode with HTTP 400 unless a message contains
+        # the word "json"; callers' prompts don't all say it, so say it here.
         user_content = json.dumps(
             {
+                "instruction": "Reply with one JSON object that matches required_output_schema.",
                 "request": user_prompt,
                 "required_output_schema": output_model.model_json_schema(),
             },

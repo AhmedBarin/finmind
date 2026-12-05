@@ -10,12 +10,15 @@ import logging
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.investor import repository
 from app.investor.graph import (
     get_session_values,
     mark_session_confirmed,
+    reopen_confirmed_session,
     run_interview_turn,
     state_to_response,
 )
@@ -187,11 +190,22 @@ async def confirm_session_profile(
     user_id: UUID,
     request: SessionConfirmRequest,
 ) -> ConfirmedProfileResponse:
-    """HITL gate: persist and activate a profile only on explicit confirmation."""
+    """HITL gate: persist and activate a profile only on explicit confirmation.
+
+    Confirms for one user are serialised with a transaction advisory lock held
+    until commit. The session is re-read after taking the lock and marked
+    confirmed *before* the commit releases it, so a double-click or a
+    concurrent request waits, then sees the confirmed session and gets 409
+    instead of a 500 from ``uq_user_active_profile``.
+    """
     values = await get_session_values(graph, request.session_id)
     if not values:
         raise SessionNotFoundError("Interview session not found")
     _assert_owner(values, user_id)
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(f"investor-confirm:{user_id}")))
+    )
+    values = await get_session_values(graph, request.session_id) or values
     if values.get("is_confirmed"):
         raise SessionAlreadyConfirmedError("This interview is already confirmed")
     summary_raw = values.get("summary_card_ar")
@@ -206,12 +220,17 @@ async def confirm_session_profile(
     confirmation = build_confirmation(
         HITLSummaryCard.model_validate(summary_raw), request
     )
-    profile = await repository.confirm_and_activate_profile(
-        session, user_id, confirmation
-    )
+    try:
+        profile = await repository.confirm_and_activate_profile(
+            session, user_id, confirmation
+        )
+    except IntegrityError as exc:
+        # Backstop: another writer activated a profile outside this lock.
+        await session.rollback()
+        raise SessionAlreadyConfirmedError(
+            "This profile was just confirmed by another request"
+        ) from exc
     payload = InvestorProfilePayload.model_validate(profile)
-    # Commit before closing the graph gate so a DB failure leaves the session open.
-    await session.commit()
 
     await mark_session_confirmed(
         graph,
@@ -219,6 +238,12 @@ async def confirm_session_profile(
         profile_id=profile.id,
         message_ar=CONFIRMED_MESSAGE_AR,
     )
+    try:
+        await session.commit()
+    except Exception:
+        # Reopen the gate so the user can confirm again; nothing was saved.
+        await reopen_confirmed_session(graph, session_id=request.session_id)
+        raise
     logger.info(
         "Investor profile confirmed",
         extra={

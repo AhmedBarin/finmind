@@ -156,7 +156,7 @@ class TestRuleRepository:
             assert rule.id is not None
             assert rule.user_id == user_id
             assert rule.name == "RSI Alert"
-            assert rule.ticker == "AAPL"
+            assert rule.ticker == "AAPL.CA"  # normalised like market data
             assert rule.rule_type == "rsi_threshold"
             assert rule.parameters["threshold"] == 70
             assert rule.cooldown_minutes == 30

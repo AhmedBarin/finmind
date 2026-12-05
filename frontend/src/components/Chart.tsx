@@ -1,6 +1,7 @@
 /** Price/index line chart with range buttons and a hover readout (ported from the mockup). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { f2, fd, fdy, pct, dcls } from '../lib/format';
+import { prefersReducedMotion } from '../lib/motion';
 
 export const RANGES = { '1W': 5, '1M': 22, '3M': 64, '1Y': 250 } as const;
 export type Range = keyof typeof RANGES;
@@ -10,7 +11,6 @@ const nice = (x: number) => {
   const p = 10 ** Math.floor(Math.log10(x)), f = x / p;
   return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
 };
-const prefersReduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function useChartRange(initial: Range = '3M') {
   return useState<Range>(initial);
@@ -57,6 +57,7 @@ export function Chart({ series, range, label, tall = true }: { series: Series; r
   const data = useMemo(() => series.values.slice(-n), [series, n]);
   const dates = useMemo(() => series.dates.slice(-n), [series, n]);
   const { w: W, h: H } = size;
+  const draw = animate && !prefersReducedMotion();
   const pad = { l: 2, r: 64, t: 14, b: 30 };
 
   let body: React.ReactNode = null;
@@ -102,15 +103,18 @@ export function Chart({ series, range, label, tall = true }: { series: Series; r
           {xi.map((i, k) => (
             <text key={k} x={X(i)} y={H - 6} textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{fd(dates[i])}</text>
           ))}
-          <path d={area} style={{ fill: `url(#${gid})` }} />
-          <path className={`ln${animate && !prefersReduced() ? ' draw' : ''}`} pathLength={1} d={line} />
-          <rect className="halo" x={ex - 9} y={ey - 9} width="18" height="18" rx="5" />
-          <rect className="end" x={ex - 4.5} y={ey - 4.5} width="9" height="9" rx="2" />
-          <g className="ptag"><rect x={W - pad.r + 6} y={ey - 11} width={tw} height="22" rx="6" /><text x={W - pad.r + 13} y={ey} dominantBaseline="central">{lt}</text></g>
+          <path className={`area${draw ? ' draw' : ''}`} d={area} style={{ fill: `url(#${gid})` }} />
+          <path className={`ln${draw ? ' draw' : ''}`} pathLength={1} d={line} />
+          <g className={`endpt${draw ? ' draw' : ''}`}>
+            <rect className="halo" x={ex - 9} y={ey - 9} width="18" height="18" rx="5" />
+            <rect className="end" x={ex - 4.5} y={ey - 4.5} width="9" height="9" rx="2" />
+            <g className="ptag"><rect x={W - pad.r + 6} y={ey - 11} width={tw} height="22" rx="6" /><text x={W - pad.r + 13} y={ey} dominantBaseline="central">{lt}</text></g>
+          </g>
           {hover !== null && (
-            <g className="hover">
-              <line className="xh" x1={X(hover)} x2={X(hover)} y1={pad.t} y2={H - pad.b} />
-              <circle className="xd" r="5.5" cx={X(hover)} cy={Y(data[hover]!)} />
+            // Moved with a transform so the crosshair glides between points.
+            <g className="hover" style={{ transform: `translateX(${X(hover).toFixed(1)}px)` }}>
+              <line className="xh" x1={0} x2={0} y1={pad.t} y2={H - pad.b} />
+              <circle className="xd" r="5.5" cx={0} style={{ cy: `${Y(data[hover]!).toFixed(1)}px` } as React.CSSProperties} />
             </g>
           )}
         </svg>

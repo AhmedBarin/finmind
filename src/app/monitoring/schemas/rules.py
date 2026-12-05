@@ -7,7 +7,9 @@ from enum import Enum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.tickers import normalize_egx_ticker
 
 # ── Enums ──────────────────────────────────────────────────────────────
 
@@ -35,7 +37,7 @@ class RSIThresholdParams(BaseModel):
 
 class PriceMACrossParams(BaseModel):
     rule_type: Literal[RuleType.price_ma_cross] = RuleType.price_ma_cross
-    ma_period: int = Field(..., description="20 or 50")
+    ma_period: Literal[20, 50] = Field(..., description="20 or 50")
     direction: Direction
 
 
@@ -64,18 +66,30 @@ RuleParams = Annotated[
 # ── Request / Response Schemas ─────────────────────────────────────────
 
 
+# One week: a longer cooldown would silence a rule for good.
+MAX_COOLDOWN_MINUTES = 10080
+
+
 class RuleCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     ticker: str = Field(..., min_length=1, max_length=20)
     parameters: RuleParams
-    cooldown_minutes: int = Field(default=60, ge=1)
+    cooldown_minutes: int = Field(default=60, ge=1, le=MAX_COOLDOWN_MINUTES)
+
+    @field_validator("ticker")
+    @classmethod
+    def normalise_ticker(cls, value: str) -> str:
+        """Store the symbol as market data does (``comi`` -> ``COMI.CA``)."""
+        return normalize_egx_ticker(value)
 
 
 class RuleUpdateRequest(BaseModel):
+    """Partial update. Changing ``parameters`` resets the rule's saved state."""
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     parameters: RuleParams | None = None
     is_active: bool | None = None
-    cooldown_minutes: int | None = Field(default=None, ge=1)
+    cooldown_minutes: int | None = Field(default=None, ge=1, le=MAX_COOLDOWN_MINUTES)
 
 
 class RuleResponse(BaseModel):

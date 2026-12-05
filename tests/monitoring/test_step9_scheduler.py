@@ -80,7 +80,7 @@ class TestMonitoringScheduler:
 
         fields = {f.name: str(f) for f in trigger.fields}
         assert fields["day_of_week"] == "sun,mon,tue,wed,thu"
-        assert fields["hour"] == "15"
+        assert fields["hour"] == "16"
         assert fields["minute"] == "30"
 
         stop_monitoring_scheduler()
@@ -96,7 +96,7 @@ class TestMonitoringScheduler:
         # next_run_time should be timezone-aware
         assert job.next_run_time.tzinfo is not None
         cairo_next = job.next_run_time.astimezone(CAIRO_TZ)
-        assert cairo_next.hour == 15
+        assert cairo_next.hour == 16
         assert cairo_next.minute == 30
         # Should be on a trading day (Sun=6, Mon=0, Tue=1, Wed=2, Thu=3)
         assert cairo_next.weekday() in {6, 0, 1, 2, 3}

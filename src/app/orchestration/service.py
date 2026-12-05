@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.news_agent.agent import LangChainNewsAgent
 from app.agents.news_agent.agent_schemas import NewsAgentRequest
-from app.agents.news_agent.analysis_tools import NewsAnalysisTools
 from app.agents.news_agent.tools import NewsAgentTools
 from app.core.config import settings
 from app.core.dependencies import get_news_retrieval_tools
@@ -33,7 +32,6 @@ from app.explanation.stock_qa import StockQAAgent
 from app.explanation.tools import build_stock_qa_tools
 from app.monitoring.models.alert import Alert
 from app.monitoring.schemas.alerts import AlertResponse
-from app.news.analysis_service import NewsAnalysisService
 from app.news.service import NewsService
 from app.news.sources.registry import create_default_registry
 from app.orchestration.router_llm import SemanticRouter, _detect_indicators
@@ -47,7 +45,7 @@ from app.orchestration.ticker_resolver import (
 from app.recommendation import repository as recommendation_repository
 from app.recommendation.decision import evaluate_decision
 from app.recommendation.inputs import load_recommendation_inputs
-from app.recommendation.results import build_recommendation_result
+from app.recommendation.results import build_recommendation_result, reason_text
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +106,46 @@ def _disclaimer_for(language: str) -> str:
     return ARABIC_RISK_DISCLAIMER if language == "ar" else ENGLISH_RISK_DISCLAIMER
 
 
+def _thread_config(key: str) -> dict[str, Any]:
+    # LangGraph stores a root graph's checkpoints under the empty namespace
+    # whatever checkpoint_ns is passed, so history must read it from there.
+    return {"configurable": {"thread_id": key}}
+
+
+def _as_alert_id(value: Any) -> UUID | None:
+    """The alert id from a client hint, or None when it isn't a UUID."""
+    if isinstance(value, UUID):
+        return value
+    try:
+        return UUID(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+_UNAVAILABLE = {
+    "news": ("تعذر جلب الأخبار حالياً.", "News is unavailable right now."),
+    "stock_qa": ("تعذر الإجابة من بيانات السهم حالياً.", "Stock data answers are unavailable right now."),
+    "recommendation": ("تعذر تقييم السهم حالياً.", "The recommendation is unavailable right now."),
+    "alert": ("تعذر شرح التنبيه حالياً.", "The alert explanation is unavailable right now."),
+}
+
+
+def _unavailable(part: str, language: str) -> str:
+    """User-facing failure text; the exception itself goes to the log only."""
+    arabic, english = _UNAVAILABLE[part]
+    return arabic if language == "ar" else english
+
+
+def _glossary_entries(names: list[str]) -> list[Any]:
+    """Glossary definitions for the names, once each (RSI and RSI14 are one entry)."""
+    entries: dict[str, Any] = {}
+    for name in names:
+        defn = get_indicator_glossary(name)
+        if defn is not None:
+            entries.setdefault(defn.name, defn)
+    return list(entries.values())
+
+
 def _filter_news_citations(news_payload: dict[str, Any], *, question: str, now: datetime) -> dict[str, Any]:
     """Keep only citations actually referenced in the answer or matching the requested window."""
     citations = list(news_payload.get("citations") or [])
@@ -154,110 +192,74 @@ def _filter_news_citations(news_payload: dict[str, Any], *, question: str, now: 
     return {**news_payload, "citations": citations[:5]}
 
 
-_REASON_HUMAN_AR: dict[str, str] = {
-    "trend": "الاتجاه العام وترتيب المتوسطات المتحركة يحتاجان إلى تحسّن أوضح.",
-    "momentum": "الزخم السعري الحالي ما زال ضعيفاً ويحتاج لتحسّن قبل التفكير في الدخول.",
-    "volume": "حجم التداول لم يعطِ تأكيداً قوياً بعد.",
-    "support_resistance": "السعر قريب نسبياً من المقاومة أو يحتاج إلى نقطة دعم أفضل.",
-    "volatility": "درجة التذبذب أعلى من مستوى المخاطرة المناسب لملفك الاستثماري.",
-    "extreme_volatility": "التذبذب مرتفع بشكل حاد ويحتاج للهدوء أولاً.",
-    "liquidity_rank_unavailable": "بيانات السيولة للسهم غير مكتملة حالياً.",
-    "volatility_percentile_unavailable": "بيانات مقارنة التذبذب غير مكتملة حالياً.",
-    "valid_snapshot_missing": "لا توجد بيانات فنية مكتملة للسهم في الوقت الحالي.",
-    "active_profile_missing": "ملفك الاستثماري غير مكتمل بعد، وهو ضروري لتخصيص التقييم لك.",
-    "stale_snapshot": "البيانات الفنية المتاحة قديمة نسبياً وتحتاج لتحديث.",
-    "insufficient_history": "التاريخ السعري المتاح غير كافٍ لتكوين صورة فنية كاملة.",
-    "flagged_snapshot": "توجد ملاحظة على جودة البيانات الفنية الحالية تستدعي الحذر.",
-    "sector_unavailable": "بيانات القطاع غير متوفرة حالياً لمطابقتها مع تفضيلاتك.",
-    "liquidity_below_profile_minimum": "سيولة السهم أقل من الحد الأدنى المناسب لملفك.",
-    "ticker_excluded": "هذا السهم مستبعد ضمن تفضيلات ملفك الاستثماري.",
-    "sector_restricted": "قطاع السهم خارج القطاعات المفضلة في ملفك الاستثماري.",
-    "trend_score_unavailable": "تقييم الاتجاه الفني غير متوفر حالياً.",
-    "momentum_score_unavailable": "تقييم الزخم الفني غير متوفر حالياً.",
-    "support_resistance_score_unavailable": "تقييم مستويات الدعم والمقاومة غير متوفر حالياً.",
-    "bearish_technical_trigger": "توجد إشارة فنية سلبية (هبوطية) حالياً تستدعي التريّث.",
-}
+# Turns kept per thread (user and assistant each count): the Assistant page
+# rebuilds the conversation from these after a reload. Each full checkpoint
+# holds them all, so the cap bounds row size (~1.5 KB a turn).
+MAX_CHAT_TURNS = 40
 
-_REASON_HUMAN_EN: dict[str, str] = {
-    "trend": "The price trend and moving-average alignment still need to improve.",
-    "momentum": "Momentum is not strong enough yet for a comfortable entry.",
-    "volume": "Trading volume has not confirmed the move yet.",
-    "support_resistance": "The price needs more room below resistance or a cleaner support level.",
-    "volatility": "Volatility is currently above your profile's comfort limit.",
-    "extreme_volatility": "Volatility is at an extreme level and needs to cool down first.",
-    "liquidity_rank_unavailable": "Liquidity ranking data is currently incomplete.",
-    "volatility_percentile_unavailable": "Volatility percentile data is currently incomplete.",
-    "valid_snapshot_missing": "A complete technical snapshot is not available right now.",
-    "active_profile_missing": "Your investor profile needs to be completed to personalize this view.",
-    "stale_snapshot": "The latest technical data is stale and needs a refresh.",
-    "insufficient_history": "There is not enough price history yet for a full technical view.",
-    "flagged_snapshot": "The latest technical snapshot has a data-quality flag, so extra caution is warranted.",
-    "sector_unavailable": "Company sector data is missing for profile matching.",
-    "liquidity_below_profile_minimum": "The stock's liquidity is below your profile's minimum.",
-    "ticker_excluded": "This stock is excluded by your investor profile.",
-    "sector_restricted": "This sector is outside your investor profile preferences.",
-    "trend_score_unavailable": "Trend scoring is currently unavailable.",
-    "momentum_score_unavailable": "Momentum scoring is currently unavailable.",
-    "support_resistance_score_unavailable": "Support/resistance scoring is currently unavailable.",
-    "bearish_technical_trigger": "A bearish technical signal is currently active, so patience makes sense.",
+_DECISION_AR = {
+    "BUY": "شراء",
+    "WATCH": "مراقبة",
+    "AVOID": "تجنب",
+    "EXCLUDED": "مستبعد",
+    "NO_RECOMMENDATION": "لا توصية",
 }
+_CONFIDENCE_AR = {"High": "مرتفعة", "Medium": "متوسطة", "Low": "منخفضة"}
 
 
 def _deterministic_rec_summary(recommendation: dict[str, Any], language: str) -> str:
+    """Plain summary of the stored result, used when the explanation fell back.
+
+    Reason codes become sentences and "what would change it" is rebuilt from
+    the codes, so Arabic replies carry no raw codes or English text.
+    """
     ticker = str(recommendation.get("ticker", "")).removesuffix(".CA")
-    decision = str(recommendation.get("decision", "NO_RECOMMENDATION")).upper()
+    decision = str(recommendation.get("decision", "NO_RECOMMENDATION"))
     confidence = str(recommendation.get("confidence", "Low"))
-    reasons = recommendation.get("reasons") or recommendation.get("watch_reasons") or []
-
+    codes = [str(r) for r in (recommendation.get("reasons") or recommendation.get("watch_reasons") or [])]
+    reasons = list(dict.fromkeys(reason_text(code, language) for code in codes))[:5]
     if language == "ar":
-        conf_ar = {"High": "مرتفعة", "Medium": "متوسطة", "Low": "منخفضة"}.get(
-            confidence, confidence
-        )
-        openers = {
-            "BUY": f"بناءً على المعطيات الفنية وملفك الاستثماري، أرشّح النظر في سهم {ticker} كفرصة مناسبة حالياً (درجة الثقة: {conf_ar}).",
-            "WATCH": f"بناءً على الصورة الحالية لسهم {ticker}، أقترح وضعه تحت المراقبة والانتظار حتى تتضح الإشارات أكثر (درجة الثقة: {conf_ar}).",
-            "AVOID": f"بناءً على المعطيات الحالية لسهم {ticker}، أنصح حالياً بالتريّث وتجنّب الدخول في السهم في الوقت الراهن (درجة الثقة: {conf_ar}).",
-            "EXCLUDED": f"أقترح عدم النظر في سهم {ticker} حالياً لأنه خارج تفضيلات ملفك الاستثماري.",
-        }
-        parts = [
-            openers.get(
-                decision,
-                f"لا تتوفر صورة مكتملة كافية لتقديم اقتراح واضح بشأن سهم {ticker} حالياً (درجة الثقة: {conf_ar}).",
-            )
-        ]
-        human_reasons = [
-            _REASON_HUMAN_AR.get(str(r), str(r).replace("_", " "))
-            for r in reasons[:5]
-        ]
-        if human_reasons:
-            parts.append("أهم الأسباب وراء هذا التقييم:")
-            parts.extend(f"• {item}" for item in human_reasons)
-        if decision in {"AVOID", "WATCH"} and human_reasons:
-            parts.append(
-                "ما الذي قد يحسّن النظرة لاحقاً؟ تحسّن الإشارات الفنية المذكورة أعلاه مع توفر بيانات محدثة ومستقرة."
-            )
+        decision_ar = _DECISION_AR.get(decision, decision)
+        confidence_ar = _CONFIDENCE_AR.get(confidence, confidence)
+        parts = [f"النتيجة المسجلة لسهم {ticker}: {decision_ar} (درجة الثقة: {confidence_ar})."]
+        if reasons:
+            parts.append("الأسباب وما قد يغيّر النتيجة:")
+            parts.extend(f"- {r}" for r in reasons)
         return "\n".join(parts)
-
-    openers_en = {
-        "BUY": f"Based on the current technical picture and your profile, I recommend considering {ticker} as a constructive setup right now ({confidence} confidence).",
-        "WATCH": f"Based on the current picture for {ticker}, I suggest keeping it on your watchlist and waiting for stronger confirmation ({confidence} confidence).",
-        "AVOID": f"Based on the current setup for {ticker}, I recommend holding off and avoiding a new entry for now ({confidence} confidence).",
-        "EXCLUDED": f"I suggest skipping {ticker} for now, as it falls outside your investor profile preferences.",
-    }
-    parts = [
-        openers_en.get(
-            decision,
-            f"There isn't enough complete data to offer a clear suggestion on {ticker} right now ({confidence} confidence).",
-        )
-    ]
-    human_reasons_en = [
-        _REASON_HUMAN_EN.get(str(r), str(r).replace("_", " "))
-        for r in reasons[:5]
-    ]
-    if human_reasons_en:
-        parts.append("Key reasons behind this view:")
-        parts.extend(f"• {item}" for item in human_reasons_en)
+    parts = [f"Recorded result for {ticker}: {decision} ({confidence} confidence)."]
+    if reasons:
+        parts.append("Reasons and what would change it:")
+        parts.extend(f"- {r}" for r in reasons)
     return "\n".join(parts)
+
+
+def _is_generic_explanation(text: str) -> bool:
+    """The explanation graph's safe fallback, which says nothing about the subject."""
+    return not text or "تعذر إنشاء شرح موثوق" in text or "could not be generated" in text
+
+
+# Arabic names for alert types; English replies use the alert's stored reason.
+_ALERT_KIND_AR = {
+    "rsi_threshold": "مؤشر القوة النسبية RSI (14)",
+    "price_ma_cross": "السعر مقابل المتوسط المتحرك",
+    "volatility_threshold": "متوسط المدى الحقيقي ATR (% من السعر)",
+    "score_change": "تغير درجة الإعداد",
+}
+
+
+def _deterministic_alert_summary(alert: AlertResponse, language: str) -> str:
+    """Plain summary of the stored alert, used when the explanation fell back."""
+    ticker = alert.ticker.removesuffix(".CA")
+    kind_ar = _ALERT_KIND_AR.get(alert.alert_type, alert.alert_type.replace("_", " "))
+    data_date = str(alert.evidence.get("date") or alert.created_at.date())
+    has_values = alert.current_value is not None and alert.threshold_value is not None
+    if language == "ar":
+        text = f"تنبيه {ticker} بتاريخ {data_date}: {kind_ar}"
+        if has_values:
+            text += f" سجّل {alert.current_value:.2f} مقابل الحد الذي حددته {alert.threshold_value:.2f}"
+        return text + ". هذا رصد لشرط في قاعدتك، وليس توصية بالشراء أو البيع."
+    text = f"{ticker} alert for {data_date}: {alert.reason.rstrip('.')}"
+    return text + ". It records that your rule's condition was met; it is not a buy or sell recommendation."
 
 
 class UnifiedCopilotService:
@@ -296,7 +298,7 @@ class UnifiedCopilotService:
         key = f"chat:{user_id}:{thread_id}"
 
         async def run_turn(state: OrchestratorState) -> dict[str, Any]:
-            previous = state.get("turns", [])[-10:]
+            previous = state.get("turns", [])[-MAX_CHAT_TURNS:]
             candidates = await self.resolver.resolve(
                 session, request.message, active_tickers=state.get("active_tickers", [])
             )
@@ -317,12 +319,23 @@ class UnifiedCopilotService:
                 question = request.context_hint.get("question")
                 if isinstance(question, str) and question.strip():
                     plan = plan.model_copy(update={"rewritten_question": question.strip()})
-                if request.context_hint.get("alert_id") and "alert_explain" not in plan.intents:
-                    plan = plan.model_copy(update={"intents": ["alert_explain"], "needs_clarification": False})
+                if request.context_hint.get("alert_id"):
+                    # The alert is named, so never ask "which alert?" (the
+                    # model may route to alert_explain and still ask).
+                    plan = plan.model_copy(update={
+                        "intents": plan.intents if "alert_explain" in plan.intents else ["alert_explain"],
+                        "needs_clarification": False,
+                    })
 
             dispatch_hint = dict(request.context_hint or {})
-            if "alert_id" not in dispatch_hint and state.get("last_alert_id"):
-                dispatch_hint["alert_id"] = state["last_alert_id"]
+            requested_alert_id = (
+                _as_alert_id(dispatch_hint["alert_id"]) if dispatch_hint.get("alert_id") else None
+            )
+            alert_requested = bool(dispatch_hint.get("alert_id"))
+            dispatch_hint["alert_id"] = (
+                requested_alert_id if alert_requested else _as_alert_id(state.get("last_alert_id"))
+            )
+            dispatch_hint["alert_id_requested"] = alert_requested
 
             response = await self._dispatch(
                 plan,
@@ -349,7 +362,7 @@ class UnifiedCopilotService:
                         ChatTurn(role="user", message=request.message).model_dump(mode="json"),
                         ChatTurn(role="assistant", message=response.reply, response=response).model_dump(mode="json"),
                     ]
-                )[-10:],
+                )[-MAX_CHAT_TURNS:],
                 "active_tickers": plan.resolved_tickers or state.get("active_tickers", []),
                 "last_mentioned_indicators": mentioned_indicators[:10],
                 "last_mode": plan.intents[0] if plan.intents[0] != "follow_up" else state.get("last_mode", "follow_up"),
@@ -361,9 +374,7 @@ class UnifiedCopilotService:
                 ),
                 "last_recommendation_result": response.recommendation or state.get("last_recommendation_result"),
                 "last_alert_id": (
-                    str(request.context_hint.get("alert_id"))
-                    if request.context_hint and request.context_hint.get("alert_id")
-                    else state.get("last_alert_id")
+                    str(requested_alert_id) if requested_alert_id else state.get("last_alert_id")
                 ),
                 "response": response.model_dump(mode="json"),
             }
@@ -379,7 +390,7 @@ class UnifiedCopilotService:
                 compiled = graph.compile(checkpointer=self.checkpointer)
                 result = await compiled.ainvoke(
                     {"message": request.message},
-                    config={"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}},
+                    config=_thread_config(key),
                 )
                 self._memory[key] = dict(result)
                 return ChatResponse.model_validate(result["response"])
@@ -399,21 +410,13 @@ class UnifiedCopilotService:
         state: dict[str, Any] = dict(self._memory.get(key, {}))
         if not state.get("turns") and self.checkpointer is not None:
             try:
-                from langgraph.graph import END, START, StateGraph
-
-                graph = StateGraph(OrchestratorState)
-                graph.add_node("noop", lambda s: s)
-                graph.add_edge(START, "noop")
-                graph.add_edge("noop", END)
-                compiled = graph.compile(checkpointer=self.checkpointer)
-                snapshot = await compiled.aget_state(
-                    {"configurable": {"thread_id": key, "checkpoint_ns": "orchestrator-v1"}}
-                )
-                values = snapshot.values if snapshot is not None else None
-                if isinstance(values, dict) and values.get("turns"):
-                    state = values
+                saved = await self.checkpointer.aget_tuple(_thread_config(key))
+                if saved is not None:
+                    values = saved.checkpoint.get("channel_values", {})
+                    if isinstance(values, dict) and values.get("turns"):
+                        state = values
             except Exception:
-                logger.exception("Failed reading orchestrator state via aget_state")
+                logger.exception("Failed reading orchestrator checkpoint history")
             if not state.get("turns"):
                 try:
                     saved = await self.checkpointer.aget_tuple(
@@ -424,7 +427,7 @@ class UnifiedCopilotService:
                         if isinstance(values, dict) and values.get("turns"):
                             state = values
                 except Exception:
-                    logger.exception("Failed reading orchestrator checkpoint history")
+                    logger.exception("Failed reading legacy orchestrator checkpoint history")
         return [ChatTurn.model_validate(turn) for turn in state.get("turns", [])]
 
     async def _grounded_follow_up_reply(
@@ -512,11 +515,7 @@ class UnifiedCopilotService:
                 ]
             )
         )
-        glossary_items: list[dict[str, Any]] = []
-        for name in indicator_names[:5]:
-            defn = get_indicator_glossary(name)
-            if defn is not None:
-                glossary_items.append(defn.model_dump(mode="json"))
+        glossary_items = [defn.model_dump(mode="json") for defn in _glossary_entries(indicator_names[:5])]
 
         if not prior and not prior_state.get("turns"):
             return ChatResponse(
@@ -551,7 +550,9 @@ class UnifiedCopilotService:
                             subject_type="recommendation",
                             subject_id=UUID(str(recommendation_id)),
                             language=ExplanationLanguage(plan.language),
-                            thread_id=None,
+                            # Required by FollowUpRequest: None failed validation,
+                            # so this path never ran. One thread per recommendation.
+                            thread_id=f"chat-recommendation-{recommendation_id}",
                             style_hint=plan.style_hint,
                         ),
                         user_id=user_id,
@@ -676,11 +677,7 @@ class UnifiedCopilotService:
 
         # Pure glossary request (no ticker needed, e.g. "What is RSI?" / "ما معنى ADX؟")
         if plan.intents == ["glossary"] and not plan.resolved_tickers:
-            defs = [
-                defn
-                for name in plan.target_indicators
-                if (defn := get_indicator_glossary(name)) is not None
-            ]
+            defs = _glossary_entries(plan.target_indicators)
             if defs:
                 lines = [
                     f"{d.name}: {d.explanation_ar if plan.language == 'ar' else d.explanation_en}"
@@ -699,6 +696,7 @@ class UnifiedCopilotService:
         market_tickers = [to_market_ticker(t) for t in base_tickers]
 
         news = stock_qa = recommendation = explanation_payload = alert_payload = None
+        alert_record: AlertResponse | None = None
         limitations: list[str] = []
 
         if "news" in plan.intents:
@@ -708,7 +706,6 @@ class UnifiedCopilotService:
                     session=session,
                     news_tools=NewsAgentTools(news_service),
                     retrieval_tools=get_news_retrieval_tools(),
-                    analysis_tools=NewsAnalysisTools(NewsAnalysisService()),
                     model_name=settings.news_analysis_model or settings.groq_default_model,
                     api_key=settings.groq_api_key.get_secret_value() if settings.groq_api_key else None,
                 )
@@ -740,9 +737,9 @@ class UnifiedCopilotService:
                     )
                 ).model_dump(mode="json")
                 news = _filter_news_citations(raw_news, question=message, now=now)
-            except Exception as exc:
+            except Exception:
                 logger.exception("News dispatch failed")
-                limitations.append(f"News unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("news", plan.language))
 
         if ("stock_qa" in plan.intents or "glossary" in plan.intents) and market_tickers:
             try:
@@ -755,9 +752,9 @@ class UnifiedCopilotService:
                     style_hint=plan.style_hint,
                 )
                 stock_qa = (await agent.ainvoke(qa_request)).model_dump(mode="json")
-            except Exception as exc:
+            except Exception:
                 logger.exception("Stock Q&A dispatch failed")
-                limitations.append(f"Stock Q&A unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("stock_qa", plan.language))
 
         if "recommendation" in plan.intents and market_tickers:
             try:
@@ -783,35 +780,47 @@ class UnifiedCopilotService:
                         session=session,
                     )
                     explanation_payload = explanation.model_dump(mode="json")
-            except Exception as exc:
+            except Exception:
                 logger.exception("Recommendation dispatch failed")
-                limitations.append(f"Recommendation unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("recommendation", plan.language))
 
         if "alert_explain" in plan.intents:
             try:
-                alert_id = context_hint.get("alert_id")
+                alert_id = _as_alert_id(context_hint.get("alert_id"))
                 alert = None
                 if alert_id:
                     alert = await session.scalar(
                         select(Alert).where(Alert.id == alert_id, Alert.user_id == user_id)
                     )
-                if alert is None:
+                requested_missing = alert is None and bool(context_hint.get("alert_id_requested"))
+                if alert is None and not requested_missing:
+                    # No alert named (or the one remembered from earlier in
+                    # this chat is gone): explain the latest one.
                     alert = await session.scalar(
                         select(Alert)
                         .where(Alert.user_id == user_id)
                         .order_by(Alert.created_at.desc())
+                        .limit(1)
                     )
-                if alert is None:
+                if requested_missing:
+                    # Never swap in a different alert for the one the user opened.
+                    limitations.append(
+                        "لم أجد هذا التنبيه في حسابك."
+                        if plan.language == "ar"
+                        else "That alert was not found in your account."
+                    )
+                elif alert is None:
                     limitations.append(
                         "لا توجد تنبيهات مسجلة لحسابك حالياً."
                         if plan.language == "ar"
                         else "No alerts found for your account yet."
                     )
                 elif self.explanation_service is not None:
+                    alert_record = AlertResponse.model_validate(alert)
                     alert_payload = (
                         await self.explanation_service.explain_alert(
                             AlertExplanationRequest(
-                                alert=AlertResponse.model_validate(alert),
+                                alert=alert_record,
                                 language=ExplanationLanguage(plan.language),
                                 style_hint=plan.style_hint,
                             ),
@@ -819,9 +828,9 @@ class UnifiedCopilotService:
                             session=session,
                         )
                     ).model_dump(mode="json")
-            except Exception as exc:
+            except Exception:
                 logger.exception("Alert explanation dispatch failed")
-                limitations.append(f"Alert explanation unavailable: {type(exc).__name__}")
+                limitations.append(_unavailable("alert", plan.language))
 
         reply_parts: list[str] = []
         if recommendation:
@@ -830,18 +839,15 @@ class UnifiedCopilotService:
                 or (explanation_payload or {}).get("summary")
                 or ""
             )
-            is_generic_fallback = (
-                not exp_text
-                or "تعذر إنشاء شرح موثوق" in exp_text
-                or "could not be generated" in exp_text
-            )
-            if is_generic_fallback:
+            if _is_generic_explanation(exp_text):
                 reply_parts.append(_deterministic_rec_summary(recommendation, plan.language))
             else:
                 reply_parts.append(exp_text)
         if alert_payload:
             alert_text = alert_payload.get("explanation") or alert_payload.get("summary") or ""
-            if alert_text:
+            if _is_generic_explanation(alert_text) and alert_record is not None:
+                reply_parts.append(_deterministic_alert_summary(alert_record, plan.language))
+            elif alert_text:
                 reply_parts.append(alert_text)
         if stock_qa:
             qa_text = stock_qa.get("answer") or ""
@@ -856,9 +862,9 @@ class UnifiedCopilotService:
                 reply_parts.append(limitations[0])
             else:
                 reply_parts.append(
-                    "لم أجد بيانات كافية للإجابة على هذا السؤال حالياً. جرّب ذكر اسم سهم في البورصة المصرية مثل COMI أو SWDY."
+                    "لم أجد بيانات كافية للإجابة على هذا السؤال حالياً. جرّب ذكر اسم سهم في البورصة المصرية مثل COMI أو TMGH."
                     if plan.language == "ar"
-                    else "I could not find enough stored data to answer that yet. Try mentioning an EGX stock such as COMI or SWDY."
+                    else "I could not find enough stored data to answer that yet. Try mentioning an EGX stock such as COMI or TMGH."
                 )
 
         return ChatResponse(

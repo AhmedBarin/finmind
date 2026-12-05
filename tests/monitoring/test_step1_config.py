@@ -18,9 +18,9 @@ class TestMonitoringSettingsDefaults:
         settings = MonitoringSettings()
         assert settings.default_cooldown_minutes == 60
 
-    def test_default_schedule_cron(self) -> None:
-        settings = MonitoringSettings()
-        assert settings.schedule_cron == "30 15 * * 0-4"
+    def test_no_unused_schedule_setting(self) -> None:
+        """The schedule lives in scheduler.py (16:30); a second, unused value misled readers."""
+        assert "schedule_cron" not in MonitoringSettings.model_fields
 
 
 class TestMonitoringSettingsEnvOverrides:
@@ -44,11 +44,6 @@ class TestMonitoringSettingsEnvOverrides:
         monkeypatch.setenv("MONITORING_DEFAULT_COOLDOWN_MINUTES", "120")
         settings = MonitoringSettings()
         assert settings.default_cooldown_minutes == 120
-
-    def test_env_override_schedule_cron(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("MONITORING_SCHEDULE_CRON", "0 9 * * 1-5")
-        settings = MonitoringSettings()
-        assert settings.schedule_cron == "0 9 * * 1-5"
 
 
 class TestMonitoringSettingsSingleton:

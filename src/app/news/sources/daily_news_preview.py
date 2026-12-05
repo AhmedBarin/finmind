@@ -99,6 +99,18 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
             return None
 
     @classmethod
+    def clearly_before(
+        cls, api_date: str | None, url: str, cutoff: datetime
+    ) -> bool:
+        """True when the search date (or URL date) is a full day before ``cutoff``.
+
+        The page can still move the date within the same day, so keep a day of
+        slack and only skip results that are certainly too old.
+        """
+        known = cls.parse_date(api_date) or cls.extract_url_date(url)
+        return known is not None and known < cutoff - timedelta(days=1)
+
+    @classmethod
     def resolve_published_at(
         cls,
         *,
@@ -177,6 +189,23 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                 return parsed
         return None
 
+    # The post's own text. The wider <article> and <main> also hold the
+    # breadcrumb, share buttons, tags and a "You Might Also Like" list whose
+    # headlines named other companies and got linked to them.
+    BODY_SELECTORS = (
+        "[class*='entry-content']",
+        "[class*='article-content']",
+        "[class*='article-body']",
+    )
+    FALLBACK_SELECTORS = ("article", "main")
+    NOISE_SELECTORS = (
+        "script",
+        "style",
+        "[class*='related']",
+        "[class*='share-action']",
+        "[class*='sharedaddy']",
+        "[class*='jp-relatedposts']",
+    )
     _BOILERPLATE_MARKERS = (
         re.compile(r"\bTo follow Daily News Egypt on WhatsApp\b", re.IGNORECASE),
         re.compile(r"\bTo follow Daily News Egypt on Telegram\b", re.IGNORECASE),
@@ -196,6 +225,26 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         return text[:cutoff].strip()
 
     @classmethod
+    def extract_body(cls, soup: BeautifulSoup) -> str:
+        for element in soup.select(", ".join(cls.NOISE_SELECTORS)):
+            element.decompose()
+        for selectors in (cls.BODY_SELECTORS, cls.FALLBACK_SELECTORS):
+            candidates = [
+                text
+                for selector in selectors
+                for element in soup.select(selector)
+                if len(
+                    text := cls.strip_boilerplate(
+                        cls.clean_text(element.get_text(" ", strip=True))
+                    )
+                )
+                >= 120
+            ]
+            if candidates:
+                return max(candidates, key=len)
+        return ""
+
+    @classmethod
     def extract_article(cls, html: str, url: str) -> FetchedArticle | None:
         soup = BeautifulSoup(html, "html.parser")
         title_tag = soup.find("meta", property="og:title")
@@ -206,29 +255,7 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         if not title:
             return None
 
-        # Prefer dedicated article-body containers so outer wrappers (<article>, <main>)
-        # do not pull in tag lists, share widgets, or "You Might Also Like" sidebars.
-        candidates: list[str] = []
-        for selector in (
-            "[class*='entry-content']",
-            "[class*='article-content']",
-            "[class*='article-body']",
-        ):
-            for element in soup.select(selector):
-                text = cls.strip_boilerplate(
-                    cls.clean_text(element.get_text(" ", strip=True))
-                )
-                if len(text) >= 120:
-                    candidates.append(text)
-        if not candidates:
-            for selector in ("article", "main"):
-                for element in soup.select(selector):
-                    text = cls.strip_boilerplate(
-                        cls.clean_text(element.get_text(" ", strip=True))
-                    )
-                    if len(text) >= 120:
-                        candidates.append(text)
-        body = max(candidates, key=len, default="")
+        body = cls.extract_body(soup)
         published_at = cls.extract_date(soup)
         raw_metadata = {
             "source_adapter": cls.source_key,
@@ -301,7 +328,9 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                         print(f"Search failed for {ticker}: {exc}")
                         break
                 for url, api_date in candidates.items():
-                    if url in seen:
+                    if url in seen or self.clearly_before(api_date, url, cutoff):
+                        # Search results carry a date; skip old ones before
+                        # downloading the page (most of the ~40 per ticker).
                         continue
                     try:
                         response = await client.get(url)
@@ -339,13 +368,7 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
                     )
                     seen.add(url)
                     results.append(article)
-                    print(
-                        json.dumps(
-                            article.model_dump(mode="json"),
-                            ensure_ascii=False,
-                            indent=2,
-                        )
-                    )
+                    print(f"  {published_at:%Y-%m-%d} {article.title_original[:90]}")
                     if (
                         sum(
                             1

@@ -1,6 +1,5 @@
 """Persistence operations for versioned structured news analyses."""
 
-from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -83,7 +82,10 @@ class NewsAnalysisRepository:
                 "pending" if analysis.requires_human_review else "not_required"
             ),
             "limitations": analysis.limitations,
-            "analyzed_at": datetime.now(UTC),
+            # Database wall clock with microseconds: Python's clock ticks every
+            # ~15 ms on Windows, so back-to-back analyses could tie and "latest"
+            # was picked at random.
+            "analyzed_at": func.clock_timestamp(),
         }
 
         statement = pg_insert(NewsAnalysis).values(**values)

@@ -73,9 +73,19 @@ def canonicalize_ticker(value: str) -> str | None:
     return None
 
 
-def _alias_matches_text(alias_norm: str, normalized_text: str) -> bool:
+# Aliases that are also everyday English words: Telecom Egypt's brand WE and
+# Eastern Company's ticker EAST. They count only when written in capitals, so
+# "what do we know" or "the Middle East" doesn't pick a stock.
+_COMMON_WORD_ALIASES = frozenset({"we", "east"})
+
+
+def _alias_matches_text(alias_norm: str, normalized_text: str, raw_text: str | None = None) -> bool:
     if not alias_norm or not normalized_text:
         return False
+    if alias_norm in _COMMON_WORD_ALIASES:
+        return raw_text is not None and re.search(
+            rf"(?<![A-Za-z0-9]){alias_norm.upper()}(?![A-Za-z0-9])", raw_text
+        ) is not None
     # For short ASCII tokens (like "we", "cib", "tmg"), require word boundaries
     # so they don't match inside unrelated English words.
     if alias_norm.isascii() and len(alias_norm) <= 4:
@@ -97,6 +107,8 @@ class TickerResolver:
         candidates = {
             to_base_ticker(value)
             for value in re.findall(r"[A-Za-z][A-Za-z0-9.]{1,15}", text)
+            if to_base_ticker(value).casefold() not in _COMMON_WORD_ALIASES
+            or value.removesuffix(".CA").isupper()
         }
         found: list[str] = []
 
@@ -111,7 +123,7 @@ class TickerResolver:
                     base = to_base_ticker(ticker)
                     values = [base, name_en, name_ar, alias]
                     if base in candidates or any(
-                        value and _alias_matches_text(normalize_company_text(str(value)), normalized)
+                        value and _alias_matches_text(normalize_company_text(str(value)), normalized, text)
                         for value in values
                     ):
                         if base not in found:
@@ -126,14 +138,17 @@ class TickerResolver:
         for alias_norm, base in pairs:
             if base in found:
                 continue
-            if base in candidates or _alias_matches_text(alias_norm, normalized):
+            if base in candidates or _alias_matches_text(alias_norm, normalized, text):
                 found.append(base)
 
         if not found and active_tickers:
             # Pronouns, Arabic demonstratives, and follow-up style requests refer to active stock(s).
+            # Whole words only, so "ده" doesn't match inside "هدف". The copula
+            # هو/هي ("ايه هو الماكد؟" = "what is MACD?") is left out so a general
+            # question doesn't inherit the last stock.
             if re.search(
-                r"\b(?:it|this|that|he|she|simpler|simple|more|detail|explain)\b|"
-                r"السهم|ده|دي|هو|هي|اخباره|أخباره|اخبارها|أخبارها|آخره|اخره|اشرحلي|اشرح|مبسط|اكتر|أكتر|الخبر",
+                r"(?<!\w)(?:it|this|that|he|she|simpler|simple|more|detail|explain|"
+                r"السهم|ده|دي|اخباره|أخباره|اخبارها|أخبارها|آخره|اخره|اشرحلي|اشرح|مبسط|اكتر|أكتر|الخبر)(?!\w)",
                 normalized,
             ):
                 found = [

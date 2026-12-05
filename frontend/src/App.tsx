@@ -19,12 +19,13 @@ import { Preferences } from './pages/profile/Preferences';
 import { Profile } from './pages/profile/Profile';
 import { RecDetail } from './pages/recs/RecDetail';
 import { Recommendations } from './pages/recs/Recommendations';
+import { returnTo } from './lib/returnTo';
 
 /** Signed-in users only; waits for the user and profile before rendering. */
 function RequireAuth({ children }: { children: ReactNode }) {
   const { signedIn, loading, error } = useSession();
   const loc = useLocation();
-  if (!signedIn) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (!signedIn) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   if (error) return <div className="page"><ErrorBox error={error} onRetry={() => location.reload()} /></div>;
   if (loading) return <div className="page"><PageSkeleton /></div>;
   return <>{children}</>;
@@ -36,6 +37,7 @@ function RequireProfile({ name, children }: { name: string; children: ReactNode 
 }
 export function App() {
   const { signedIn, profile } = useSession();
+  const back = returnTo(useLocation().state);
   const onboardingRoutes = (
     <>
       <Route path="welcome" element={<Welcome />} />
@@ -45,7 +47,7 @@ export function App() {
   );
   return (
     <Routes>
-      <Route path="login" element={signedIn ? <Navigate to={profile ? '/' : '/welcome'} replace /> : <Login />} />
+      <Route path="login" element={signedIn ? <Navigate to={profile ? back ?? '/' : '/welcome'} replace /> : <Login />} />
       {!profile && (
         <Route element={<RequireAuth><OnboardingShell /></RequireAuth>}>
           {onboardingRoutes}

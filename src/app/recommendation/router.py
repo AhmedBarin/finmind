@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.tickers import normalize_egx_ticker
 from app.monitoring.dependencies import get_current_user_id
 from app.recommendation import repository
 from app.recommendation.decision import evaluate_decision
@@ -114,6 +115,11 @@ async def read_recommendation_history(
     ticker: str | None = Query(default=None, min_length=1, max_length=32),
     limit: int = Query(default=50, ge=1, le=500),
 ) -> RecommendationHistoryRead:
+    if ticker is not None:
+        try:
+            ticker = normalize_egx_ticker(ticker)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     rows = await repository.get_recommendation_history(
         session,
         user_id=user_id,
