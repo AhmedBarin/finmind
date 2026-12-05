@@ -1,11 +1,24 @@
 import os
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     database_url: str
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_async_database_url(cls, value: str) -> str:
+        """Accept plain postgres:// / postgresql:// URLs (e.g. Railway) for asyncpg."""
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if cleaned.startswith("postgres://"):
+            return "postgresql+asyncpg://" + cleaned[len("postgres://") :]
+        if cleaned.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + cleaned[len("postgresql://") :]
+        return cleaned
     groq_api_key: SecretStr | None = None
     explanation_model: str | None = None
     groq_default_model: str = "openai/gpt-oss-120b"

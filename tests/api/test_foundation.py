@@ -179,3 +179,20 @@ def test_test_settings_do_not_read_the_developer_env_file() -> None:
 
     for settings_class in (Settings, _EodhdSettings, MonitoringSettings):
         assert settings_class.model_config["env_file"] is None, settings_class
+
+
+def test_settings_normalizes_plain_postgres_urls_to_asyncpg() -> None:
+    from app.core.config import Settings
+
+    assert (
+        Settings(database_url="postgresql://u:p@host:5432/db").database_url
+        == "postgresql+asyncpg://u:p@host:5432/db"
+    )
+    assert (
+        Settings(database_url="postgres://u:p@host:5432/db").database_url
+        == "postgresql+asyncpg://u:p@host:5432/db"
+    )
+    assert (
+        Settings(database_url="postgresql+asyncpg://u:p@host:5432/db").database_url
+        == "postgresql+asyncpg://u:p@host:5432/db"
+    )
