@@ -111,7 +111,9 @@ def validate_evidence_against_article(
     body_cleaned: str | None,
     body_excerpt: str | None,
 ) -> None:
-    """Reject evidence quotes that do not occur at the claimed source location."""
+    """Reject evidence quotes that do not occur in the claimed article field.
+
+    Wrong offsets on a quote that is in the field are corrected in place."""
 
     article_fields = {
         EvidenceSourceField.TITLE_ORIGINAL: title_original,
@@ -133,6 +135,22 @@ def validate_evidence_against_article(
                     "evidence quote does not occur in the referenced article field"
                 )
         elif source_text[span.start_char : span.end_char] != span.quote:
-            raise ValueError(
-                "evidence quote does not match the referenced article offsets"
-            )
+            # Models quote real text but often miscount character positions.
+            # The quote is what matters: point the offsets at its occurrence
+            # nearest the claimed one, and reject only text that isn't there.
+            found = _occurrences(source_text, span.quote)
+            if not found:
+                raise ValueError(
+                    "evidence quote does not match the referenced article offsets"
+                )
+            claimed = span.start_char
+            span.start_char = min(found, key=lambda at: abs(at - claimed))
+            span.end_char = span.start_char + len(span.quote)
+
+
+def _occurrences(text: str, quote: str) -> list[int]:
+    found, at = [], text.find(quote)
+    while at != -1:
+        found.append(at)
+        at = text.find(quote, at + 1)
+    return found

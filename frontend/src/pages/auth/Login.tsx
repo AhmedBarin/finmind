@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { api } from '../../api/endpoints';
 import { useOverlays } from '../../components/overlays';
+import { LangSwitch } from '../../components/Layout';
 import { Logo, Motif, Wordmark } from '../../components/ui';
+import { t } from '../../lib/i18n';
 import { returnTo } from '../../lib/returnTo';
 import { useSession } from '../../lib/session';
 import { AuthShowcase } from './AuthShowcase';
@@ -20,6 +22,17 @@ function GoogleMark() {
   );
 }
 
+/** Splits a headline into words that rise in one after another. Whole words
+ *  keep Arabic letters joined. */
+function wordsOf(text: string) {
+  return text.split(' ').map((word, i, all) => (
+    <span key={i}>
+      <span className="w"><span style={{ '--i': i } as CSSProperties}>{word}</span></span>
+      {i < all.length - 1 ? ' ' : null}
+    </span>
+  ));
+}
+
 export function Login() {
   const { signIn, signInWithToken } = useSession();
   const { toast } = useOverlays();
@@ -27,6 +40,8 @@ export function Login() {
   // The page the session expired on, so signing in again returns there.
   const back = returnTo(useLocation().state);
   const [mode, setMode] = useState<'signin' | 'create'>('signin');
+  // Headings cross-fade only once the visitor switches mode, not on load.
+  const [switched, setSwitched] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -35,21 +50,12 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [pointer, setPointer] = useState({ x: 0, y: 0 });
   // Offer Google only when the server has it configured; setup steps are
   // for whoever runs the server, not for the person signing in.
   const providers = useQuery({ queryKey: ['auth-providers'], queryFn: api.auth.providers, staleTime: Infinity, retry: false });
   const googleEnabled = providers.data?.google === true;
   const create = mode === 'create';
-  document.title = 'FinMind Workspace';
-
-  function handleBrandMove(e: MouseEvent<HTMLElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const y = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-    setPointer({ x, y });
-  }
+  document.title = t('FinMind Workspace');
 
   useEffect(() => {
     const hash = window.location.hash;
@@ -69,12 +75,12 @@ export function Login() {
       setGoogleBusy(true);
       void signInWithToken(token, true)
         .then((loadedProfile) => {
-          toast('Signed in with Google.');
+          toast(t('Signed in with Google.'));
           const dest = isNew || !loadedProfile ? '/welcome' : (nextPath?.replace(/^\/app/, '') || '/');
           navigate(dest, { replace: true });
         })
         .catch((err) => {
-          setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+          setError(err instanceof Error ? err.message : t('Google sign-in failed.'));
         })
         .finally(() => setGoogleBusy(false));
     }
@@ -91,13 +97,13 @@ export function Login() {
     try {
       if (create) await api.auth.register(email.trim(), password, name.trim());
       await signIn(email.trim(), password, remember);
-      toast(create ? `Account created. Welcome, ${name.trim().split(/\s+/)[0]}.` : `Signed in as ${email.trim()}`);
+      toast(create ? t('Account created. Welcome, {name}.', { name: name.trim().split(/\s+/)[0] }) : t('Signed in as {email}', { email: email.trim() }));
       navigate(create ? '/welcome' : back ?? '/', { replace: true });
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
-      setError(status === 401 ? 'That email and password don’t match an account.'
-        : status === 409 ? 'An account with this email already exists. Sign in instead.'
-        : err instanceof Error ? err.message : 'Something went wrong.');
+      setError(status === 401 ? t('That email and password don’t match an account.')
+        : status === 409 ? t('An account with this email already exists. Sign in instead.')
+        : err instanceof Error ? err.message : t('Something went wrong.'));
     } finally {
       setBusy(false);
     }
@@ -117,60 +123,59 @@ export function Login() {
           <div className="auth">
             <section
               className="auth-brand"
-              aria-label="About FinMind"
+              aria-label={t('About FinMind')}
               style={{ color: 'var(--side-hi)' }}
-              onMouseMove={handleBrandMove}
-              onMouseLeave={() => setPointer({ x: 0, y: 0 })}
             >
               <div className="glow" /><div className="glow2" /><Motif />
               <div className="row" style={{ gap: 14, position: 'relative' }}><Logo /><Wordmark height={20} /></div>
               <div className="auth-copy" style={{ position: 'relative' }}>
-                <div className="eyebrow" style={{ color: 'var(--accent-2)' }}>For investors on the Egyptian Exchange</div>
-                <h1 style={{ marginTop: 16 }}>See the EGX through your own profile.</h1>
-                <p>FinMind interviews you in Arabic, checks every stock against fixed technical and profile rules, and explains each result with the data it used.</p>
+                <div className="eyebrow" style={{ color: 'var(--accent-2)' }}>{t('For investors on the Egyptian Exchange')}</div>
+                <h1 className="auth-reveal" style={{ marginTop: 16 }}>{wordsOf(t('See the EGX through your own profile.'))}</h1>
+                <p>{t('FinMind interviews you in Arabic, checks every stock against fixed technical and profile rules, and explains each result with the data it used.')}</p>
               </div>
-              <AuthShowcase pointer={pointer} />
+              <AuthShowcase />
               <div className="props">
-                <div><b>Profile first</b><span>A short interview in Arabic decides what fits you.</span></div>
-                <div><b>Rules, not hunches</b><span>Data quality, liquidity and risk gates run before any score.</span></div>
-                <div><b>Explained</b><span>Every result cites its snapshot, data date and profile version.</span></div>
+                <div><b>{t('Profile first')}</b><span>{t('A short interview in Arabic decides what fits you.')}</span></div>
+                <div><b>{t('Rules, not hunches')}</b><span>{t('Data quality, liquidity and risk gates run before any score.')}</span></div>
+                <div><b>{t('Explained')}</b><span>{t('Every result cites its snapshot, data date and profile version.')}</span></div>
               </div>
             </section>
-            <section className="auth-form"><div className="box">
+            <section className="auth-form"><div className="box" data-switched={switched || undefined}>
+              <div className="row" style={{ justifyContent: 'flex-end', marginBottom: -12 }}><LangSwitch /></div>
               <div className="stack" style={{ gap: 10 }}>
-                <div className="eyebrow">{create ? 'New to FinMind' : 'Welcome back'}</div>
-                <h2 className="h1" style={{ fontSize: 36 }}>{create ? 'Create your account' : 'Sign in to FinMind'}</h2>
-                <p className="sub">{create ? 'It takes about four minutes, including the interview.' : 'Pick up where you left off.'}</p>
+                <div className="eyebrow auth-swap" key={`${mode}-e`}>{create ? t('New to FinMind') : t('Welcome back')}</div>
+                <h2 className="h1 auth-swap" key={`${mode}-h`} style={{ fontSize: 36 }}>{create ? t('Create your account') : t('Sign in to FinMind')}</h2>
+                <p className="sub auth-swap" key={`${mode}-s`}>{create ? t('It takes about four minutes, including the interview.') : t('Pick up where you left off.')}</p>
               </div>
-              <div className="seg" role="group" aria-label="Sign in or create account" style={{ alignSelf: 'flex-start' }}>
-                <button data-auth="signin" aria-pressed={!create} onClick={() => { setMode('signin'); setError(null); }}>Sign in</button>
-                <button data-auth="create" aria-pressed={create} onClick={() => { setMode('create'); setError(null); }}>Create account</button>
+              <div className="seg" role="group" aria-label={t('Sign in or create account')} style={{ alignSelf: 'flex-start' }}>
+                <button data-auth="signin" aria-pressed={!create} onClick={() => { setMode('signin'); setSwitched(true); setError(null); }}>{t('Sign in')}</button>
+                <button data-auth="create" aria-pressed={create} onClick={() => { setMode('create'); setSwitched(true); setError(null); }}>{t('Create account')}</button>
               </div>
               {googleEnabled && <>
                 <button className="btn lg block" type="button" id="au-google" onClick={continueWithGoogle} disabled={busy || googleBusy} aria-busy={googleBusy}>
-                  <GoogleMark />{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}
+                  <GoogleMark />{googleBusy ? t('Connecting to Google…') : t('Continue with Google')}
                 </button>
-                <div className="or">or</div>
+                <div className="or">{t('or')}</div>
               </>}
               <form className="stack" style={{ gap: 18 }} noValidate onSubmit={submit}>
                 {create && (
-                  <div className="field"><label htmlFor="au-name">Full name</label>
-                    <input className="input" id="au-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={touched && bad.name} />
-                    {touched && bad.name && <span className="err">Enter your name.</span>}</div>
+                  <div className="auth-unfold"><div className="field"><label htmlFor="au-name">{t('Full name')}</label>
+                    <input className="input" id="au-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={touched && bad.name} dir="auto" />
+                    {touched && bad.name && <span className="err">{t('Enter your name.')}</span>}</div></div>
                 )}
-                <div className="field"><label htmlFor="au-email">Email</label>
-                  <input className="input" id="au-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={touched && bad.email} />
-                  {touched && bad.email && <span className="err">Enter an email address like name@example.com.</span>}</div>
-                <div className="field"><label htmlFor="au-pass">Password</label>
+                <div className="field"><label htmlFor="au-email">{t('Email')}</label>
+                  <input className="input" id="au-email" type="email" autoComplete="email" placeholder="you@example.com" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={touched && bad.email} />
+                  {touched && bad.email && <span className="err">{t('Enter an email address like name@example.com.')}</span>}</div>
+                <div className="field"><label htmlFor="au-pass">{t('Password')}</label>
                   <input className="input" id="au-pass" type="password" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={touched && bad.password} />
-                  {touched && bad.password ? <span className="err">Passwords are at least 8 characters.</span> : create && <span className="hint">At least 8 characters.</span>}</div>
+                  {touched && bad.password ? <span className="err">{t('Passwords are at least 8 characters.')}</span> : create && <span className="hint">{t('At least 8 characters.')}</span>}</div>
                 <label className="row" style={{ gap: 10, fontSize: 14 }}>
-                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--ink)' }} /> Keep me signed in on this device
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--ink)' }} /> {t('Keep me signed in on this device')}
                 </label>
                 {error && <p className="formerr" role="alert">{error}</p>}
-                <button className="btn primary lg block" type="submit" id="au-submit" disabled={busy || googleBusy} aria-busy={busy}>{create ? 'Create account' : 'Sign in'}</button>
+                <button className="btn primary lg block" type="submit" id="au-submit" disabled={busy || googleBusy} aria-busy={busy}>{create ? t('Create account') : t('Sign in')}</button>
               </form>
-              <p className="meta" style={{ textAlign: 'center', borderTop: '1px solid var(--line)', paddingTop: 20 }}>FinMind gives information, not personal investment advice.</p>
+              <p className="meta" style={{ textAlign: 'center', borderTop: '1px solid var(--line)', paddingTop: 20 }}>{t('FinMind gives information, not personal investment advice.')}</p>
             </div></section>
           </div>
         </main></div>

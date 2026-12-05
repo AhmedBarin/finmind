@@ -81,6 +81,20 @@ async def test_unhandled_errors_hide_internals_and_carry_trace_id() -> None:
 
 
 @pytest.mark.asyncio
+async def test_unhandled_errors_are_answered_and_logged_once(caplog) -> None:
+    # Before, the error went on to Starlette's outer middleware, which re-raises
+    # it after answering, so the server logged the traceback twice.
+    transport = httpx.ASGITransport(app=_probe_app(), raise_app_exceptions=True)
+    with caplog.at_level("ERROR"):
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get("/boom")
+    assert response.status_code == 500
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert errors[0].getMessage().startswith("Unhandled error trace_id=")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("supplied", ["a" * 65, "bad id\twith spaces", "<script>"])
 async def test_invalid_client_trace_ids_are_replaced(supplied: str) -> None:
     response = await _request(app, "GET", "/health", headers={"X-Trace-ID": supplied})

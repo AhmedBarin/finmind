@@ -56,6 +56,8 @@ class DataQualityDiagnostics:
     stale: bool | None
     missing_price_dates: tuple[pd.Timestamp, ...]
     unexplained_price_jumps: tuple[PriceJump, ...]
+    # Days whose open or close lies outside that day's low-high range.
+    inconsistent_price_dates: tuple[pd.Timestamp, ...] = ()
 
 
 def inspect_price_history(
@@ -79,7 +81,9 @@ def inspect_price_history(
 
     Fewer than 200 sessions is insufficient_history. From 200 through 251
     sessions remains valid if other checks pass, with limited_percentile_history
-    recorded as a non-blocking flag. Zero volume only makes the Volume family
+    recorded as a non-blocking flag. A day whose open or close lies outside
+    its low-high range is recorded as inconsistent_ohlc, also non-blocking.
+    Zero volume only makes the Volume family
     unreliable; it does not by itself make the whole ticker flagged.
     """
     _validate_settings(minimum_history, percentile_history, zero_volume_lookback)
@@ -131,6 +135,20 @@ def inspect_price_history(
     missing_price_dates = tuple(
         sorted(set(sorted_dates[missing_price_mask.to_numpy()]))
     )
+
+    ohlc = sorted_prices.loc[:, ["Open", "High", "Low", "Close"]].apply(
+        pd.to_numeric, errors="raise"
+    )
+    # A small tolerance absorbs rounding in the provider's figures.
+    slack = ohlc["High"].abs() * 1e-4
+    bad_bar = (
+        ohlc["Low"].gt(ohlc["High"] + slack)
+        | ohlc["Open"].gt(ohlc["High"] + slack)
+        | ohlc["Open"].lt(ohlc["Low"] - slack)
+        | ohlc["Close"].gt(ohlc["High"] + slack)
+        | ohlc["Close"].lt(ohlc["Low"] - slack)
+    )
+    inconsistent_price_dates = tuple(sorted(set(sorted_dates[bad_bar.to_numpy()])))
 
     volume = pd.to_numeric(sorted_prices["Volume"], errors="raise")
     recent = volume.tail(zero_volume_lookback)
@@ -186,6 +204,10 @@ def inspect_price_history(
         flags.append("missing_sessions")
     if jumps:
         flags.append("unexplained_price_jump")
+    if inconsistent_price_dates:
+        # Not blocking: a one-day provider glitch (e.g. ETEL's open above its
+        # high on 16 Feb 2026) shouldn't hide a ticker; the flag records it.
+        flags.append("inconsistent_ohlc")
     if zero_volume_dates:
         flags.append("zero_volume_sessions")
     if stale:
@@ -214,6 +236,7 @@ def inspect_price_history(
         stale=stale,
         missing_price_dates=missing_price_dates,
         unexplained_price_jumps=jumps,
+        inconsistent_price_dates=inconsistent_price_dates,
     )
 
 

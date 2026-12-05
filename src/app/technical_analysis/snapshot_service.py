@@ -409,6 +409,7 @@ def _quality_payload(diagnostics: DataQualityDiagnostics) -> dict[str, Any]:
         "missing_sessions": diagnostics.missing_sessions,
         "missing_price_dates": diagnostics.missing_price_dates,
         "zero_volume_dates": diagnostics.zero_volume_dates,
+        "inconsistent_price_dates": diagnostics.inconsistent_price_dates,
         "unexplained_price_jumps": [
             {"date": jump.date, "return_fraction": jump.return_fraction}
             for jump in diagnostics.unexplained_price_jumps

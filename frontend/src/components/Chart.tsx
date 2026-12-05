@@ -1,6 +1,7 @@
 /** Price/index line chart with range buttons and a hover readout (ported from the mockup). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { f2, fd, fdy, pct, dcls } from '../lib/format';
+import { t, tx } from '../lib/i18n';
 import { prefersReducedMotion } from '../lib/motion';
 
 export const RANGES = { '1W': 5, '1M': 22, '3M': 64, '1Y': 250 } as const;
@@ -18,9 +19,9 @@ export function useChartRange(initial: Range = '3M') {
 
 export function RangeButtons({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   return (
-    <div className="seg" role="group" aria-label="Chart range">
+    <div className="seg" role="group" aria-label={t('Chart range')}>
       {(Object.keys(RANGES) as Range[]).map((r) => (
-        <button key={r} aria-pressed={r === value} onClick={() => onChange(r)}>{r}</button>
+        <button key={r} aria-pressed={r === value} onClick={() => onChange(r)}>{tx(r)}</button>
       ))}
     </div>
   );
@@ -31,7 +32,7 @@ export function RangeChange({ series, range }: { series: Series; range: Range })
   const v = series.values.slice(-RANGES[range]);
   if (v.length < 2) return null;
   const ch = (v[v.length - 1]! / v[0]! - 1) * 100;
-  return <span className={`delta ${dcls(ch)}`}>{pct(ch)} over {range}</span>;
+  return <span className={`delta ${dcls(ch)}`}>{t('{change} over {range}', { change: pct(ch), range: tx(range) })}</span>;
 }
 
 export function Chart({ series, range, label, tall = true }: { series: Series; range: Range; label: string; tall?: boolean }) {
@@ -62,7 +63,7 @@ export function Chart({ series, range, label, tall = true }: { series: Series; r
 
   let body: React.ReactNode = null;
   if (W && data.length < 2) {
-    body = <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><p className="sub">Not enough price history to draw a chart.</p></div>;
+    body = <div className="empty" style={{ height: '100%', justifyContent: 'center' }}><p className="sub">{t('Not enough price history to draw a chart.')}</p></div>;
   } else if (W) {
     const mn = Math.min(...data), mx = Math.max(...data), sp = mx - mn || mx * 0.01 || 1;
     const lo = mn - sp * 0.12, hi = mx + sp * 0.12, step = nice((hi - lo) / 3);
@@ -126,5 +127,5 @@ export function Chart({ series, range, label, tall = true }: { series: Series; r
       </>
     );
   }
-  return <div ref={host} className={`chart${tall ? ' tall' : ''}${hover !== null ? ' on' : ''}`}>{body}</div>;
+  return <div ref={host} dir="ltr" className={`chart${tall ? ' tall' : ''}${hover !== null ? ' on' : ''}`}>{body}</div>;
 }

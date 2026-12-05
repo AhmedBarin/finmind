@@ -216,17 +216,48 @@ Checked in Phase 9:
   - The Groq key was still over its daily cap (HTTP 429, O-18), so the explanations were fallbacks. The new alert summary (P9-3) is covered by tests only, because the server restart that loaded it came after the session token had expired.
   - The return-after-login flow (P9-7) is covered by its test. Running it live needs a sign-in in the pane.
 
-## Open items for later phases
+## Phase 10: End-to-end check and regression
 
-| ID | Severity | Finding | Phase |
+| ID | Severity | Finding | Root cause | Status |
+|----|----------|---------|------------|--------|
+| P10-1 | low | An unhandled 500 was logged twice (was O-13) | Starlette's outer error middleware runs the `Exception` handler and then re-raises, so uvicorn logged the traceback again | fixed: `TraceIdMiddleware` answers the error itself, so it is logged once and the 500 keeps its `X-Trace-ID` |
+| P10-2 | low | Articles whose evidence quote was real but had miscounted character offsets were rejected and never analysed (was O-17) | The check trusted the model's offsets | fixed: a quote that is in the field has its offsets corrected to the nearest occurrence; a quote that isn't there is still rejected |
+| P10-3 | low | News titles ended with " - Dailynewsegypt" in the feed and citations (was O-22) | The title came from the page's `og:title` | fixed: stripped on ingestion, and migration `b3d7e1f20c45` cleans stored titles (all 10 here) |
+| P10-4 | low | A day whose open or close lay outside its own low–high range passed unnoticed (was O-11) | No such check | fixed: recorded as a non-blocking `inconsistent_ohlc` flag with its dates. It doesn't block, because a one-day provider glitch (ETEL, 16 Feb 2026) shouldn't hide a ticker |
+| P10-5 | low | Setup docs didn't say Mubasher and the e2e tests need Playwright's Chromium (was O-16) | Not documented | fixed: README says to run `uv run playwright install chromium` |
+| P10-6 | low | The Stock page listed data-quality flags as raw codes (`zero_volume_sessions`) in both languages | Codes were joined as they are | fixed: each flag is a phrase, in Arabic too |
+| P10-7 | low | Dates of timestamps (rule created, profile confirmed, member since, palette alert dates) showed the UTC day: a rule made at 00:55 in Cairo said "created 4 Dec" on 5 Dec | `fd`/`fdy` used UTC parts for every value | fixed: date-only values keep their calendar day; timestamps use the local day |
+| P10-8 | low | Under an Arabic explanation, the server's limitations ("Similarity is not a probability…") stayed English | They are fixed English sentences | fixed: the UI translates the known ones (and the templated ones with a status); unknown text shows as is |
+| P10-9 | low | The chat's fallback answer printed raw values: "RSI14: 49.59836041022832", "حالة الزخم: \"bearish\"" in an Arabic reply, and English family labels in the Arabic overview | Values were written with `json.dumps` | fixed: numbers to 2 decimals, states as words in the reply's language, Arabic family labels |
+| P10-10 | low | The interview's "long term" quick reply said "a year or more", while the profile and the extractor define long as more than 6 months | Wording drifted | fixed: "أكثر من نصف سنة". It avoids "شهور", which the keyword extractor reads as medium |
+| P10-11 | low | The alert drawer showed its data date as `2026-12-03` while every other date reads "03 Dec 2026" | Printed as stored | fixed |
+| P10-12 | low | The e2e test assumed the interview ends after exactly 4 answers and that every page goes network-idle within 30 s | With the local model the interview asked 5 questions, and an explanation can take a minute | fixed: it answers until Review is offered (up to 10 turns), waits up to 240 s per reply, and accepts a slow model call as long as the page has rendered |
+
+Checked in Phase 10:
+- Tests: 786 backend tests pass (2 e2e skips), against Docker Postgres. Frontend typecheck, lint, 46 tests and the build pass. Every new test failed against the old code first.
+- `tests/e2e/test_web_ui.py` passes, both tests, against the rebuilt app with the local model (`LLM_FORCE_LOCAL=true`). It needs `PLAYWRIGHT_CHROMIUM_EXECUTABLE` pointing at an installed Chrome, because the pinned Playwright expects a Chromium build that isn't downloaded here.
+- Live, in Arabic, in the browser pane, with a new account:
+  - sign-up on the signed-out sign-in page, welcome, interview (5 questions, all answers extracted), review with a sector exclusion, confirm, first recommendations
+  - a recommendation's detail and its Arabic explanation (58 s on the local model), news, and an alert rule from the drawer (it opens from the left)
+  - a monitoring cycle run from a script (1 rule evaluated, 1 alert), the alert in the inbox and its drawer, "Explain this alert", a typed Arabic stock question, and account deletion
+  - after deletion the user, rule and alert rows are gone
+- The English journey is the e2e test.
+- Local model, observed and not changed:
+  - Its explanations often fail validation ("unsupported numeric claim", "invalid structured output"), so the grounded fallback is shown. The validator is doing its job.
+  - It is slow: 10–60 s per interview reply, about 1 minute per explanation, and up to about 6 minutes for an alert explanation that is generated, rejected and retried (two calls of up to 180 s each). Groq's limit is 20 s per call, so this only affects local testing.
+- `alembic check` against the dev database lists only LangGraph's checkpoint tables, which the checkpointer creates at runtime outside Alembic. The models and migrations agree.
+
+## Open items
+
+| ID | Severity | Finding | Status |
 |----|----------|---------|-------|
-| O-10 | low | The stale check still uses a weekday calendar, so for a day or two after a multi-day holiday (e.g. Eid) a ticker can show as stale. A proper fix needs the official EGX holiday list (the verified-calendar tables exist but are empty) | 10 |
-| O-11 | low | No check that each day's prices make sense (open or close outside the day's low–high range); ETEL on 16 Feb 2026 has open 112.98 above high 110.50 | 10 |
-| O-13 | low | An unhandled 500 is logged twice (the app's "Unhandled error" line plus uvicorn's "Exception in ASGI application" traceback) | 10 |
-| O-14 | low | VLMR (in the EGX30 list) returns no data from Yahoo, and the EODHD fallback needs a token we don't have, so it never gets a snapshot | 10 |
-| O-15 | low | 12 of the 29 loaded EGX30 stocks are `flagged` for one-day jumps with no recorded corporate action, so they never get a recommendation. This follows the spec, but several look like bonus shares or splits Yahoo doesn't record (HELI −68%, ORHD −70%). Needs a corporate-action source or a manual override list | 10 |
-| O-16 | low | Mubasher ingestion launches Playwright's Chromium, which isn't installed by `uv sync` and isn't in the setup docs, so on a fresh machine that source always fails (the pipeline skips it and carries on) | 10 |
-| O-17 | low | 2 of 10 live articles failed analysis with "evidence quote does not match the referenced article offsets": Groq quoted real text but gave wrong character positions, and the check rejects it. Failed articles are never retried, so they stay unanalysed. The check could find the quote in the text itself instead of trusting the model's offsets | 10 |
-| O-18 | medium | The Groq key is on the free tier (8,000 tokens a minute, 200,000 a day). A stock Q&A chat turn makes 3–5 model calls, each sending the tool results and output schema, so two quick questions hit 429 and fall back, and a day of testing used up the daily cap. Needs a paid tier, or smaller prompts and fewer calls per turn | 10 |
-| O-19 | low | SWDY, MASR and TAQA are in the company catalog (the chat resolves them, news links them) but not in the 30 tracked tickers, so they never have prices or snapshots. Decide whether to track them | 10 |
-| O-22 | low | News titles keep the source suffix (" - Dailynewsegypt") in the feed and citations | 10 |
+| O-10 | low | The stale check still uses a weekday calendar, so for a day or two after a multi-day holiday (e.g. Eid) a ticker can show as stale. A proper fix needs the official EGX holiday list (the verified-calendar tables exist but are empty) | open: needs the official EGX holiday list |
+| O-11 | low | No check that each day's prices make sense (open or close outside the day's low–high range); ETEL on 16 Feb 2026 has open 112.98 above high 110.50 | fixed in Phase 10 (P10-4) |
+| O-13 | low | An unhandled 500 is logged twice (the app's "Unhandled error" line plus uvicorn's "Exception in ASGI application" traceback) | fixed in Phase 10 (P10-1) |
+| O-14 | low | VLMR (in the EGX30 list) returns no data from Yahoo, and the EODHD fallback needs a token we don't have, so it never gets a snapshot | open: needs an EODHD token or another source |
+| O-15 | low | 12 of the 29 loaded EGX30 stocks are `flagged` for one-day jumps with no recorded corporate action, so they never get a recommendation. This follows the spec, but several look like bonus shares or splits Yahoo doesn't record (HELI −68%, ORHD −70%). Needs a corporate-action source or a manual override list | open: needs a corporate-action source or a manual override list |
+| O-16 | low | Mubasher ingestion launches Playwright's Chromium, which isn't installed by `uv sync` and isn't in the setup docs, so on a fresh machine that source always fails (the pipeline skips it and carries on) | fixed in Phase 10 (P10-5) |
+| O-17 | low | 2 of 10 live articles failed analysis with "evidence quote does not match the referenced article offsets": Groq quoted real text but gave wrong character positions, and the check rejects it. Failed articles are never retried, so they stay unanalysed. The check could find the quote in the text itself instead of trusting the model's offsets | fixed in Phase 10 (P10-2) |
+| O-18 | medium | The Groq key is on the free tier (8,000 tokens a minute, 200,000 a day). A stock Q&A chat turn makes 3–5 model calls, each sending the tool results and output schema, so two quick questions hit 429 and fall back, and a day of testing used up the daily cap. Needs a paid tier, or smaller prompts and fewer calls per turn | open: needs a paid Groq tier (the local fallback covers testing) |
+| O-19 | low | SWDY, MASR and TAQA are in the company catalog (the chat resolves them, news links them) but not in the 30 tracked tickers, so they never have prices or snapshots. Decide whether to track them | open: product decision |
+| O-22 | low | News titles keep the source suffix (" - Dailynewsegypt") in the feed and citations | fixed in Phase 10 (P10-3) |

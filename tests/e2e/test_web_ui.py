@@ -52,7 +52,14 @@ def _watch(page, errors: list[str]) -> None:
 
 
 def _settle(page) -> None:
-    page.wait_for_load_state("networkidle")
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+    try:
+        page.wait_for_load_state("networkidle", timeout=30000)
+    except PlaywrightTimeout:
+        # An explanation from a local model can take longer than this; the
+        # page itself must still have rendered.
+        pass
     page.wait_for_function("!document.querySelector('.loading-page')", timeout=15000)
 
 
@@ -70,10 +77,16 @@ def test_signup_interview_confirm_and_every_screen(browser) -> None:
 
     page.goto(f"{BASE}/app/interview")
     _settle(page)
-    for _ in range(4):
-        with page.expect_response("**/interview/message", timeout=60000):
+    # The number of questions depends on what the model extracts from each
+    # answer, so answer with the first chip until the review is offered.
+    for _ in range(10):
+        if page.locator("#to-review").count():
+            break
+        # A local model can take up to its 180 s limit before the keyword
+        # extractor takes over.
+        with page.expect_response("**/interview/message", timeout=240000):
             page.click("#int-chips [data-opt='0']")
-        page.wait_for_function("!document.querySelector('.chat .typing')", timeout=30000)
+        page.wait_for_function("!document.querySelector('.chat .typing')", timeout=60000)
     page.click("#to-review")
     page.wait_for_url(re.compile(r"/app/review$"))
     _settle(page)

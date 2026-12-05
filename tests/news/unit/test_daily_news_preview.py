@@ -214,3 +214,15 @@ def test_matches_ticker_requires_uppercase_for_ticker_symbol():
         article("EGX wrap: EAST leads gainers", "Market closed higher."),
         "EAST",
     )
+
+
+def test_title_drops_the_site_name():
+    html = (
+        "<html><head><meta property='og:title' content='Edita’s Q3 profit jumps 41.5% - Dailynewsegypt'>"
+        "</head><body><h1>x</h1></body></html>"
+    )
+    result = DailyNewsPreviewSource.extract_article(html, "https://dailynewsegypt.com/y")
+    assert result is not None
+    assert result.title_original == "Edita’s Q3 profit jumps 41.5%"
+    # A dash inside the headline stays.
+    assert DailyNewsPreviewSource.strip_site_name("Egypt - IMF talks - Daily News Egypt") == "Egypt - IMF talks"

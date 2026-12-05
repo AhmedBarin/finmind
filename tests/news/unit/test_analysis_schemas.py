@@ -123,6 +123,26 @@ def test_evidence_quote_must_match_article_source_and_offsets():
         )
 
 
+def test_wrong_offsets_on_a_real_quote_are_corrected():
+    # Live, the model quoted real text with miscounted positions and the
+    # article was rejected (O-17).
+    analysis = make_valid_analysis()
+    span = analysis.evidence_spans[0]
+    body = "Results. Revenue increased by 12%. Later: Revenue increased by 12%."
+    span.start_char, span.end_char = 40, 40 + len(span.quote)
+
+    validate_evidence_against_article(
+        analysis,
+        title_original="Quarterly results",
+        body_original=body,
+        body_cleaned=body,
+        body_excerpt=body,
+    )
+
+    assert body[span.start_char : span.end_char] == span.quote
+    assert span.start_char == body.rindex(span.quote)
+
+
 def test_evidence_without_offsets_must_be_an_exact_quote():
     analysis = make_valid_analysis(
         evidence_spans=[

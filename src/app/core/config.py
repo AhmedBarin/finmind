@@ -49,6 +49,18 @@ class Settings(BaseSettings):
     # large model onto the CPU.
     investor_llm_num_ctx: int = 8192
 
+    # Local OpenAI-compatible model server (e.g. Ollama: http://localhost:11434/v1).
+    # When set, model calls fall back to it if Groq is rate limited, failing or
+    # unreachable. LLM_FORCE_LOCAL skips Groq entirely (free local testing).
+    local_llm_base_url: str | None = None
+    local_llm_model: str = "qwen3.6:35b"
+    local_llm_timeout_seconds: float = 180.0
+    llm_force_local: bool = False
+    # Let a local reasoning model (qwen3.x) think before answering. On by
+    # default, like Groq's gpt-oss: with it off answers come about 3x faster
+    # but miss grounding rules more often (the app then uses its safe fallback).
+    local_llm_think: bool = True
+
     model_config = SettingsConfigDict(
         # FINMIND_ENV_FILE="" disables the .env file (the test suite does this
         # so a developer's real keys never reach tests).

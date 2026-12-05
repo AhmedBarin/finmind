@@ -1,5 +1,6 @@
 /** App-wide overlays: toast, side drawer and confirm dialog, via one context. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { t } from '../lib/i18n';
 import { Icon } from './ui';
 
 interface ConfirmOptions { title: string; text: string; okLabel: string; danger?: boolean; onOk: () => void | Promise<void> }
@@ -59,7 +60,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       <aside className={`drawer${drawer ? ' open' : ''}`} role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-hidden={!drawer}>
         <header>
           <h2 className="h2" id="drawer-title">{drawer?.title}</h2>
-          <button className="iconbtn" ref={closeBtn} onClick={closeDrawer} aria-label="Close panel"><Icon name="x" /></button>
+          <button className="iconbtn" ref={closeBtn} onClick={closeDrawer} aria-label={t('Close panel')}><Icon name="x" /></button>
         </header>
         <div className="body">{drawer?.content}</div>
       </aside>
@@ -67,7 +68,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         <h2 className="h2" id="modal-title">{modal?.title}</h2>
         <p className="sub">{modal?.text}</p>
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
-          <button className="btn" ref={cancelBtn} onClick={() => setModal(null)}>Cancel</button>
+          <button className="btn" ref={cancelBtn} onClick={() => setModal(null)}>{t('Cancel')}</button>
           <button className={modal?.danger === false ? 'btn primary' : 'btn danger fill'} id="modal-ok"
             onClick={() => { const m = modal; setModal(null); void m?.onOk(); }}>{modal?.okLabel}</button>
         </div>

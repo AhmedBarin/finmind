@@ -1,19 +1,27 @@
-"""Groq-backed implementation of the shared structured LLM protocol."""
+"""Groq-backed implementation of the shared structured LLM protocol, with an
+optional local fallback model (see ``app.core.llm_provider``)."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from app.core.config import Settings, settings
+from app.core.llm_provider import (
+    GROQ_CHAT_COMPLETIONS_URL,
+    ChatEndpoint,
+    chat_endpoints,
+    post_chat,
+)
 from app.explanation.interfaces import LLMClient
 
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
-GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+__all__ = ["GROQ_CHAT_COMPLETIONS_URL", "GroqStructuredLLMClient", "StructuredLLMError"]
 
 
 class StructuredLLMError(RuntimeError):
@@ -24,25 +32,41 @@ class GroqStructuredLLMClient(LLMClient):
     def __init__(
         self,
         *,
-        api_key: str | SecretStr,
-        model: str,
+        api_key: str | SecretStr | None = None,
+        model: str = "",
         timeout_seconds: float = 20.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        endpoints: list[ChatEndpoint] | None = None,
     ) -> None:
-        secret = api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
-        if not secret.strip() or not model.strip() or timeout_seconds <= 0:
-            raise ValueError("Groq key, model, and positive timeout are required")
-        self._api_key = SecretStr(secret)
-        self.model_name = model.strip()
-        self.timeout_seconds = timeout_seconds
+        if endpoints is None:
+            secret = (
+                api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key or ""
+            )
+            if not secret.strip() or not model.strip() or timeout_seconds <= 0:
+                raise ValueError("Groq key, model, and positive timeout are required")
+            endpoints = [
+                ChatEndpoint(
+                    provider="groq",
+                    url=GROQ_CHAT_COMPLETIONS_URL,
+                    model=model.strip(),
+                    timeout_seconds=timeout_seconds,
+                    api_key=SecretStr(secret),
+                )
+            ]
+        if not endpoints:
+            raise ValueError("at least one LLM endpoint is required")
+        self.endpoints = endpoints
+        self.model_name = endpoints[0].model
+        self.timeout_seconds = endpoints[0].timeout_seconds
         self.transport = transport
 
     @classmethod
     def from_settings(cls, config: Settings = settings) -> "GroqStructuredLLMClient":
-        if config.groq_api_key is None or not config.groq_api_key.get_secret_value().strip():
-            raise StructuredLLMError("GROQ_API_KEY is not configured")
         model = (config.explanation_model or "").strip() or config.groq_default_model
-        return cls(api_key=config.groq_api_key, model=model)
+        endpoints = chat_endpoints(model, groq_timeout_seconds=20.0, config=config)
+        if not endpoints:
+            raise StructuredLLMError("GROQ_API_KEY is not configured")
+        return cls(endpoints=endpoints)
 
     async def generate_structured(
         self,
@@ -63,17 +87,21 @@ class GroqStructuredLLMClient(LLMClient):
             ensure_ascii=False,
         )
         try:
+            endpoints = self.endpoints
+            if model_name:
+                # An explicit model names a Groq model; the local server always
+                # runs its own configured model.
+                endpoints = [
+                    replace(e, model=model_name) if e.provider == "groq" else e
+                    for e in endpoints
+                ]
             async with httpx.AsyncClient(
                 timeout=self.timeout_seconds, transport=self.transport
             ) as client:
-                response = await client.post(
-                    GROQ_CHAT_COMPLETIONS_URL,
-                    headers={
-                        "Authorization": f"Bearer {self._api_key.get_secret_value()}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": model_name or self.model_name,
+                response, _ = await post_chat(
+                    client,
+                    endpoints,
+                    {
                         "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_content},

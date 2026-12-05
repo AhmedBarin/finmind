@@ -24,6 +24,7 @@ from app.core.dependencies import get_news_retrieval_tools
 from app.core.security import jwt_secret_problem
 from app.db.session import engine
 from app.explanation.evidence import NewsToolsEvidenceBackend
+from app.core.llm_provider import chat_endpoints, llm_configured
 from app.explanation.llm import GroqStructuredLLMClient
 from app.explanation.router import router as explanation_router
 from app.explanation.service import PreparedExplanationService
@@ -70,6 +71,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.investor_graph = build_interview_graph(
             checkpointer=checkpointer,
             extractor=build_default_extractor(
+                endpoints=chat_endpoints(
+                    settings.groq_default_model,
+                    groq_timeout_seconds=settings.investor_groq_timeout_seconds,
+                ),
                 groq_api_key=settings.groq_api_key,
                 groq_model=settings.groq_default_model,
                 ollama_base_url=settings.ollama_base_url,
@@ -81,17 +86,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ),
         )
         app.state.orchestrator_checkpointer = checkpointer
-        if (
-            settings.groq_api_key is not None
-            and settings.groq_api_key.get_secret_value().strip()
-        ):
+        if llm_configured(settings):
             app.state.explanation_core_service = PreparedExplanationService(
                 llm=GroqStructuredLLMClient.from_settings(settings),
                 evidence_retriever=NewsToolsEvidenceBackend(get_news_retrieval_tools()),
                 checkpointer=checkpointer,
             )
         else:
-            logger.warning("Explanation service disabled: GROQ_API_KEY is not set")
+            logger.warning(
+                "Explanation service disabled: neither GROQ_API_KEY nor LOCAL_LLM_BASE_URL is set"
+            )
             app.state.explanation_core_service = None
         app.state.chat_orchestrator = UnifiedCopilotService(
             checkpointer=checkpointer,
@@ -219,7 +223,6 @@ async def _database_reachable() -> bool:
 async def health_ready() -> JSONResponse:
     """Readiness: the database answers. Also reports schedulers and AI setup."""
     database_ok = await _database_reachable()
-    groq_key = settings.groq_api_key
     body = {
         "status": "ok" if database_ok else "unavailable",
         "checks": {
@@ -229,11 +232,7 @@ async def health_ready() -> JSONResponse:
                 "monitoring": monitoring_scheduler.running,
                 "market_data": market_data_scheduler.running,
             },
-            "ai": (
-                "configured"
-                if groq_key is not None and groq_key.get_secret_value().strip()
-                else "not_configured"
-            ),
+            "ai": "configured" if llm_configured(settings) else "not_configured",
         },
     }
     return JSONResponse(body, status_code=200 if database_ok else 503)

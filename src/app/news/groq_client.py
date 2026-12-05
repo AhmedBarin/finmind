@@ -10,10 +10,17 @@ import httpx
 from pydantic import SecretStr, ValidationError
 
 from app.core.config import Settings, settings
+from app.core.llm_provider import (
+    GROQ_CHAT_COMPLETIONS_URL,
+    ChatEndpoint,
+    can_fall_back,
+    chat_endpoints,
+    log_fallback,
+)
 from app.news.analysis_prompt import SYSTEM_PROMPT
 from app.news.analysis_schemas import StructuredNewsAnalysis
 
-GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+__all__ = ["GROQ_CHAT_COMPLETIONS_URL", "GroqAnalysisClient", "GroqAnalysisError"]
 # Groq's free tier allows only a few analyses a minute. On HTTP 429 wait as long
 # as ``retry-after`` asks (capped) and try again, instead of giving up at once.
 RATE_LIMIT_RETRIES = 3
@@ -30,23 +37,39 @@ class GroqAnalysisClient:
     def __init__(
         self,
         *,
-        api_key: str | SecretStr,
-        model: str,
+        api_key: str | SecretStr | None = None,
+        model: str = "",
         timeout_seconds: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
         rate_limit_retries: int = RATE_LIMIT_RETRIES,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        endpoints: list[ChatEndpoint] | None = None,
     ) -> None:
-        if isinstance(api_key, SecretStr):
-            api_key = api_key.get_secret_value()
-        if not api_key.strip():
-            raise ValueError("Groq API key must not be empty")
-        if not model.strip():
-            raise ValueError("Groq model ID must not be empty")
+        if endpoints is None:
+            if isinstance(api_key, SecretStr):
+                api_key = api_key.get_secret_value()
+            if not (api_key or "").strip():
+                raise ValueError("Groq API key must not be empty")
+            if not model.strip():
+                raise ValueError("Groq model ID must not be empty")
+            endpoints = [
+                ChatEndpoint(
+                    provider="groq",
+                    url=GROQ_CHAT_COMPLETIONS_URL,
+                    model=model.strip(),
+                    timeout_seconds=timeout_seconds,
+                    api_key=SecretStr(api_key or ""),
+                )
+            ]
+        if not endpoints:
+            raise ValueError("at least one LLM endpoint is required")
 
-        self._api_key = SecretStr(api_key)
-        self.model_name = model.strip()
-        self._timeout_seconds = timeout_seconds
+        self.endpoints = endpoints
+        self._api_key = endpoints[0].api_key
+        self.model_name = endpoints[0].model
+        # The endpoint that produced the latest analysis (Groq or the local fallback).
+        self.last_endpoint: ChatEndpoint | None = None
+        self._timeout_seconds = endpoints[0].timeout_seconds
         self._transport = transport
         self._rate_limit_retries = rate_limit_retries
         self._sleep = sleep
@@ -55,13 +78,13 @@ class GroqAnalysisClient:
     def from_settings(
         cls, config: Settings = settings, *, rate_limit_retries: int = RATE_LIMIT_RETRIES
     ) -> "GroqAnalysisClient":
-        api_key = config.groq_api_key
-        model = config.news_analysis_model
-        if api_key is None or not api_key.get_secret_value().strip():
-            raise GroqAnalysisError("GROQ_API_KEY is not configured")
-        if model is None or not model.strip():
+        model = (config.news_analysis_model or "").strip()
+        endpoints = chat_endpoints(model, groq_timeout_seconds=30.0, config=config)
+        if not endpoints:
+            if config.groq_api_key is None or not config.groq_api_key.get_secret_value().strip():
+                raise GroqAnalysisError("GROQ_API_KEY is not configured")
             raise GroqAnalysisError("NEWS_ANALYSIS_MODEL is not configured")
-        return cls(api_key=api_key, model=model, rate_limit_retries=rate_limit_retries)
+        return cls(endpoints=endpoints, rate_limit_retries=rate_limit_retries)
 
     async def analyze(
         self,
@@ -85,12 +108,6 @@ class GroqAnalysisClient:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_content},
         ]
-        headers = {
-            "Authorization": f"Bearer {self._api_key.get_secret_value()}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-
         async with httpx.AsyncClient(
             timeout=self._timeout_seconds,
             transport=self._transport,
@@ -100,9 +117,7 @@ class GroqAnalysisClient:
                 try:
                     response = await self._post(
                         client,
-                        headers=headers,
                         body={
-                            "model": self.model_name,
                             "messages": messages,
                             "response_format": {"type": "json_object"},
                         },
@@ -111,12 +126,16 @@ class GroqAnalysisClient:
                 except httpx.HTTPStatusError as exc:
                     status = exc.response.status_code
                     raise GroqAnalysisError(
-                        f"Groq returned HTTP {status} while analyzing the article"
+                        f"{self._provider_label()} returned HTTP {status} while analyzing the article"
                     ) from None
                 except httpx.TimeoutException:
-                    raise GroqAnalysisError("Groq analysis request timed out") from None
+                    raise GroqAnalysisError(
+                        f"{self._provider_label()} analysis request timed out"
+                    ) from None
                 except httpx.RequestError:
-                    raise GroqAnalysisError("Could not reach the Groq API") from None
+                    raise GroqAnalysisError(
+                        f"Could not reach the {self._provider_label()} API"
+                    ) from None
 
                 try:
                     payload = response.json()
@@ -152,25 +171,52 @@ class GroqAnalysisClient:
 
         raise GroqAnalysisError("Groq analysis did not produce a result")
 
-    async def _post(
-        self, client: httpx.AsyncClient, *, headers: dict[str, str], body: dict
-    ) -> httpx.Response:
-        """POST once, waiting and retrying (bounded) while Groq answers 429."""
-        for attempt in range(self._rate_limit_retries + 1):
-            response = await client.post(
-                GROQ_CHAT_COMPLETIONS_URL, headers=headers, json=body
-            )
-            if response.status_code != 429 or attempt == self._rate_limit_retries:
+    def _provider_label(self) -> str:
+        endpoint = self.last_endpoint or self.endpoints[0]
+        return "Groq" if endpoint.provider == "groq" else "The local model"
+
+    async def _post(self, client: httpx.AsyncClient, *, body: dict) -> httpx.Response:
+        """POST to the first endpoint that answers.
+
+        With a fallback endpoint configured, a rate-limited or failing provider
+        hands over at once. The last endpoint instead waits and retries
+        (bounded) while it answers 429.
+        """
+        for index, endpoint in enumerate(self.endpoints):
+            last = index == len(self.endpoints) - 1
+            self.last_endpoint = endpoint
+            request = endpoint.request(body)
+            try:
+                for attempt in range(self._rate_limit_retries + 1):
+                    response = await client.post(
+                        endpoint.url,
+                        headers=endpoint.headers(),
+                        json=request,
+                        timeout=endpoint.timeout_seconds,
+                    )
+                    if (
+                        response.status_code != 429
+                        or not last
+                        or attempt == self._rate_limit_retries
+                    ):
+                        break
+                    wait_seconds = _retry_after_seconds(response, attempt)
+                    logger.warning(
+                        "Groq rate limited (HTTP 429); retrying in %.1fs (attempt %d/%d)",
+                        wait_seconds,
+                        attempt + 1,
+                        self._rate_limit_retries,
+                    )
+                    await self._sleep(wait_seconds)
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                if last:
+                    raise
+                log_fallback(endpoint, exc, self.endpoints[index + 1])
+                continue
+            if last or not can_fall_back(response):
                 return response
-            wait_seconds = _retry_after_seconds(response, attempt)
-            logger.warning(
-                "Groq rate limited (HTTP 429); retrying in %.1fs (attempt %d/%d)",
-                wait_seconds,
-                attempt + 1,
-                self._rate_limit_retries,
-            )
-            await self._sleep(wait_seconds)
-        return response  # pragma: no cover - the loop always returns
+            log_fallback(endpoint, response, self.endpoints[index + 1])
+        raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _retry_after_seconds(response: httpx.Response, attempt: int) -> float:

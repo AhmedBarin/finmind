@@ -21,7 +21,15 @@ class TraceIdMiddleware(BaseHTTPMiddleware):
         supplied = request.headers.get("X-Trace-ID", "")
         trace_id = supplied if _TRACE_ID_RE.fullmatch(supplied) else str(uuid4())
         request.state.trace_id = trace_id
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # Answer here: an exception that reaches Starlette's outer error
+            # middleware is handled and then re-raised, so the server logs the
+            # same traceback a second time.
+            from app.api.error_handlers import safe_unhandled_error
+
+            response = await safe_unhandled_error(request, exc)
         response.headers["X-Trace-ID"] = trace_id
         return response
 

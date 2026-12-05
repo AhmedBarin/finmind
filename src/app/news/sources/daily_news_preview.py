@@ -34,6 +34,10 @@ TICKERS = tuple(
 )
 
 
+# Matches the same pattern as the migration that cleaned older titles.
+SITE_SUFFIX = re.compile(r"\s+[-–|]\s*daily\s*news\s*egypt\s*$", re.IGNORECASE)
+
+
 class DailyNewsPreviewSource(NewsSourceAdapter):
     source_key = SOURCE_KEY
     name = "Daily News Egypt"
@@ -55,6 +59,11 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
     @staticmethod
     def clean_text(value: str | None) -> str:
         return re.sub(r"\s+", " ", value or "").strip()
+
+    @classmethod
+    def strip_site_name(cls, title: str) -> str:
+        """The page title ends with " - Dailynewsegypt"; the feed shows the source separately."""
+        return SITE_SUFFIX.sub("", title)
 
     @classmethod
     def detect_language(cls, text: str) -> str:
@@ -252,6 +261,7 @@ class DailyNewsPreviewSource(NewsSourceAdapter):
         if not title:
             heading = soup.find("h1") or soup.find("title")
             title = cls.clean_text(heading.get_text(" ", strip=True) if heading else "")
+        title = cls.strip_site_name(title)
         if not title:
             return None
 

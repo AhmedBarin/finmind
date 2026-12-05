@@ -5,7 +5,9 @@ import { api } from '../api/endpoints';
 import type { ChatResponse } from '../api/types';
 import { usePageMeta } from '../components/Layout';
 import { DecisionPill, PageHead, Typing } from '../components/ui';
+import { confidenceText, limitationText } from '../lib/domain';
 import { isArabic, symbolOf } from '../lib/format';
+import { currentLocale, t } from '../lib/i18n';
 import { useSession } from '../lib/session';
 
 const threadStorageKey = (userId?: string) => `finmind-copilot-thread:${userId ?? 'anon'}`;
@@ -167,10 +169,10 @@ function CopilotCard({ response }: { response: ChatResponse }) {
       {rec?.decision && (
         <div className="cites">
           <DecisionPill decision={rec.decision} />
-          {rec.confidence && <span>{rec.confidence} confidence</span>}
+          {rec.confidence && <span>{confidenceText(rec.confidence)}</span>}
           {recSym && (
             <Link className="link" to={`/recommendations/stock/${recSym}`}>
-              Open {recSym} record
+              {t('Open {sym} record', { sym: recSym })}
             </Link>
           )}
         </div>
@@ -178,7 +180,7 @@ function CopilotCard({ response }: { response: ChatResponse }) {
       {facts.length > 0 && (
         <div className="cites">
           {facts.slice(0, 6).map((f) => (
-            <span key={`${f.label}-${f.value}`}>
+            <span key={`${f.label}-${f.value}`} dir="auto">
               {f.label}: {f.value}
             </span>
           ))}
@@ -202,8 +204,8 @@ function CopilotCard({ response }: { response: ChatResponse }) {
           )}
         </div>
       )}
-      {response.limitations.length > 0 && <span className="disc">{response.limitations.join(' ')}</span>}
-      {response.disclaimer && <span className="disc">{response.disclaimer}</span>}
+      {response.limitations.length > 0 && <span className="disc" dir="auto">{response.limitations.map(limitationText).join(' ')}</span>}
+      {response.disclaimer && <span className="disc" dir="auto">{response.disclaimer}</span>}
     </div>
   );
 }
@@ -253,7 +255,7 @@ export function Assistant() {
   }, [threadId, log.length, logKey]);
   useEffect(() => {
     const alertId = params.get('alert');
-    if (alertId && !log.length) void ask('Explain this alert', { alert_id: alertId });
+    if (alertId && !log.length) void ask(t('Explain this alert'), { alert_id: alertId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -280,19 +282,19 @@ export function Assistant() {
   };
 
   return <>
-    <PageHead eyebrow="FinMind Copilot" title="Assistant" lead="Ask naturally in Arabic or English about news, technical data, recommendations, and alerts." actions={<button className="btn" onClick={newChat}>New chat</button>} />
+    <PageHead eyebrow={t('FinMind Copilot')} title={t('Assistant')} lead={t('Ask naturally in Arabic or English about news, technical data, recommendations, and alerts.')} actions={<button className="btn" onClick={newChat}>{t('New chat')}</button>} />
     <section className="card solid" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 600 }}>
       <div className="chat" ref={box} style={{ flex: 1, maxHeight: 600 }}>
-        {!log.length && <div className="msg">Ask about a stock, its news, an indicator, a recommendation, or an alert.</div>}
+        {!log.length && <div className="msg">{t('Ask about a stock, its news, an indicator, a recommendation, or an alert.')}</div>}
         {log.map((item, index) => <div key={index} style={{ display: 'contents' }}>
-          <div className="msg me">{item.q}</div>
+          <div className="msg me" dir="auto">{item.q}</div>
           {item.a && <CopilotCard response={item.a} />}
-          {item.err !== undefined && <div className="msg"><b>Unavailable</b><br />{item.err instanceof ApiError ? item.err.message : item.err instanceof Error ? item.err.message : String(item.err)}</div>}
+          {item.err !== undefined && <div className="msg"><b>{t('Unavailable')}</b><br />{item.err instanceof ApiError ? item.err.message : item.err instanceof Error ? item.err.message : String(item.err)}</div>}
         </div>)}
         {busy && <Typing />}
       </div>
-      <div className="chips">{['هل أشتري البنك التجاري الدولي؟', 'What is COMI’s RSI?', 'إيه آخر أخبار جهينة؟', 'اشرحلي بشكل مبسط'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
-      <form className="composer" onSubmit={submit}><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask in Arabic or English" aria-label="Your question" maxLength={4000} /><button className="btn primary" disabled={busy}>Send</button></form>
+      <div className="chips">{['هل أشتري البنك التجاري الدولي؟', currentLocale() === 'ar' ? 'كام مؤشر RSI لسهم COMI؟' : 'What is COMI’s RSI?', 'إيه آخر أخبار جهينة؟', 'اشرحلي بشكل مبسط'].map((q) => <button key={q} className="chip" disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
+      <form className="composer" onSubmit={submit}><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Ask in Arabic or English')} aria-label={t('Your question')} dir="auto" maxLength={4000} /><button className="btn primary" disabled={busy}>{t('Send')}</button></form>
     </section>
   </>;
 }

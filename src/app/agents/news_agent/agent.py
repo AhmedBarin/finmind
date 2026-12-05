@@ -29,6 +29,51 @@ Formatting rules:
 LANGUAGE_NAMES = {"ar": "Arabic", "en": "English"}
 
 
+def _local_chat_model():
+    """The local OpenAI-compatible model (Ollama), or None when not configured."""
+    from app.core.config import settings
+
+    base = (settings.local_llm_base_url or "").strip().rstrip("/")
+    if not base:
+        return None
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
+        model=settings.local_llm_model,
+        base_url=base,
+        # Ollama ignores the key, but the client refuses to start without one.
+        api_key="local",
+        temperature=0,
+        timeout=settings.local_llm_timeout_seconds,
+        extra_body=None if settings.local_llm_think else {"reasoning_effort": "none"},
+    )
+
+
+def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
+    """Groq first and the local model as fallback, or local only when
+    LLM_FORCE_LOCAL is set. Returns the primary model and agent middleware."""
+    from app.core.config import settings
+
+    local = _local_chat_model()
+    if settings.llm_force_local:
+        if local is None:
+            raise RuntimeError("LLM_FORCE_LOCAL is set but LOCAL_LLM_BASE_URL is not")
+        return local, []
+    kwargs = {"model": model_name, "temperature": 0}
+    if api_key:
+        kwargs["api_key"] = api_key
+    # Groq rate limits surface as errors; without retries the fallback model
+    # takes over at once instead of after several backoff waits.
+    if local is not None:
+        kwargs["max_retries"] = 0
+    primary = chat_groq_cls(**kwargs)
+    if local is None:
+        return primary, []
+    from langchain.agents.middleware import ModelFallbackMiddleware
+
+    return primary, [ModelFallbackMiddleware(local)]
+
+
 class LangChainNewsAgent:
     def __init__(
         self,
@@ -52,13 +97,12 @@ class LangChainNewsAgent:
             news_tools=news_tools,
             retrieval_tools=retrieval_tools,
         )
-        kwargs = {"model": model_name, "temperature": 0}
-        if api_key:
-            kwargs["api_key"] = api_key
+        primary, middleware = _build_chat_models(model_name, api_key, ChatGroq)
         self.agent = create_agent(
-            model=ChatGroq(**kwargs),
+            model=primary,
             tools=tools,
             system_prompt=SYSTEM_PROMPT,
+            middleware=middleware,
         )
 
     async def ask(self, request: NewsAgentRequest) -> NewsAgentResponse:
