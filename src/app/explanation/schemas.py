@@ -29,6 +29,16 @@ def _infer_explanation_language(question: str) -> ExplanationLanguage:
     )
 
 
+def _infer_style_hint(question: str) -> StyleHint:
+    """Map natural follow-up wording to an explicit generation style."""
+    lowered = question.casefold()
+    if re.search(r"\b(more\s+detail|in\s+detail|deeper|expand)\b|أكثر|اكتر|أكتر|تفصيل|بالتفصيل", lowered):
+        return "more_detailed"
+    if re.search(r"\b(simpler|simple|plain\s+language|easier)\b|أبسط|ابسط|ببساطة|بسيط|سهلة|سهل", lowered):
+        return "simpler"
+    return "normal"
+
+
 class ExplanationMode(StrEnum):
     RECOMMENDATION = "recommendation"
     ALERT = "alert"
@@ -50,6 +60,13 @@ class ExplanationLanguage(StrEnum):
 
 
 StyleHint = Literal["normal", "simpler", "more_detailed", "concise"]
+
+ExplanationFailureReason = Literal[
+    "llm_not_configured",
+    "model_request_failed",
+    "invalid_structured_response",
+    "ungrounded_explanation",
+]
 
 
 class EvidenceItem(BaseModel):
@@ -135,6 +152,8 @@ class FollowUpRequest(BaseModel):
     def infer_language_from_question(self) -> "FollowUpRequest":
         if "language" not in self.model_fields_set:
             self.language = _infer_explanation_language(self.question)
+        if "style_hint" not in self.model_fields_set:
+            self.style_hint = _infer_style_hint(self.question)
         return self
 
 
@@ -170,6 +189,7 @@ class ExplanationResponse(BaseModel):
 
     schema_version: str = EXPLANATION_SCHEMA_VERSION
     status: Literal["ok", "partial", "not_found", "unavailable"] = "ok"
+    failure_reason: ExplanationFailureReason | None = None
     explanation_type: Literal["recommendation", "alert", "follow_up"]
     ticker: str | None = None
     decision: RecommendationDecision | None = None

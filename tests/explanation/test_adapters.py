@@ -106,3 +106,21 @@ def test_follow_up_adapter_flags_missing_prior_context() -> None:
     assert result.status.value == "partial"
     assert result.ticker is None
     assert len(result.limitations) == 2
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("اشرحلي بشكل ابسط", "simpler"),
+        ("اشرحلي اكتر بالتفصيل", "more_detailed"),
+        ("Please explain this in simpler language", "simpler"),
+    ],
+)
+def test_follow_up_infers_friendly_style_from_natural_language(question, expected) -> None:
+    request = FollowUpRequest(
+        question=question,
+        subject_type="recommendation",
+        thread_id="thread-1",
+    )
+
+    assert request.style_hint == expected

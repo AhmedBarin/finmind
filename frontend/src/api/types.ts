@@ -45,7 +45,15 @@ export type RecommendationAudit = S['RecommendationAuditRead'];
 export type RecommendationHistory = S['RecommendationHistoryRead'];
 export type FamilyResult = S['FamilyResult'];
 
-export type Explanation = S['ExplanationResponse'];
+export type ExplanationFailureReason =
+  | 'llm_not_configured'
+  | 'model_request_failed'
+  | 'invalid_structured_response'
+  | 'ungrounded_explanation';
+export type Explanation = S['ExplanationResponse'] & {
+  /** Optional server-owned reason for a deterministic explanation fallback. */
+  failure_reason?: ExplanationFailureReason | null;
+};
 export type RoutedQuestion = S['RoutedQuestionResponse'];
 export type Language = S['ExplanationLanguage'];
 
