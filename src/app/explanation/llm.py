@@ -21,7 +21,12 @@ from app.explanation.interfaces import LLMClient
 
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
-__all__ = ["GROQ_CHAT_COMPLETIONS_URL", "GroqStructuredLLMClient", "StructuredLLMError"]
+__all__ = [
+    "GROQ_CHAT_COMPLETIONS_URL",
+    "GroqStructuredLLMClient",
+    "GeminiStructuredLLMClient",
+    "StructuredLLMError",
+]
 
 
 class StructuredLLMError(RuntimeError):
@@ -126,3 +131,70 @@ class GroqStructuredLLMClient(LLMClient):
             return output_model.model_validate_json(content)
         except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
             raise StructuredLLMError("Provider returned invalid structured output") from exc
+
+
+class GeminiStructuredLLMClient(LLMClient):
+    """Gemini REST client used for recommendation follow-up explanations."""
+
+    BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    def __init__(
+        self,
+        *,
+        api_key: str | SecretStr,
+        model: str = "gemini-3.5-flash-lite",
+        timeout_seconds: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        secret = api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
+        if not secret.strip() or not model.strip() or timeout_seconds <= 0:
+            raise ValueError("Gemini key, model, and positive timeout are required")
+        self.api_key = secret.strip()
+        self.model_name = model.strip()
+        self.timeout_seconds = timeout_seconds
+        self.transport = transport
+
+    async def generate_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        output_model: type[ModelT],
+        model_name: str | None = None,
+    ) -> ModelT:
+        model = model_name or self.model_name
+        url = f"{self.BASE_URL}/{model}:generateContent"
+        body = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+            },
+        }
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds, transport=self.transport
+            ) as client:
+                response = await client.post(
+                    url,
+                    headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"},
+                    json=body,
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except httpx.TimeoutException:
+            raise StructuredLLMError("Gemini structured generation timed out") from None
+        except httpx.HTTPStatusError as exc:
+            raise StructuredLLMError(
+                f"Gemini structured generation returned HTTP {exc.response.status_code}"
+            ) from None
+        except httpx.RequestError:
+            raise StructuredLLMError("Could not reach the Gemini structured generation provider") from None
+
+        try:
+            content = payload["candidates"][0]["content"]["parts"][0]["text"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("empty structured response")
+            return output_model.model_validate_json(content)
+        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+            raise StructuredLLMError("Gemini returned invalid structured output") from exc

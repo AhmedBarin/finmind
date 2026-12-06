@@ -25,7 +25,7 @@ from app.core.security import jwt_secret_problem
 from app.db.session import engine
 from app.explanation.evidence import NewsToolsEvidenceBackend
 from app.core.llm_provider import chat_endpoints, llm_configured
-from app.explanation.llm import GroqStructuredLLMClient
+from app.explanation.llm import GeminiStructuredLLMClient, GroqStructuredLLMClient
 from app.explanation.router import router as explanation_router
 from app.explanation.service import PreparedExplanationService
 from app.investor.checkpointer import open_postgres_checkpointer
@@ -87,9 +87,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         app.state.orchestrator_checkpointer = checkpointer
         if llm_configured(settings):
+            evidence_backend = NewsToolsEvidenceBackend(get_news_retrieval_tools())
+            followup_llm = (
+                GeminiStructuredLLMClient(
+                    api_key=settings.gemini_api_key,
+                    model=settings.gemini_model,
+                )
+                if settings.gemini_api_key and settings.gemini_api_key.get_secret_value().strip()
+                else None
+            )
+            logger.warning(
+                "Explanation providers: recommendation=%s follow_up=%s",
+                type(followup_llm).__name__ if followup_llm is not None else "Groq/local",
+                type(followup_llm).__name__ if followup_llm is not None else "Groq/local",
+            )
             app.state.explanation_core_service = PreparedExplanationService(
                 llm=GroqStructuredLLMClient.from_settings(settings),
-                evidence_retriever=NewsToolsEvidenceBackend(get_news_retrieval_tools()),
+                recommendation_llm=followup_llm,
+                followup_llm=followup_llm,
+                evidence_retriever=evidence_backend,
                 checkpointer=checkpointer,
             )
         else:

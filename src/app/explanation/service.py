@@ -40,6 +40,8 @@ class PreparedExplanationService:
         self,
         *,
         llm: LLMClient,
+        recommendation_llm: LLMClient | None = None,
+        followup_llm: LLMClient | None = None,
         evidence_retriever: EvidenceRetriever,
         checkpointer: Any = None,
     ) -> None:
@@ -47,6 +49,24 @@ class PreparedExplanationService:
             generator=ExplanationGenerator(llm),
             retriever=NewsEvidenceRetriever(evidence_retriever),
             checkpointer=checkpointer,
+        )
+        self.recommendation_graph = (
+            self.graph
+            if recommendation_llm is None
+            else ExplanationGraph(
+                generator=ExplanationGenerator(recommendation_llm),
+                retriever=NewsEvidenceRetriever(evidence_retriever),
+                checkpointer=checkpointer,
+            )
+        )
+        self.followup_graph = (
+            self.graph
+            if followup_llm is None
+            else ExplanationGraph(
+                generator=ExplanationGenerator(followup_llm),
+                retriever=NewsEvidenceRetriever(evidence_retriever),
+                checkpointer=checkpointer,
+            )
         )
 
     async def explain_recommendation(
@@ -77,7 +97,7 @@ class PreparedExplanationService:
                 ),
             )
         adapted = self._ignore_client_evidence(adapted, bool(request.news_evidence), request.language)
-        return await self.graph.ainvoke(
+        return await self.recommendation_graph.ainvoke(
             adapted=adapted,
             user_id=str(user_id),
             thread_id=request.thread_id,
@@ -146,7 +166,7 @@ class PreparedExplanationService:
                 status=adapted.status,
                 limitations=adapted.limitations,
             )
-        return await self.graph.ainvoke(
+        return await self.followup_graph.ainvoke(
             adapted=adapted,
             user_id=str(user_id),
             thread_id=request.thread_id,
