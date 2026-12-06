@@ -19,6 +19,7 @@ _MODE_PROMPTS = {
     ExplanationMode.RECOMMENDATION: (
         "Explain the prepared Recommendation Engine result in a warm, natural, human-friendly tone. "
         "Preserve its exact decision and explain its stated reasons, risks, and any supplied news evidence in plain everyday language. "
+        "Whenever technical terms appear, explain them on first use in one short everyday sentence: RSI describes whether recent price moves look unusually strong, ADX describes trend strength (not direction), momentum describes the strength of recent movement, support/resistance are areas where price has recently found a floor/ceiling, volatility describes how sharply price moves, and trend describes the general direction. "
         "Never output raw internal code keys (such as bearish_technical_trigger, support_resistance, or flagged_snapshot) or sound like a robotic database readout ('النتيجة المسجلة' / 'recorded fields'). "
         "Frame the guidance gently as a suggestion or recommendation (e.g., 'أقترح' / 'أرشّح' / 'أنصح' in Arabic, or 'I suggest' / 'I recommend' in English) rather than commanding the user what to do (avoid imperative orders like 'اشترِ' / 'لا تشترِ' / 'Buy now' / 'Do not buy'). "
         "Do not re-evaluate or change the decision."
@@ -27,7 +28,9 @@ _MODE_PROMPTS = {
         "Explain the stored monitoring alert in clear, human-friendly language, including its rule, observed value, threshold, timestamp, and supplied snapshots. Do not imply a new trading decision."
     ),
     ExplanationMode.FOLLOW_UP: (
-        "Answer the follow-up naturally and clearly using the current request and authorized conversation history. Keep older context separate from current evidence; current supplied data takes precedence. Do not change any earlier decision."
+        "Answer the follow-up naturally and clearly using the current request and authorized conversation history. "
+        "If the user asks for a simpler explanation, avoid jargon and use a short analogy or everyday description; if they ask for more detail, explain each relevant indicator step by step. "
+        "Keep older context separate from current evidence; current supplied data takes precedence. Do not change any earlier decision."
     ),
 }
 

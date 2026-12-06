@@ -14,9 +14,29 @@ import { useSession } from '../../lib/session';
 import { useFeedback } from './RecCard';
 
 export function ExplainUnavailable({ error }: { error: unknown }) {
-  return error instanceof ApiError && error.status === 503
-    ? <Notice tone="warn"><b>{t('Explanations are off.')}</b> {t('The explanation agent isn’t configured on the server. The decision above doesn’t depend on it.')}</Notice>
-    : <Notice tone="warn">{error instanceof Error ? error.message : t('Unavailable')}</Notice>;
+  const detail = error instanceof Error ? error.message : '';
+  const notConfigured = error instanceof ApiError && error.status === 503 && /not configured/i.test(detail);
+  const arLocale = currentLocale() === 'ar';
+  return <Notice tone="warn"><b>{arLocale ? (notConfigured ? 'خدمة الشرح غير متاحة.' : 'تعذر إنشاء الشرح.') : (notConfigured ? 'Explanation service unavailable.' : 'Explanation could not be generated.')}</b>{' '}
+    {arLocale ? (notConfigured ? 'نموذج الشرح غير مُعدّ، لكن التوصية أعلاه ما زالت متاحة.' : 'التوصية أعلاه ما زالت متاحة؛ حاول مرة أخرى لاحقاً.') : (notConfigured ? 'The explanation model is not configured. The recommendation above is still valid.' : 'The recommendation above is still available; try again later.')}</Notice>;
+}
+
+function ExplanationStatus({ x }: { x: Explanation }) {
+  if (x.status !== 'unavailable' && !x.failure_reason) return null;
+  const arLocale = currentLocale() === 'ar';
+  const labels: Record<string, string> = arLocale ? {
+    llm_not_configured: 'نموذج الشرح غير مُعدّ.',
+    model_request_failed: 'تعذر الوصول إلى نموذج الشرح.',
+    invalid_structured_response: 'أعاد نموذج الشرح استجابة غير صالحة.',
+    ungrounded_explanation: 'تعذر ربط الشرح بالبيانات المسجلة.',
+  } : {
+    llm_not_configured: 'Explanation model is not configured.',
+    model_request_failed: 'The explanation model request failed.',
+    invalid_structured_response: 'The explanation model returned an invalid response.',
+    ungrounded_explanation: 'The generated explanation could not be grounded in the recorded data.',
+  };
+  return <Notice tone="warn"><b>{labels[x.failure_reason ?? ''] ?? (arLocale ? 'الشرح غير متاح.' : 'Explanation unavailable.')}</b>{' '}
+    {arLocale ? 'يظهر أدناه شرح حتمي من النتيجة المسجلة، ولم يتغير قرار التوصية.' : 'A deterministic explanation from the recorded result is shown below. The recommendation itself was not changed.'}</Notice>;
 }
 
 export function RecDetail() {
@@ -56,7 +76,7 @@ export function RecDetail() {
 
   return (
     <>
-      <PageHead back={['/recommendations', t('Recommendations')]} eyebrow={t('{sector} · data {date} · record {id}', { sector: s?.sector ? sectorName(s.sector) : 'EGX', date: fdy(r.trading_date), id: ev!.recommendation_id.slice(0, 8) })}
+      <PageHead back={['/recommendations', t('Recommendations')]} eyebrow={`${s?.sector ? sectorName(s.sector) : 'EGX'} · data ${fdy(r.trading_date)}`}
         title={companyName(s) || sym} hero lead={has ? t('Why FinMind reached this result, with every input it used.') : t('Why this stock has no recommendation today.')}
         actions={<>
           <Link className="btn" to={`/markets/${sym}`}>{t('Stock page')}</Link>
@@ -95,13 +115,11 @@ export function RecDetail() {
             <section className="plain"><div className="cardhead"><div><h2 className="h2">{t('What would change it')}</h2><p className="meta">{t('From the engine’s rules')}</p></div></div>
               <ul className="why">{r.what_would_change_it!.map((w) => <li key={w}>{tx(w)}</li>)}</ul></section>
           )}
-          <section className="plain"><div className="cardhead"><div><h2 className="h2">{t('Inputs and versions')}</h2><p className="meta">{t('Everything needed to reproduce this result')}</p></div></div>
+          <section className="plain"><div className="cardhead"><div><h2 className="h2">Data used</h2><p className="meta">The main data behind this result</p></div></div>
             <dl className="kv">
-              <div><dt>{t('Profile')}</dt><dd>v{profile!.profile_version} · {RISK[profile!.risk_profile]}</dd></div>
-              <div><dt>{t('Snapshot')}</dt><dd>{r.snapshot_id ? r.snapshot_id.slice(0, 8) : t('None valid')}</dd></div>
+              <div><dt>{t('Risk profile')}</dt><dd>{RISK[profile!.risk_profile]}</dd></div>
               <div><dt>{t('Data as of')}</dt><dd>{fdy(r.data_quality.last_price_date)}</dd></div>
               <div><dt>{t('Data status')}</dt><dd>{enumText(r.data_quality.price_status)}</dd></div>
-              <div><dt>{t('Configuration')}</dt><dd>{r.config_version}</dd></div>
               <div><dt>Close · RSI · ADX</dt><dd>{f2(ind.close)} · {f1(ind.rsi14)} · {f1(ind.adx14)}</dd></div>
             </dl></section>
         </div>
@@ -109,7 +127,7 @@ export function RecDetail() {
       <section className="plain"><div className="grid g-side" style={{ alignItems: 'start' }}>
         <div className="stack">
           <div className="row between"><h2 className="h2">{t('Explanation')}</h2><span className="pill acc">{t('Explanation agent')}</span></div>
-          {explanation.isPending ? <Skeleton height={90} /> : explanation.error ? <ExplainUnavailable error={explanation.error} /> : <ExplanationText x={explanation.data!} />}
+          {explanation.isPending ? <Skeleton height={90} /> : explanation.error ? <ExplainUnavailable error={explanation.error} /> : <><ExplanationStatus x={explanation.data!} /><ExplanationText x={explanation.data!} /></>}
         </div>
         {fresh ? <FollowUps ev={ev!} thread={thread} /> : <Skeleton height={160} />}
       </div></section>
@@ -158,7 +176,7 @@ export function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
         {log.map((m, i) => (
           <div key={i} style={{ display: 'contents' }}>
             <div className="msg me">{m.q}</div>
-            {m.a && <div className={ar(m.a.explanation || m.a.summary, 'msg')}>{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
+            {m.a && <div className={ar(m.a.explanation || m.a.summary, 'msg')}>{m.a.status === 'unavailable' && <b>{currentLocale() === 'ar' ? 'شرح حتمي: ' : 'Fallback explanation: '}</b>}{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
             {m.err !== undefined && <div className="msg">{m.err instanceof ApiError && m.err.status === 503 ? t('Follow-ups need the explanation agent, which isn’t configured on this server.') : m.err instanceof Error ? m.err.message : t('Failed')}</div>}
           </div>
         ))}

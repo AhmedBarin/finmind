@@ -44,6 +44,8 @@ class ExplanationDraft(BaseModel):
     limitations: list[str] = Field(default_factory=list, max_length=MAX_DRAFT_LIMITATIONS)
     disclaimer: str = Field(min_length=1, max_length=1000)
     decision: RecommendationDecision | None = None
+    # Set only by the server's deterministic fallback; never trusted from the model.
+    failure_reason: str | None = None
 
 
 class ExplanationGenerator:
@@ -104,4 +106,6 @@ class ExplanationGenerator:
         )
         # The disclaimer is system-owned (the response always carries the fixed
         # text), so a model that paraphrases it must not fail validation.
-        return draft.model_copy(update={"disclaimer": required_disclaimer(language)})
+        return draft.model_copy(
+            update={"disclaimer": required_disclaimer(language), "failure_reason": None}
+        )

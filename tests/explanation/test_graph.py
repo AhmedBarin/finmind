@@ -8,6 +8,7 @@ from app.explanation.adapters import adapt_follow_up, adapt_recommendation
 from app.explanation.evidence import NewsEvidenceRetriever
 from app.explanation.generator import ExplanationDraft, ExplanationGenerator
 from app.explanation.graph import ExplanationGraph
+from app.explanation.llm import StructuredLLMError
 from app.explanation.schemas import (
     DataAvailability,
     EvidenceItem,
@@ -34,6 +35,11 @@ class FakeLLM:
         self.calls.append(kwargs)
         output = self.outputs.pop(0)
         return output
+
+
+class FailingLLM:
+    async def generate_structured(self, **kwargs):
+        raise StructuredLLMError("provider request failed")
 
 
 class FakeEvidenceRetriever:
@@ -131,8 +137,47 @@ async def test_graph_uses_safe_fallback_after_second_invalid_citation():
 
     assert response.decision is RecommendationDecision.WATCH
     assert response.citations == []
-    assert "تعذر إنشاء شرح موثوق" in response.explanation
+    assert response.failure_reason == "ungrounded_explanation"
+    assert "حتمي" in response.explanation
     assert len(llm.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_fallback_is_deterministic_and_reports_model_failure_without_changing_decision():
+    graph = _graph(FailingLLM())
+    response = await graph.ainvoke(
+        adapted=adapt_recommendation(_recommendation_request()),
+        user_id="user-1",
+        thread_id="model-failure-thread",
+        expected_decision=RecommendationDecision.WATCH,
+    )
+
+    assert response.status == "unavailable"
+    assert response.failure_reason == "model_request_failed"
+    assert response.decision is RecommendationDecision.WATCH
+    assert "حتمي" in response.explanation
+
+
+@pytest.mark.asyncio
+async def test_fallback_never_exposes_internal_rule_keys():
+    request = _recommendation_request().model_copy(
+        update={
+            "recommendation": _recommendation_request().recommendation.model_copy(
+                update={"reasons": ["bearish_technical_trigger", "support_resistance"]}
+            )
+        }
+    )
+    response = await _graph(FailingLLM()).ainvoke(
+        adapted=adapt_recommendation(request),
+        user_id="user-1",
+        thread_id="safe-reason-thread",
+        expected_decision=RecommendationDecision.WATCH,
+    )
+
+    text = f"{response.explanation} {' '.join(response.facts)}"
+    assert "bearish_technical_trigger" not in text
+    assert "support_resistance" not in text
+    assert "إشارة فنية ضعيفة" in text
 
 
 @pytest.mark.asyncio

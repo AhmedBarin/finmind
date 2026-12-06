@@ -14,6 +14,7 @@ from app.explanation.adapters import AdaptedInput
 from app.explanation.context_builder import ContextBuilder, ExplanationContext
 from app.explanation.evidence import NewsEvidenceRetriever, build_evidence_query
 from app.explanation.generator import ExplanationDraft, ExplanationGenerator
+from app.explanation.llm import StructuredLLMError
 from app.explanation.memory import MAX_MEMORY_TURNS, memory_entry, merge_memory
 from app.explanation.schemas import (
     DataAvailability,
@@ -21,6 +22,7 @@ from app.explanation.schemas import (
     ExplanationLanguage,
     ExplanationMode,
     ExplanationResponse,
+    ExplanationFailureReason,
 )
 from app.explanation.validator import validate_prepared_explanation_draft
 from app.recommendation.schemas import RecommendationDecision
@@ -143,14 +145,116 @@ def _fallback_draft(
     language = ExplanationLanguage(
         adapted.payload.get("language", ExplanationLanguage.ARABIC.value)
     )
+    failure_reason = _failure_reason(reason)
+    recommendation = adapted.payload.get("recommendation", {})
+    raw_reasons = [
+        str(item).strip()
+        for item in [
+            *recommendation.get("reasons", []),
+            *recommendation.get("watch_reasons", []),
+        ]
+        if item
+    ]
+    reason_labels = {
+        "trend": ("الاتجاه", "trend"),
+        "volatility": ("التذبذب", "volatility"),
+        "momentum": ("الزخم", "momentum"),
+        "volume": ("حجم التداول", "trading volume"),
+        "support_resistance": ("الدعم والمقاومة", "support and resistance"),
+        "bearish_technical_trigger": ("إشارة فنية ضعيفة", "a weak technical signal"),
+        "bullish_technical_trigger": ("إشارة فنية قوية", "a strong technical signal"),
+        "flagged_snapshot": ("جودة بيانات اللقطة الفنية", "technical data quality"),
+        "insufficient_history": ("تاريخ بيانات غير كافٍ", "limited data history"),
+        "risk_band": ("مستوى المخاطر", "risk level"),
+        "liquidity": ("السيولة", "liquidity"),
+        "data_quality": ("جودة البيانات", "data quality"),
+    }
+    reasons = []
+    for item in raw_reasons:
+        key = item.casefold().replace(" ", "_")
+        # Never expose internal rule keys to end users. Unknown keys are
+        # intentionally reduced to a safe generic description.
+        label = reason_labels.get(
+            key,
+            ("قاعدة فنية مسجلة", "a recorded technical rule"),
+        )
+        localized = label[0] if language is ExplanationLanguage.ARABIC else label[1]
+        if localized not in reasons:
+            reasons.append(localized)
+    reasons = reasons[:3]
+    reason_meanings = {
+        "الاتجاه": "الاتجاه يصف المسار العام للسعر خلال الفترة الأخيرة.",
+        "التذبذب": "التذبذب يصف مدى سرعة واتساع تحرك السعر؛ ارتفاعه يعني حركة أكثر حدة.",
+        "الزخم": "الزخم يصف قوة الحركة الأخيرة، وليس ضمان استمرارها.",
+        "حجم التداول": "حجم التداول يوضح مدى نشاط التداول والسيولة حول السهم.",
+        "الدعم والمقاومة": "الدعم منطقة قد يجد فيها السعر أرضية، والمقاومة منطقة قد يواجه عندها سقفًا.",
+        "جودة البيانات": "جودة البيانات توضح إن كانت المدخلات كافية وحديثة للاعتماد عليها.",
+        "trend": "Trend describes the recent general direction of price.",
+        "volatility": "Volatility describes how sharply and widely the price moves.",
+        "momentum": "Momentum describes the strength of the recent move, not a guarantee it will continue.",
+        "trading volume": "Trading volume describes activity and liquidity around the stock.",
+        "support and resistance": "Support is a possible price floor; resistance is a possible price ceiling.",
+        "data quality": "Data quality indicates whether the inputs are complete and recent enough to use.",
+    }
+    indicators = recommendation.get("indicators", {})
+    indicator_labels = {
+        "close": "الإغلاق" if language is ExplanationLanguage.ARABIC else "Close",
+        "rsi14": "RSI" if language is ExplanationLanguage.ENGLISH else "RSI",
+        "adx14": "ADX" if language is ExplanationLanguage.ENGLISH else "ADX",
+    }
+    indicator_meanings = {
+        "close": (
+            "يعكس آخر سعر مسجل" if language is ExplanationLanguage.ARABIC
+            else "the latest recorded price"
+        ),
+        "rsi14": (
+            "يقارن قوة التحركات الصاعدة والهابطة مؤخرًا" if language is ExplanationLanguage.ARABIC
+            else "compares the recent strength of upward and downward moves"
+        ),
+        "adx14": (
+            "يقيس قوة الاتجاه، وليس كونه صاعدًا أو هابطًا" if language is ExplanationLanguage.ARABIC
+            else "measures trend strength, not whether the trend is up or down"
+        ),
+    }
+    explanation_facts = [reason_meanings[item] for item in reasons if item in reason_meanings]
+    indicator_facts = [
+        (
+            f"{indicator_labels[key]}: {indicators[key]} — {indicator_meanings[key]}"
+        )
+        for key in ("close", "rsi14", "adx14")
+        if indicators.get(key) is not None
+    ]
+    reason_text = (
+        "، ".join(reasons) or "حالة البيانات والبوابات المسجلة"
+        if language is ExplanationLanguage.ARABIC
+        else "; ".join(reasons) or "the recorded gates and data status"
+    )
+    failure_labels = {
+        "model_request_failed": (
+            "تعذر الوصول إلى نموذج الشرح" if language is ExplanationLanguage.ARABIC
+            else "the explanation model request failed"
+        ),
+        "invalid_structured_response": (
+            "أعاد نموذج الشرح استجابة غير صالحة" if language is ExplanationLanguage.ARABIC
+            else "the explanation model returned an invalid response"
+        ),
+        "ungrounded_explanation": (
+            "تعذر ربط الشرح بالبيانات المسجلة" if language is ExplanationLanguage.ARABIC
+            else "the generated explanation could not be grounded in the recorded data"
+        ),
+    }
+    failure_text = failure_labels[failure_reason]
     if language is ExplanationLanguage.ARABIC:
         summary = (
             f"القرار المسجل: {expected_decision.value}."
             if expected_decision is not None
             else "تعذر إعداد شرح موثوق من السياق المتاح."
         )
-        explanation = "تعذر إنشاء شرح موثوق الآن؛ راجع البيانات والقيود المسجلة قبل استخدامها."
-        limitation = "تعذر التحقق من الشرح المولّد؛ أُعيدت صياغة آمنة دون إضافة أرقام أو استنتاجات."
+        explanation = (
+            f"{failure_text}؛ لذلك أُعيد شرح حتمي من السجل: "
+            f"القرار {expected_decision.value if expected_decision else 'المسجل'} بسبب {reason_text}."
+        )
+        limitation = "هذا شرح حتمي من البيانات المسجلة؛ لم يضف استنتاجات أو توصية جديدة."
         disclaimer = "هذا الشرح لأغراض المعلومات ودعم القرار فقط، وليس نصيحة مالية أو ضماناً للأرباح."
     else:
         summary = (
@@ -158,19 +262,41 @@ def _fallback_draft(
             if expected_decision is not None
             else "A reliable explanation could not be prepared from the available context."
         )
-        explanation = "A reliable explanation could not be generated. Review the recorded data and limitations before using it."
-        limitation = "Generated text could not be validated; a safe response was used without adding numbers or conclusions."
+        explanation = (
+            f"The explanation model was unavailable because {failure_text}, so this is a deterministic reading "
+            f"of the recorded result: decision {expected_decision.value if expected_decision else 'as recorded'} "
+            f"based on {reason_text}."
+        )
+        limitation = "This deterministic fallback uses only recorded gates and indicators; it does not add a new recommendation."
         disclaimer = "This explanation is for information and decision support only; it is not financial advice or a guarantee of profit."
     logger.warning("Explanation fallback used mode=%s reason=%s", adapted.mode.value, reason)
     return ExplanationDraft(
         summary=summary,
         explanation=explanation,
-        facts=[],
+        facts=[*explanation_facts, *indicator_facts],
         citation_ids=[],
         limitations=[limitation],
         disclaimer=disclaimer,
         decision=expected_decision,
+        failure_reason=failure_reason,
     )
+
+
+def _failure_reason(reason: str) -> ExplanationFailureReason:
+    errors = set(reason.split(","))
+    if "invalid_structured_response" in errors or "invalid_draft_schema" in errors:
+        return "invalid_structured_response"
+    if "model_request_failed" in errors or "generation_failed" in errors:
+        return "model_request_failed"
+    return "ungrounded_explanation"
+
+
+def _generation_failure(exc: Exception) -> str:
+    if isinstance(exc, ValidationError):
+        return "invalid_structured_response"
+    if isinstance(exc, StructuredLLMError) and "invalid structured output" in str(exc).lower():
+        return "invalid_structured_response"
+    return "model_request_failed"
 
 
 class ExplanationGraph:
@@ -260,12 +386,14 @@ class ExplanationGraph:
                     "Explanation generation failed mode=%s error=%s: %s",
                     adapted.mode.value, type(exc).__name__, exc,
                 )
-                return {"draft": {}, "validation_errors": ["generation_failed"]}
+                return {"draft": {}, "validation_errors": [_generation_failure(exc)]}
 
         async def validate(state: ExplanationState) -> dict[str, Any]:
-            if not state.get("draft") and state.get("validation_errors") == ["generation_failed"]:
+            if not state.get("draft") and state.get("validation_errors") in (
+                ["model_request_failed"], ["invalid_structured_response"]
+            ):
                 # Keep the real reason instead of reporting an empty draft's schema.
-                return {"validation_errors": ["generation_failed"]}
+                return {"validation_errors": list(state.get("validation_errors", []))}
             try:
                 draft = ExplanationDraft.model_validate(state.get("draft", {}))
             except ValidationError:
@@ -326,8 +454,10 @@ class ExplanationGraph:
                     else "The source marked its data as stale; treat this explanation with caution."
                 )
             limitations = list(dict.fromkeys(limitations))[:20]
+            failure_reason = draft.failure_reason
             response = ExplanationResponse(
-                status=_response_status(adapted, evidence),
+                status=("unavailable" if failure_reason else _response_status(adapted, evidence)),
+                failure_reason=failure_reason,
                 explanation_type=adapted.mode.value,
                 ticker=adapted.ticker,
                 decision=expected,
@@ -365,7 +495,13 @@ class ExplanationGraph:
             }
 
         def after_validation(state: ExplanationState) -> str:
-            return "finalize" if not state.get("validation_errors") else "retry"
+            errors = state.get("validation_errors", [])
+            # A provider/network failure (including rate limiting) will not be
+            # fixed by immediately sending the same request again. Fall back
+            # once and preserve the recorded recommendation.
+            if "model_request_failed" in errors:
+                return "fallback"
+            return "finalize" if not errors else "retry"
 
         def after_retry(state: ExplanationState) -> str:
             return "fallback" if state.get("validation_errors") else "finalize"
@@ -390,7 +526,8 @@ class ExplanationGraph:
             {"validate": "validate", "validate_retry": "validate_retry"},
         )
         workflow.add_conditional_edges(
-            "validate", after_validation, {"finalize": "finalize", "retry": "retry"}
+            "validate", after_validation,
+            {"finalize": "finalize", "retry": "retry", "fallback": "fallback"},
         )
         workflow.add_edge("retry", "generate")
         # Route the retry pass through its own validator before choosing fallback.

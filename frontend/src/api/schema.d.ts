@@ -1245,6 +1245,8 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "partial" | "not_found" | "unavailable";
+              /** Server-owned reason when a deterministic fallback was used. */
+              failure_reason?: "llm_not_configured" | "model_request_failed" | "invalid_structured_response" | "ungrounded_explanation" | null;
             /**
              * Explanation Type
              * @enum {string}
