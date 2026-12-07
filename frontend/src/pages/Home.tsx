@@ -4,7 +4,7 @@ import { api } from '../api/endpoints';
 import { useAlerts, useEvaluations, useMarket, useRules } from '../api/hooks';
 import { Chart, RangeButtons, RangeChange, useChartRange } from '../components/Chart';
 import { usePageMeta } from '../components/Layout';
-import { CountUp, Empty, ErrorBox, Icon, PageHead, PageSkeleton } from '../components/ui';
+import { CountUp, Empty, ErrorBox, Icon, MarketStatusBadge, PageHead, PageSkeleton } from '../components/ui';
 import { alertReason, HAS_RESULT, RISK } from '../lib/domain';
 import { f2, fdt, fdy, symbolOf } from '../lib/format';
 import { firstName, useSession } from '../lib/session';
@@ -49,7 +49,7 @@ export function Home() {
     <>
       <PageHead eyebrow={t('{today} · data as of {date}', { today, date: fdy(m.as_of) })} title={greet}
         lead={profile ? t('Here is where your universe stands after the latest close.') : t('Finish setting up to see recommendations made for you.')}
-        actions={<Link className="btn" to="/assistant"><Icon name="asst" />{t('Ask FinMind')}</Link>} />
+        actions={<><MarketStatusBadge status={m.market_status} /><Link className="btn" to="/assistant"><Icon name="asst" />{t('Ask FinMind')}</Link></>} />
       {!profile && (
         <section className="card ink" style={{ padding: 40 }}>
           <div className="stack">

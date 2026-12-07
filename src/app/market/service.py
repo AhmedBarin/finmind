@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+import logging
+import os
+from time import monotonic
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +17,10 @@ from app.market.schemas import (
     MarketIndexRead,
     MarketOverviewRead,
     MarketSnapshotSummary,
+    MarketStatusRead,
     MarketStockRead,
 )
+from app.market_data.daily_providers import EgxBffClient
 from app.market_data.models import StockPrice
 from app.technical_analysis.config import EGX30_TICKERS, EGX30_UNIVERSE_VERSION
 from app.technical_analysis.models import TechnicalSnapshot
@@ -26,8 +31,43 @@ INDEX_BASE = 100.0
 INDEX_LABEL = "FinMind EGX30 universe, equal-weight (base 100)"
 # Calendar days of prices to read: comfortably more than INDEX_SESSIONS sessions.
 _PRICE_LOOKBACK_DAYS = 420
+_MARKET_STATUS_TTL_SECONDS = 60.0
+
+logger = logging.getLogger(__name__)
+_market_status_cache: tuple[float, MarketStatusRead] | None = None
 
 PricePoint = tuple[date, float]
+
+
+async def get_egx_market_status(*, force_refresh: bool = False) -> MarketStatusRead | None:
+    """Return cached live EGX market status (Open/Closed), or None when unavailable."""
+    global _market_status_cache
+
+    if os.environ.get("PYTEST_CURRENT_TEST") and not force_refresh:
+        return None
+
+    now = monotonic()
+    if (
+        not force_refresh
+        and _market_status_cache is not None
+        and now - _market_status_cache[0] < _MARKET_STATUS_TTL_SECONDS
+    ):
+        return _market_status_cache[1]
+
+    try:
+        snapshot = await EgxBffClient(timeout_seconds=4.0).fetch_market_status()
+        status = MarketStatusRead(
+            status=snapshot.status,
+            status_ar=snapshot.status_ar,
+            status_date=snapshot.status_date,
+            is_open=snapshot.is_open,
+            source=snapshot.source,
+        )
+        _market_status_cache = (now, status)
+        return status
+    except Exception as exc:
+        logger.warning("Failed to fetch live EGX market status: %s", exc)
+        return _market_status_cache[1] if _market_status_cache is not None else None
 
 
 def symbol_for(ticker: str) -> str:
@@ -210,6 +250,7 @@ async def build_market_overview(
         )
 
     index_dates, index_values = equal_weight_index(closes)
+    market_status = await get_egx_market_status()
     return MarketOverviewRead(
         as_of=newest,
         universe="EGX30",
@@ -219,4 +260,5 @@ async def build_market_overview(
         index=MarketIndexRead(
             label=INDEX_LABEL, base=INDEX_BASE, dates=index_dates, values=index_values
         ),
+        market_status=market_status,
     )

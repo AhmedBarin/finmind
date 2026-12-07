@@ -4325,6 +4325,23 @@
             "title": "Status",
             "default": "ok"
           },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "llm_not_configured",
+                  "model_request_failed",
+                  "invalid_structured_response",
+                  "ungrounded_explanation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
           "explanation_type": {
             "type": "string",
             "enum": [
@@ -4415,6 +4432,7 @@
         "required": [
           "schema_version",
           "status",
+          "failure_reason",
           "explanation_type",
           "ticker",
           "decision",
@@ -5033,6 +5051,16 @@
           },
           "index": {
             "$ref": "#/components/schemas/MarketIndexRead"
+          },
+          "market_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketStatusRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -5042,7 +5070,8 @@
           "universe_version",
           "count",
           "stocks",
-          "index"
+          "index",
+          "market_status"
         ],
         "title": "MarketOverviewRead"
       },
@@ -5143,6 +5172,56 @@
         ],
         "title": "MarketSnapshotSummary",
         "description": "The newest stored technical snapshot for a ticker, whatever its status."
+      },
+      "MarketStatusRead": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "status_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Ar"
+          },
+          "status_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Date"
+          },
+          "is_open": {
+            "type": "boolean",
+            "title": "Is Open"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "egx_bff"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "status_ar",
+          "status_date",
+          "is_open",
+          "source"
+        ],
+        "title": "MarketStatusRead",
+        "description": "Live EGX trading session state from Official EGX BFF."
       },
       "MarketStockRead": {
         "properties": {

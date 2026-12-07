@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useEvaluations, useMarket } from '../../api/hooks';
 import type { MarketStock } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
-import { CountUp, DecisionPill, Empty, ErrorBox, PageHead, PageSkeleton, Spark } from '../../components/ui';
+import { CountUp, DecisionPill, Empty, ErrorBox, MarketStatusBadge, PageHead, PageSkeleton, Spark } from '../../components/ui';
 import { useTransitionNavigate } from '../../lib/motion';
 import { companyName, isFresh, sectorName } from '../../lib/domain';
 import { t } from '../../lib/i18n';
@@ -30,7 +30,8 @@ export function Markets() {
 
   return (
     <>
-      <PageHead eyebrow={t('EGX30 universe · close {date}', { date: fdy(m!.as_of) })} title={t('Markets')} lead={t('The stocks FinMind tracks, with the freshness of each one’s data and today’s result for your profile.')} />
+      <PageHead eyebrow={t('EGX30 universe · close {date}', { date: fdy(m!.as_of) })} title={t('Markets')} lead={t('The stocks FinMind tracks, with the freshness of each one’s data and today’s result for your profile.')}
+        actions={<MarketStatusBadge status={m!.market_status} />} />
       <div className="stats">
         <div><div className="row between"><span className="lbl">{t('Universe index')}</span><span className={`delta ${dcls(ich)}`}>{pct(ich)}</span></div><div className="big" style={{ margin: '12px 0 10px' }}><CountUp value={idx[idx.length - 1]} format={f2} /></div><Spark data={idx.slice(-40)} tone={dcls(ich)} height={44} /></div>
         <div><div className="lbl">{t('Advancers · decliners')}</div><div className="big" style={{ margin: '12px 0 10px' }}><CountUp value={adv} /><small>{t('up')}</small> <CountUp value={dec} /><small>{t('down')}</small></div><div className="meta">{t('On the last session, of {n} tickers', { n: m!.count })}</div></div>

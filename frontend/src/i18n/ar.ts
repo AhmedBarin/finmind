@@ -954,6 +954,8 @@ export const ar = {
   "The prior context has an invalid data date.": "تاريخ البيانات في السياق السابق غير صالح.",
   "No alerts found for your account yet.": "لا توجد تنبيهات في حسابك بعد.",
   "That alert was not found in your account.": "هذا التنبيه غير موجود في حسابك.",
+  "EGX Open": "البورصة مفتوحة",
+  "EGX Closed": "البورصة مغلقة",
 } satisfies Record<string, string | PluralForms>;
 
 export type ArKey = keyof typeof ar;

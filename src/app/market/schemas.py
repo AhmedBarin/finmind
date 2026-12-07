@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+
+class MarketStatusRead(BaseModel):
+    """Live EGX trading session state from Official EGX BFF."""
+
+    status: str
+    status_ar: str | None = None
+    status_date: datetime | None = None
+    is_open: bool
+    source: str = "egx_bff"
 
 
 class MarketSnapshotSummary(BaseModel):
@@ -61,3 +71,4 @@ class MarketOverviewRead(BaseModel):
     count: int
     stocks: list[MarketStockRead]
     index: MarketIndexRead
+    market_status: MarketStatusRead | None = None

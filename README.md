@@ -90,13 +90,16 @@ Rows are stored with `source='demo-synthetic'`. The script refuses to run if
 real price rows exist. JUFO is left stale on purpose to show stale-data
 handling.
 
-The backend refreshes EGX30 prices daily at 15:30 Cairo time while it is
-running. Yahoo Finance is tried first and EODHD is the fallback. VLMR.CA is not
-available from Yahoo Finance; its EODHD fallback requires a valid
-`EODHD_API_TOKEN` in `.env`. If a ticker has no saved prices, the shared scraper
-loads its full available history; later runs use the recent daily window.
-Monitoring rules are evaluated an hour later, at 16:30 Cairo time
-(Sunday–Thursday), so alerts use that day's prices.
+The backend refreshes EGX30 prices Sunday–Thursday at 15:45 Cairo time while
+it is running. Today's close is fetched from TradingView first (with Official
+EGX BFF as immediate fallback), then the last 7 days are checked against Yahoo
+Finance for missing sessions and split/dividend adjustments, and EODHD
+(`EODHD_API_TOKEN` in `.env`) fills any remaining gaps—such as `VLMR.CA` which
+is unavailable on Yahoo. If TradingView, EGX BFF, and EODHD all agree there was
+no session on a weekday, the date is recorded as an auto-detected EGX closure.
+If a ticker has no saved prices, the scraper loads its full available history.
+Monitoring rules are evaluated at 16:30 Cairo time (Sunday–Thursday), so alerts
+use that day's prices.
 
 To manually backfill maximum available history for all EGX30 tickers, run from
 the repository root:
