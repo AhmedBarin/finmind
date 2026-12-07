@@ -1,6 +1,8 @@
 from app.news.sources.base import NewsSourceAdapter
+from app.news.sources.arab_finance import ArabFinanceSource
 from app.news.sources.daily_news import DailyNewsSource
 from app.news.sources.mubasher import MubasherSource
+from app.news.sources.official import EgxDisclosureSource, FraNewsSource
 
 
 class SourceRegistry:
@@ -34,4 +36,7 @@ def create_default_registry() -> SourceRegistry:
     registry = SourceRegistry()
     registry.register(MubasherSource())
     registry.register(DailyNewsSource())
+    registry.register(ArabFinanceSource())
+    registry.register(EgxDisclosureSource())
+    registry.register(FraNewsSource())
     return registry
