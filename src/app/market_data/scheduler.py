@@ -55,7 +55,9 @@ def start_market_data_scheduler(
         args=[session_factory, tuple(tickers)],
         kwargs={
             "fetcher": fetcher
-            or FallbackPriceFetcher(YahooFinanceFetcher(), EodhdFetcher())
+            or FallbackPriceFetcher(
+                YahooFinanceFetcher(), EodhdFetcher(), prefer_latest=True
+            )
         },
     )
     scheduler.start()

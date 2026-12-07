@@ -351,9 +351,16 @@ def _split_ratio(value: object) -> float:
 class FallbackPriceFetcher:
     """Try the primary provider, then the fallback on errors or empty data."""
 
-    def __init__(self, primary: PriceFetcher, fallback: PriceFetcher) -> None:
+    def __init__(
+        self,
+        primary: PriceFetcher,
+        fallback: PriceFetcher,
+        *,
+        prefer_latest: bool = False,
+    ) -> None:
         self._primary = primary
         self._fallback = fallback
+        self._prefer_latest = prefer_latest
 
     async def fetch(
         self,
@@ -373,6 +380,35 @@ class FallbackPriceFetcher:
             )
         else:
             if not primary_result.prices.empty:
+                if not self._prefer_latest:
+                    return primary_result
+
+                # A primary provider can return a non-empty but stale history.
+                # For daily ingestion, compare the latest available date with
+                # the fallback so a delayed Yahoo update does not hide a newer
+                # EODHD session.
+                try:
+                    fallback_result = await self._fallback.fetch(
+                        ticker, period=period
+                    )
+                except Exception:
+                    logger.info(
+                        "Fallback provider unavailable for %s; keeping primary data.",
+                        ticker,
+                    )
+                    return primary_result
+                if fallback_result.prices.empty:
+                    return primary_result
+                primary_latest = primary_result.prices.index.max()
+                fallback_latest = fallback_result.prices.index.max()
+                if fallback_latest > primary_latest:
+                    logger.info(
+                        "Fallback provider is newer for %s (%s > %s); using fallback.",
+                        ticker,
+                        fallback_latest.date(),
+                        primary_latest.date(),
+                    )
+                    return fallback_result
                 return primary_result
             primary_failure = "empty response"
             logger.info(

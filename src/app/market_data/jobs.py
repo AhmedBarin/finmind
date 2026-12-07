@@ -51,7 +51,7 @@ async def run_market_data_job(
         raise ValueError("period must be 'max' for backfill or '1mo' for daily runs")
 
     selected_fetcher = fetcher or FallbackPriceFetcher(
-        YahooFinanceFetcher(), EodhdFetcher()
+        YahooFinanceFetcher(), EodhdFetcher(), prefer_latest=period == "1mo"
     )
     results: list[TickerJobResult] = []
     normalized_tickers = tuple(dict.fromkeys(t.strip().upper() for t in tickers))

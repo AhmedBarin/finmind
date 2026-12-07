@@ -190,5 +190,26 @@ async def test_fallback_fetcher_uses_eodhd_if_yahoo_fails() -> None:
     assert result.source == "eodhd"
 
 
+@pytest.mark.asyncio
+async def test_fallback_fetcher_uses_newer_provider_when_primary_is_stale() -> None:
+    class StaleFetcher:
+        async def fetch(self, _ticker: str, *, period: str) -> FetchedPriceHistory:
+            return FetchedPriceHistory(
+                "COMI.CA", "yahoo_finance", _history(pd.DatetimeIndex(["2026-12-03"]))
+            )
+
+    class NewerFetcher:
+        async def fetch(self, _ticker: str, *, period: str) -> FetchedPriceHistory:
+            return FetchedPriceHistory(
+                "COMI.CA", "eodhd", _history(pd.DatetimeIndex(["2026-12-06"]))
+            )
+
+    result = await FallbackPriceFetcher(
+        StaleFetcher(), NewerFetcher(), prefer_latest=True
+    ).fetch("COMI.CA", period="1mo")
+
+    assert result.source == "eodhd"
+
+
 def test_split_ratio_supports_non_integer_split_ratios() -> None:
     assert _split_ratio("7.000000/2.000000") == 3.5
