@@ -1,6 +1,8 @@
 import hashlib
 import re
 
+from bs4 import BeautifulSoup
+
 
 class NewsProcessor:
     """Cleans article text and prepares searchable fields."""
@@ -11,6 +13,15 @@ class NewsProcessor:
             return None
 
         body = body.replace("\xa0", " ").replace("\r\n", "\n").replace("\r", "\n")
+
+        # Official feeds (especially EGX) return HTML fragments containing
+        # ``<br>``, image and PDF-link markup.  Store readable text rather than
+        # exposing those implementation tags in the feed and search results.
+        if re.search(r"<\s*/?\s*[a-z][^>]*>", body, flags=re.IGNORECASE):
+            soup = BeautifulSoup(body, "html.parser")
+            for node in soup(["script", "style", "img"]):
+                node.decompose()
+            body = soup.get_text("\n")
 
         paragraphs = []
         for paragraph in body.split("\n"):

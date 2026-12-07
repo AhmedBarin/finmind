@@ -20,6 +20,8 @@ class Settings(BaseSettings):
             return "postgresql+asyncpg://" + cleaned[len("postgresql://") :]
         return cleaned
     groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
     explanation_model: str | None = None
     groq_default_model: str = "openai/gpt-oss-120b"
     news_analysis_model: str | None = None

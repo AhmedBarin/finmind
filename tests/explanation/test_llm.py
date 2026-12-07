@@ -7,7 +7,7 @@ import pytest
 from pydantic import BaseModel
 
 from app.core.config import Settings
-from app.explanation.llm import GroqStructuredLLMClient, StructuredLLMError
+from app.explanation.llm import GeminiStructuredLLMClient, GroqStructuredLLMClient, StructuredLLMError
 
 
 class ExampleOutput(BaseModel):
@@ -67,6 +67,36 @@ async def test_groq_structured_client_rejects_invalid_model_output():
             output_model=ExampleOutput,
         )
 
+
+@pytest.mark.asyncio
+async def test_gemini_structured_client_parses_generate_content_response():
+    observed = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        observed["url"] = str(request.url)
+        observed["api_key"] = request.headers["x-goog-api-key"]
+        observed["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": '{"answer":"grounded"}'}]}}]},
+        )
+
+    client = GeminiStructuredLLMClient(
+        api_key="test-key",
+        model="gemini-test",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.generate_structured(
+        system_prompt="trusted instruction",
+        user_prompt="untrusted user data",
+        output_model=ExampleOutput,
+    )
+
+    assert result.answer == "grounded"
+    assert "models/gemini-test:generateContent" in observed["url"]
+    assert "key=test-key" not in observed["url"]
+    assert observed["api_key"] == "test-key"
+    assert observed["body"]["systemInstruction"]["parts"][0]["text"] == "trusted instruction"
 
 def test_groq_client_falls_back_to_default_groq_model():
     config = Settings(

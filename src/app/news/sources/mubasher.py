@@ -1,6 +1,8 @@
 import asyncio
 import json
+import os
 import re
+import sys
 from datetime import datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
@@ -11,6 +13,11 @@ from playwright.async_api import async_playwright
 from app.companies.catalog import EGX_COMPANIES
 from app.news.schemas import FetchedArticle
 from app.news.sources.base import NewsSourceAdapter
+
+if hasattr(sys.stdout, "reconfigure"):
+    # Mubasher titles can contain Arabic punctuation/zero-width characters;
+    # never let a Windows console encoding error abort the scrape.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 
@@ -40,12 +47,14 @@ CONTENT_SELECTORS = (
 class MubasherSource(NewsSourceAdapter):
     source_key = "mubasher"
     name = "Mubasher"
-    base_url = "https://www.mubasher.info"
+    # The current www host returns an automated-request 403. Mubasher's
+    # public legacy host serves the same EGX stock-news pages without login.
+    base_url = os.getenv("MUBASHER_BASE_URL", "https://old.mubasher.info").rstrip("/")
     source_type = "news_provider"
     content_policy = "full_text"
 
-    max_pages = 60
-    article_delay_seconds = 1
+    max_pages = int(os.getenv("MUBASHER_MAX_PAGES", "60"))
+    article_delay_seconds = float(os.getenv("MUBASHER_ARTICLE_DELAY_SECONDS", "1"))
 
     @staticmethod
     def clean_text(value: str | None) -> str:

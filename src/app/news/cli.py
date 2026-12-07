@@ -91,7 +91,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--source",
-        choices=("mubasher", "daily_news_egypt"),
+        choices=("mubasher", "daily_news_egypt", "arab_finance", "egx", "fra"),
         help="Ingest one source only; omit it to run all registered sources.",
     )
     parser.add_argument(
