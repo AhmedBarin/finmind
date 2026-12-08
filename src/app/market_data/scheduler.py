@@ -20,6 +20,8 @@ from app.market_data.jobs import run_daily_market_data_ingestion
 
 logger = logging.getLogger(__name__)
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
+MARKET_DATA_HOUR = 15
+MARKET_DATA_MINUTE = 45
 scheduler = AsyncIOScheduler(timezone=CAIRO_TZ)
 
 
@@ -29,13 +31,10 @@ def start_market_data_scheduler(
     session_factory: async_sessionmaker[AsyncSession] = SessionLocal,
     fetcher: PriceFetcher | None = None,
 ) -> None:
-    """Schedule the daily fetch at 15:15 Cairo time, including holidays.
+    """Schedule the daily fetch on EGX trading days (Sun–Thu) at 15:45 Cairo time.
 
-    Runs 15 minutes before the 15:30 monitoring cycle so daily prices, technical
+    Runs 45 minutes before the 16:30 monitoring cycle so daily prices, technical
     snapshots, and EGX30 liquidity ranks are ready before alerts evaluate.
-    Yahoo returns no new rows on non-trading days; that is treated as a normal
-    empty result by the fetcher. Holiday-specific stale checks remain in the
-    market-data quality calendar.
     """
     if not tickers:
         raise ValueError("at least one ticker is required to start the scheduler")
@@ -45,8 +44,9 @@ def start_market_data_scheduler(
     scheduler.add_job(
         run_daily_market_data_ingestion,
         trigger="cron",
-        hour=15,
-        minute=15,
+        day_of_week="sun,mon,tue,wed,thu",
+        hour=MARKET_DATA_HOUR,
+        minute=MARKET_DATA_MINUTE,
         timezone=CAIRO_TZ,
         id="market_data_daily_ingestion",
         replace_existing=True,
@@ -61,7 +61,7 @@ def start_market_data_scheduler(
         },
     )
     scheduler.start()
-    logger.info("Market-data ingestion scheduled daily at 15:15 Cairo time.")
+    logger.info("Market-data ingestion scheduled Sun-Thu at 15:45 Cairo time.")
 
 
 def stop_market_data_scheduler() -> None:

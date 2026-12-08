@@ -25,6 +25,7 @@ export const useSession = () => {
   if (!s) throw new Error('useSession must be used inside <SessionProvider>');
   return s;
 };
+export const useOptionalUserId = () => useContext(Ctx)?.user?.id ?? 'anon';
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();

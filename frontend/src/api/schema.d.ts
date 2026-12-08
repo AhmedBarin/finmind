@@ -1245,8 +1245,8 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "partial" | "not_found" | "unavailable";
-              /** Server-owned reason when a deterministic fallback was used. */
-              failure_reason?: "llm_not_configured" | "model_request_failed" | "invalid_structured_response" | "ungrounded_explanation" | null;
+            /** Failure Reason */
+            failure_reason: ("llm_not_configured" | "model_request_failed" | "invalid_structured_response" | "ungrounded_explanation") | null;
             /**
              * Explanation Type
              * @enum {string}
@@ -1520,6 +1520,10 @@ export interface components {
             dates: string[];
             /** Values */
             values: number[];
+            /** Is Official */
+            is_official?: boolean;
+            /** Source */
+            source?: string;
         };
         /** MarketOverviewRead */
         MarketOverviewRead: {
@@ -1534,6 +1538,7 @@ export interface components {
             /** Stocks */
             stocks: components["schemas"]["MarketStockRead"][];
             index: components["schemas"]["MarketIndexRead"];
+            market_status: components["schemas"]["MarketStatusRead"] | null;
         };
         /**
          * MarketSnapshotSummary
@@ -1564,6 +1569,25 @@ export interface components {
             liquidity_rank_pct: number | null;
             /** Atr Percentile */
             atr_percentile: number | null;
+        };
+        /**
+         * MarketStatusRead
+         * @description Live EGX trading session state from Official EGX BFF.
+         */
+        MarketStatusRead: {
+            /** Status */
+            status: string;
+            /** Status Ar */
+            status_ar: string | null;
+            /** Status Date */
+            status_date: string | null;
+            /** Is Open */
+            is_open: boolean;
+            /**
+             * Source
+             * @default egx_bff
+             */
+            source: string;
         };
         /**
          * MarketStockRead

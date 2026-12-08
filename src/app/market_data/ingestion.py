@@ -125,11 +125,16 @@ def _changed_fields(stored: Any, incoming: dict[str, Any]) -> set[str]:
 async def ingest_price_history(
     session: AsyncSession,
     history: FetchedPriceHistory,
+    *,
+    preserve_sources: frozenset[str] = frozenset(),
 ) -> IngestionReport:
     """Insert new dates, skip identical rows, and update changed rows.
 
-    The caller owns transaction commit/rollback. Snapshot recalculation is
-    intentionally left to the ingestion job, which can use changed_dates.
+    When ``preserve_sources`` is given, existing rows whose ``source`` is in
+    that set are left untouched (e.g. keeping Yahoo/EODHD corporate-action
+    adjustments when ingesting unadjusted daily quotes). The caller owns
+    transaction commit/rollback. Snapshot recalculation is intentionally left
+    to the ingestion job, which can use changed_dates.
     """
     ticker = history.ticker.strip().upper()
     if not ticker:
@@ -153,6 +158,8 @@ async def ingest_price_history(
             await upsert_stock_price(session, payload)
             inserted += 1
             changed_dates.append(price_date)
+        elif stored.source in preserve_sources:
+            unchanged += 1
         elif _changed_fields(stored, payload):
             await upsert_stock_price(session, payload)
             updated += 1

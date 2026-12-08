@@ -1,6 +1,15 @@
-from datetime import date
+from datetime import date, datetime
 
-from app.market.service import equal_weight_index, summarize_closes, symbol_for
+import pytest
+
+from app.market import service as market_service
+from app.market.service import (
+    equal_weight_index,
+    get_egx_market_status,
+    summarize_closes,
+    symbol_for,
+)
+from app.market_data.daily_providers import MarketStatusSnapshot
 
 
 def test_symbol_strips_egx_suffix() -> None:
@@ -71,3 +80,73 @@ def test_equal_weight_index_uses_only_the_last_sessions() -> None:
 
 def test_equal_weight_index_empty() -> None:
     assert equal_weight_index({}) == ([], [])
+
+
+@pytest.mark.asyncio
+async def test_get_egx_market_status_caches_and_handles_failures(monkeypatch) -> None:
+    monkeypatch.setattr(market_service, "_market_status_cache", None)
+    calls = 0
+
+    class FakeClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def fetch_market_status(self) -> MarketStatusSnapshot:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return MarketStatusSnapshot(
+                    status="Open",
+                    status_ar="مفتوح",
+                    status_date=datetime(2026, 12, 7, 11, 0),
+                    is_open=True,
+                )
+            raise RuntimeError("EGX unreachable")
+
+    monkeypatch.setattr(market_service, "EgxBffClient", FakeClient)
+
+    first = await get_egx_market_status(force_refresh=True)
+    assert first is not None
+    assert first.is_open is True
+    assert first.status_ar == "مفتوح"
+
+    # Subsequent failure falls back to the cached status rather than crashing.
+    second = await get_egx_market_status(force_refresh=True)
+    assert second is not None
+    assert second.status == "Open"
+
+
+@pytest.mark.asyncio
+async def test_get_official_egx30_index_caches_and_handles_failures(monkeypatch) -> None:
+    monkeypatch.setattr(market_service, "_official_index_cache", None)
+    calls = 0
+
+    class FakeClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def fetch_index_series(
+            self, index_name: str = "CASE30", *, interval: int = 400
+        ) -> list[tuple[date, float]]:
+            nonlocal calls
+            calls += 1
+            assert index_name == "CASE30"
+            assert interval == 400
+            if calls == 1:
+                return [
+                    (date(2026, 12, 6), 50810.82),
+                    (date(2026, 12, 7), 51325.31),
+                ]
+            raise RuntimeError("EGX unreachable")
+
+    monkeypatch.setattr(market_service, "EgxBffClient", FakeClient)
+
+    first = await market_service.get_official_egx30_index(force_refresh=True)
+    assert first == [
+        (date(2026, 12, 6), 50810.82),
+        (date(2026, 12, 7), 51325.31),
+    ]
+
+    # Subsequent failure falls back to cached series rather than crashing.
+    second = await market_service.get_official_egx30_index(force_refresh=True)
+    assert second == first

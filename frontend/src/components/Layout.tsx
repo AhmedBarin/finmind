@@ -11,7 +11,7 @@ import { initials, useSession } from '../lib/session';
 import { useTheme } from '../lib/theme';
 import { useOverlays } from './overlays';
 import { Palette } from './Palette';
-import { Icon, Logo, Wordmark } from './ui';
+import { Icon, Logo, MarketStatusBadge, Wordmark } from './ui';
 import type { IconName } from './icon-paths';
 
 type NavItem = [to: string, label: string, icon: IconName, locked?: boolean];
@@ -21,26 +21,6 @@ const NAV: [string, NavItem[]][] = [
   ['Account', [['/profile', 'Profile', 'user'], ['/interview', 'Interview', 'chat'], ['/preferences', 'Preferences', 'sliders']]],
 ];
 const ADMIN: [string, NavItem[]] = ['Admin', [['/admin', 'Admin', 'admin']]];
-
-function useRail() {
-  const [pin, setPin] = useState<boolean | null>(() => {
-    try { const v = localStorage.getItem('fm-rail'); return v === null ? null : v === '1'; } catch { return null; }
-  });
-  const [wide, setWide] = useState(() => innerWidth >= 1200);
-  useEffect(() => {
-    const on = () => setWide(innerWidth >= 1200);
-    addEventListener('resize', on);
-    return () => removeEventListener('resize', on);
-  }, []);
-  const open = wide && (pin ?? true);
-  const toggle = () => {
-    const next = !open;
-    setPin(next);
-    try { localStorage.setItem('fm-rail', next ? '1' : '0'); } catch { /* ignore */ }
-    setTimeout(() => dispatchEvent(new Event('resize')), 280);
-  };
-  return { open, toggle };
-}
 
 /** Turns in-app link clicks into view transitions where the browser supports
  * them. Preventing the default in the capture phase makes React Router's Link
@@ -91,7 +71,8 @@ export function AppShell() {
   const alerts = useAlerts(!!profile);
   const theme = useTheme();
   const lang = useLocale();
-  const rail = useRail();
+  const [railHover, setRailHover] = useState(false);
+  const railTimer = useRef<number | null>(null);
   const { openDrawer, closeDrawer } = useOverlays();
   const [pal, setPal] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -109,18 +90,35 @@ export function AppShell() {
   useLinkTransitions();
   usePointerGlow();
 
+  const onRailEnter = () => {
+    if (railTimer.current !== null) {
+      window.clearTimeout(railTimer.current);
+      railTimer.current = null;
+    }
+    setRailHover(true);
+  };
+  const onRailLeave = () => {
+    if (railTimer.current !== null) window.clearTimeout(railTimer.current);
+    railTimer.current = window.setTimeout(() => {
+      setRailHover(false);
+      railTimer.current = null;
+    }, 180);
+  };
+  useEffect(() => () => {
+    if (railTimer.current !== null) window.clearTimeout(railTimer.current);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement as HTMLElement | null)?.tagName ?? '');
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal((p) => !p); }
       else if (e.key === 'Escape') { setPal(false); setMenu(false); setSideMenu(null); }
-      else if (e.key === '[' && !typing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); rail.toggle(); }
     };
     const onScroll = () => setScrolled(scrollY > 8);
+    onScroll();
     document.addEventListener('keydown', onKey);
     addEventListener('scroll', onScroll, { passive: true });
     return () => { document.removeEventListener('keydown', onKey); removeEventListener('scroll', onScroll); };
-  }, [rail]);
+  }, []);
   useEffect(() => {
     if (!menu) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -160,15 +158,45 @@ export function AppShell() {
   const m = market.data;
   const fresh = m ? m.stocks.filter((s) => s.sessions_behind === 0).length : 0;
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+  const sideOpen = railHover || !!sideMenu;
 
   return (
     <>
       <div className="ambient" aria-hidden="true" />
-      <div className={`app${rail.open ? ' rail-open' : ''}`} data-shell="app">
-        <aside className={`side${sideMenu ? ' keep' : ''}`} aria-label={t('Main navigation')}>
-          <div className="brand"><Logo /><Wordmark />
-            <button className="iconbtn railpin" onClick={rail.toggle} aria-pressed={rail.open} aria-label={rail.open ? t('Collapse sidebar ([)') : t('Keep sidebar open ([)')}><Icon name="pin" /></button>
+      <div className={`app${sideOpen ? ' rail-open' : ''}`} data-shell="app">
+        <header className={`topbar${scrolled ? ' scrolled' : ''}`}>
+          <div className="topbar-start">
+            <Link to="/" className="topbrand" aria-label="FinMind"><Logo ink size={22} /><Wordmark color="var(--ink)" height={15} /></Link>
+            <span className="topsep" aria-hidden="true" />
+            <div className="crumbs"><Crumbs items={crumbs} /></div>
           </div>
+          <button className="search" onClick={() => setPal(true)} aria-label={t('Search stocks and pages')}>
+            <Icon name="search" /><span>{t('Search stocks, pages, alerts')}</span><kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
+          </button>
+          <div className="topbar-end">
+            <MarketStatusBadge status={m?.market_status} />
+            {m?.as_of && (
+              <span className="datachip" title={t('Latest stored end-of-day close')}>
+                <i className={`dot ${fresh === m.count ? 'pos' : 'warn'}`} />{t('Data {date} · {fresh}/{count} fresh', { date: fd(m.as_of), fresh, count: m.count })}
+              </span>
+            )}
+            <button className="iconbtn" id="theme-btn" onClick={(e) => themeReveal(e.currentTarget, () => flushSync(theme.toggle))} aria-label={t('Switch light or dark mode')}>
+              {theme.dark
+                ? <svg className="i" key="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                : <svg className="i" key="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>}
+            </button>
+            <Link className="iconbtn" to="/alerts" aria-label={t('Alerts')}><Icon name="bell" />{profile && unread > 0 && <span className="badge" key={unread}>{unread}</span>}</Link>
+            <div className="rel" ref={menuRef}>
+              <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label={t('Account menu')} onClick={() => { setSideMenu(null); setMenu((v) => !v); }}>{initials(user)}</button>
+              <div className="menu" hidden={!menu}>{accountItems(() => setMenu(false))}</div>
+            </div>
+          </div>
+        </header>
+        <aside className={`side${sideOpen ? ' open' : ''}${sideMenu ? ' keep' : ''}`} aria-label={t('Main navigation')} onMouseEnter={onRailEnter} onMouseLeave={onRailLeave}>
+          <Link to="/" className="side-brand" aria-label="FinMind">
+            <Logo ink size={22} />
+            <Wordmark color="var(--rail-hi)" height={14} />
+          </Link>
           {groups.map(([g, items]) => (
             <div key={g} style={{ display: 'contents' }}>
               <div className="navlabel">{tx(g)}</div>
@@ -186,32 +214,10 @@ export function AppShell() {
           </div>
         )}
         <div className="main">
-          <header className={`topbar${scrolled ? ' scrolled' : ''}`}>
-            <div className="crumbs"><Crumbs items={crumbs} /></div>
-            <div className="spacer" />
-            <button className="search" onClick={() => setPal(true)} aria-label={t('Search stocks and pages')}>
-              <Icon name="search" /><span>{t('Search stocks, pages, alerts')}</span><kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
-            </button>
-            {m?.as_of && (
-              <span className="datachip" title={t('Latest stored end-of-day close')}>
-                <i className={`dot ${fresh === m.count ? 'pos' : 'warn'}`} />{t('Data {date} · {fresh}/{count} fresh', { date: fd(m.as_of), fresh, count: m.count })}
-              </span>
-            )}
-            <button className="iconbtn" id="theme-btn" onClick={(e) => themeReveal(e.currentTarget, () => flushSync(theme.toggle))} aria-label={t('Switch light or dark mode')}>
-              {theme.dark
-                ? <svg className="i" key="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-                : <svg className="i" key="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>}
-            </button>
-            <Link className="iconbtn" to="/alerts" aria-label={t('Alerts')}><Icon name="bell" />{profile && unread > 0 && <span className="badge" key={unread}>{unread}</span>}</Link>
-            <div className="rel" ref={menuRef}>
-              <button className="avatar" aria-haspopup="true" aria-expanded={menu} aria-label={t('Account menu')} onClick={() => { setSideMenu(null); setMenu((v) => !v); }}>{initials(user)}</button>
-              <div className="menu" hidden={!menu}>{accountItems(() => setMenu(false))}</div>
-            </div>
-          </header>
           <main className="page" tabIndex={-1}><CrumbCtx.Provider value={setCrumbs}><Outlet /></CrumbCtx.Provider></main>
         </div>
         <nav className="bottombar" aria-label={t('Main navigation')}>
-          {([['/', 'Home', 'home'], ['/recommendations', 'Picks', 'recs', true], ['/markets', 'Markets', 'markets', true], ['/alerts', 'Alerts', 'bell', true]] as NavItem[]).map((i) => <NavEntry key={i[0]} item={i} unread={unread} />)}
+          {([['/', 'Home', 'home'], ['/recommendations', 'Picks', 'recs', true], ['/markets', 'Markets', 'markets', true], ['/assistant', 'Assistant', 'asst']] as NavItem[]).map((i) => <NavEntry key={i[0]} item={i} unread={unread} />)}
           <button className="nav" onClick={() => openDrawer(t('Menu'), (
             <div className="stack" style={{ gap: 4 }}>
               {groups.flatMap(([, items]) => items).map(([to, label, icon]) => (

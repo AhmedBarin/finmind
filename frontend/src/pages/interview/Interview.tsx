@@ -61,7 +61,7 @@ export function Interview() {
         </div>
       )}
       <div className="grid g-side">
-        <section className="card solid" style={{ display: 'flex', flexDirection: 'column', gap: 18, height: 'min(680px, calc(100vh - 220px))', minHeight: 520 }}>
+        <section className="card solid chat-panel interview-panel">
           <div className="row between">
             <div className="row">
               <span className="avatar" style={{ background: 'var(--ink)', color: 'var(--bg)', width: 40, height: 40 }}><Logo size={16} /></span>

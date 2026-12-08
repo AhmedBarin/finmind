@@ -13,7 +13,7 @@ import { companyName, confidenceText, enumText, FAMILIES, HAS_RESULT, mainReason
 import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { currentLocale, t, tx } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
-import { watchlist } from '../../lib/storage';
+import { useWatchlist } from '../../lib/storage';
 import { NewsRow } from '../news/articles';
 
 const TABS = ['technicals', 'snapshots', 'news', 'ask'] as const;
@@ -27,8 +27,8 @@ export function Stock() {
   const { toast } = useOverlays();
   const market = useMarket();
   const evals = useEvaluations(true);
-  const watch = useMemo(() => watchlist(user?.id ?? 'anon'), [user?.id]);
-  const [watching, setWatching] = useState(() => watch.has(sym));
+  const watch = useWatchlist(user?.id ?? 'anon');
+  const watching = watch.has(sym);
 
   if (market.isPending) return <PageSkeleton />;
   if (market.error) return <ErrorBox error={market.error} onRetry={() => void market.refetch()} />;
@@ -41,7 +41,7 @@ export function Stock() {
     <>
       <PageHead back={['/markets', t('Markets')]} eyebrow={`${s.sector ? sectorName(s.sector) : 'EGX'} · EGX · ${sym}`} title={companyName(s) || sym} hero
         actions={<>
-          <button className={`btn${watching ? ' on' : ''}`} onClick={() => { const added = watch.toggle(sym); setWatching(added); toast(added ? t('{sym} added to your watchlist on this device', { sym }) : t('{sym} removed from your watchlist', { sym })); }}><Icon name="star" />{watching ? t('Watching') : t('Watch')}</button>
+          <button className={`btn${watching ? ' on' : ''}`} onClick={() => { const added = watch.toggle(sym); toast(added ? t('{sym} added to your watchlist on this device', { sym }) : t('{sym} removed from your watchlist', { sym })); }}><Icon name="star" />{watching ? t('Watching') : t('Watch')}</button>
           <Link className="btn primary" to={`/markets/${sym}/ask`}><Icon name="asst" />{t('Ask about {sym}', { sym })}</Link>
         </>} />
       <div className="row wrap" style={{ gap: 18, alignItems: 'baseline', marginTop: -8 }}>
@@ -256,7 +256,7 @@ function Ask({ stock: s }: { stock: MarketStock }) {
   const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) { void ask(text.trim()); setText(''); } };
   return (
     <div className="grid g-side" style={{ alignItems: 'start' }}>
-      <section className="card solid" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 480 }}>
+      <section className="card solid chat-panel">
         <div className="row between"><div><h2 className="h2">{t('Ask about {sym}', { sym: s.symbol })}</h2><p className="meta">{t('Stock Q&A · answers only from stored data')}</p></div><span className="pill acc">{t('Data as of {date}', { date: fd(s.last_price_date) })}</span></div>
         <div className="chat" ref={box} style={{ flex: 1 }}>
           <div className="msg">{t('Ask anything about {sym}’s stored technical data. Every answer lists the facts it used.', { sym: s.symbol })}</div>
