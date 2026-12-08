@@ -11,8 +11,8 @@ import { DecisionPill, ErrorBox, GateList, Icon, MarketStatusBadge, Motif, Notic
 import { companyName, enumText, FAMILIES, gatesFor, HAS_RESULT, limitationText, notAdvice, RISK, sectorName } from '../../lib/domain';
 import { currentLocale, t, tx } from '../../lib/i18n';
 import { f0, f1, f2, fdy, isArabic, symbolOf, tickerOf } from '../../lib/format';
-import { useSession } from '../../lib/session';
-import { useWatchlist } from '../../lib/storage';
+import { useOptionalUserId, useSession } from '../../lib/session';
+import { usePersistedQaLog, useWatchlist } from '../../lib/storage';
 import { useFeedback } from './RecCard';
 
 export function ExplainUnavailable({ error }: { error: unknown }) {
@@ -163,7 +163,10 @@ export function ExplanationText({ x }: { x: Explanation }) {
 }
 
 export function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
-  const [log, setLog] = useState<{ q: string; a?: Explanation; err?: unknown }[]>([]);
+  const userId = useOptionalUserId();
+  const [log, setLog] = usePersistedQaLog<Explanation>(
+    `fm-rec-followups-${userId}-${ev.recommendation_id}`,
+  );
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
