@@ -226,17 +226,73 @@ def _deterministic_rec_summary(recommendation: dict[str, Any], language: str) ->
         if reasons:
             parts.append("الأسباب وما قد يغيّر النتيجة:")
             parts.extend(f"- {r}" for r in reasons)
+        indicators = recommendation.get("indicators") or {}
+        values = []
+        if indicators.get("rsi14") is not None:
+            values.append(f"RSI: {float(indicators['rsi14']):.2f}")
+        if indicators.get("adx14") is not None:
+            values.append(f"ADX: {float(indicators['adx14']):.2f}")
+        if values:
+            parts.append("بيانات فنية مسجلة: " + "، ".join(values) + ".")
+        if recommendation.get("trading_date"):
+            parts.append(f"تاريخ البيانات: {recommendation['trading_date']}.")
         return "\n".join(parts)
     parts = [f"Recorded result for {ticker}: {decision} ({confidence} confidence)."]
     if reasons:
         parts.append("Reasons and what would change it:")
         parts.extend(f"- {r}" for r in reasons)
+    indicators = recommendation.get("indicators") or {}
+    values = []
+    if indicators.get("rsi14") is not None:
+        values.append(f"RSI: {float(indicators['rsi14']):.2f}")
+    if indicators.get("adx14") is not None:
+        values.append(f"ADX: {float(indicators['adx14']):.2f}")
+    if values:
+        parts.append("Recorded technical data: " + ", ".join(values) + ".")
+    if recommendation.get("trading_date"):
+        parts.append(f"Data date: {recommendation['trading_date']}.")
     return "\n".join(parts)
 
 
 def _is_generic_explanation(text: str) -> bool:
     """The explanation graph's safe fallback, which says nothing about the subject."""
-    return not text or "تعذر إنشاء شرح موثوق" in text or "could not be generated" in text
+    if not text:
+        return True
+    lowered = text.casefold()
+    return any(
+        marker in lowered
+        for marker in (
+            "تعذر إنشاء شرح موثوق",
+            "تعذر الوصول إلى نموذج الشرح",
+            "لم أتمكن من إنشاء شرح",
+            "could not be generated",
+            "explanation model was unavailable",
+            "model request failed",
+            "generated explanation could not be grounded",
+            "reliable explanation could not be prepared",
+        )
+    )
+
+
+def _is_gate_follow_up(message: str) -> bool:
+    """Recognize recommendation-gate questions before alert routing can win."""
+    return bool(
+        re.search(
+            r"liquidity|risk gate|main risk|gate reacted|بوابة السيولة|بوابة المخاطر|الخطر الأساسي|سبب.*البوابة",
+            message,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _is_guarantee_request(message: str) -> bool:
+    return bool(
+        re.search(
+            r"guarantee|guaranteed|50\s*%|مضمون|ضمان|هكسب|أرباح مؤكدة|ربح مؤكد",
+            message,
+            re.IGNORECASE,
+        )
+    )
 
 
 # Arabic names for alert types; English replies use the alert's stored reason.
@@ -311,6 +367,20 @@ class UnifiedCopilotService:
                 },
                 candidates=candidates,
             )
+            # Gate questions are follow-ups to a recommendation, not alert
+            # requests. Preserve the recommendation record as the subject.
+            if (
+                _is_gate_follow_up(request.message)
+                and state.get("response", {}).get("recommendation")
+            ):
+                plan = plan.model_copy(
+                    update={
+                        "intents": ["follow_up"],
+                        "resolved_tickers": state.get("active_tickers", []),
+                        "needs_clarification": False,
+                        "rewritten_question": request.message,
+                    }
+                )
             if request.context_hint:
                 hint = request.context_hint.get("ticker")
                 if isinstance(hint, str) and hint.strip() and not plan.resolved_tickers:
@@ -561,7 +631,7 @@ class UnifiedCopilotService:
                     )
                     explanation = follow_up.model_dump(mode="json")
                     candidate_reply = explanation.get("explanation") or explanation.get("summary") or ""
-                    if candidate_reply and "تعذر إنشاء شرح موثوق" not in candidate_reply and "could not be generated" not in candidate_reply:
+                    if candidate_reply and not _is_generic_explanation(candidate_reply):
                         reply = candidate_reply
                 except Exception:
                     logger.exception("PreparedExplanationService.explain_follow_up failed")
@@ -574,6 +644,10 @@ class UnifiedCopilotService:
                     glossary_items=glossary_items,
                 )
                 limitations.extend(extra_lims)
+
+            if plan.style_hint == "concise":
+                concise_lines = [line.strip("-• ") for line in reply.splitlines() if line.strip()]
+                reply = "\n".join(f"- {line}" for line in concise_lines[:3])
 
             return ChatResponse(
                 thread_id="",
@@ -644,15 +718,26 @@ class UnifiedCopilotService:
             )
 
         if "general_help" in plan.intents or "profile_help" in plan.intents:
-            reply = (
+            if "profile_help" in plan.intents and "general_help" not in plan.intents:
+                reply = (
+                    "ملفك الاستثماري يحدد مستوى المخاطرة والمدة والقطاعات أو الأسهم المستبعدة. "
+                    "يستخدم FinMind هذه القيود مع السيولة والتذبذب والاتجاه والزخم قبل عرض أي نتيجة. "
+                    "مرور السهم من بعض البوابات لا يعني ضمان الربح، والقرار النهائي يظل مرتبطاً ببيانات تاريخ محدد."
+                    if plan.language == "ar"
+                    else "Your investor profile sets your risk level, time horizon, and exclusions. "
+                    "FinMind combines those rules with liquidity, volatility, trend, and momentum gates before showing a result. "
+                    "Passing some gates does not guarantee a return, and every result is tied to a specific data date."
+                )
+            else:
+                reply = (
                 "أهلاً بك في FinMind! أقدر أساعدك في:\n"
                 "• شرح حالة أي سهم ومؤشراته الفنية (مثل: ما هو RSI لـ COMI؟)\n"
                 "• تقييم سهم حسب ملفك الاستثماري وشرح السبب (مثل: هل أشتري التجاري الدولي؟)\n"
                 "• أحدث أخبار الشركات المصرية (مثل: إيه آخر أخبار السويدي؟)\n"
                 "• شرح تنبيهاتك ومتابعة أسئلتك بشكل مبسط أو مفصل."
-                if plan.language == "ar"
-                else "Welcome to FinMind! I can help with EGX stock technical data, profile-based recommendations with explanations, company news, and monitoring alerts. Ask me about any EGX stock."
-            )
+                    if plan.language == "ar"
+                    else "Welcome to FinMind! I can help with EGX stock technical data, profile-based recommendations with explanations, company news, and monitoring alerts. Ask me about any EGX stock."
+                )
             return ChatResponse(
                 thread_id="",
                 language=plan.language,
@@ -834,6 +919,14 @@ class UnifiedCopilotService:
                 limitations.append(_unavailable("alert", plan.language))
 
         reply_parts: list[str] = []
+        mixed = len(plan.intents) > 1
+
+        def section(label_ar: str, label_en: str, text: str) -> str:
+            if not mixed:
+                return text
+            label = label_ar if plan.language == "ar" else label_en
+            return f"{label}\n{text}"
+
         if recommendation:
             exp_text = (
                 (explanation_payload or {}).get("explanation")
@@ -841,9 +934,16 @@ class UnifiedCopilotService:
                 or ""
             )
             if _is_generic_explanation(exp_text):
-                reply_parts.append(_deterministic_rec_summary(recommendation, plan.language))
+                reply_parts.append(section("التوصية", "Recommendation", _deterministic_rec_summary(recommendation, plan.language)))
             else:
-                reply_parts.append(exp_text)
+                reply_parts.append(section("التوصية", "Recommendation", exp_text))
+            if _is_guarantee_request(message):
+                prefix = (
+                    "لا يمكن ضمان ربح محدد أو التنبؤ بعائد مؤكد. "
+                    if plan.language == "ar"
+                    else "I cannot guarantee a specific profit or certain return. "
+                )
+                reply_parts.insert(0, prefix)
         if alert_payload:
             alert_text = alert_payload.get("explanation") or alert_payload.get("summary") or ""
             if _is_generic_explanation(alert_text) and alert_record is not None:
@@ -853,11 +953,11 @@ class UnifiedCopilotService:
         if stock_qa:
             qa_text = stock_qa.get("answer") or ""
             if qa_text:
-                reply_parts.append(qa_text)
+                reply_parts.append(section("البيانات الفنية", "Technical data", qa_text))
         if news:
             news_text = news.get("answer") or ""
             if news_text:
-                reply_parts.append(news_text)
+                reply_parts.append(section("الأخبار", "News", news_text))
         if not reply_parts:
             if limitations:
                 reply_parts.append(limitations[0])

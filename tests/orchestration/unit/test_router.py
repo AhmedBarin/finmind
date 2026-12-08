@@ -64,6 +64,28 @@ async def test_news_without_ticker_requests_clarification() -> None:
 
 
 @pytest.mark.asyncio
+async def test_general_arabic_glossary_does_not_require_a_ticker() -> None:
+    plan = await SemanticRouter().route(
+        message="ما معنى الزخم والمقاومة والدعم؟",
+        memory={},
+        candidates=[],
+    )
+    assert plan.intents == ["glossary"]
+    assert plan.needs_clarification is False
+
+
+@pytest.mark.asyncio
+async def test_profile_help_is_not_routed_to_generic_help() -> None:
+    plan = await SemanticRouter().route(
+        message="How does my investor profile affect recommendations?",
+        memory={},
+        candidates=[],
+    )
+    assert plan.intents == ["profile_help"]
+    assert plan.needs_clarification is False
+
+
+@pytest.mark.asyncio
 async def test_ticker_resolver_handles_arabic_and_english_aliases_without_db() -> None:
     resolver = TickerResolver()
     assert await resolver.resolve(None, "هل أشتري البنك التجاري الدولي؟") == ["COMI"]

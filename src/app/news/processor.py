@@ -23,6 +23,15 @@ class NewsProcessor:
                 node.decompose()
             body = soup.get_text("\n")
 
+        # EGX disclosure pages can return field labels in one text node even
+        # when the original page displays them on separate lines.
+        body = re.sub(
+            r"\s+(?=(?:Company|Symbols|Reuters|Content|الشركة|الرموز|المحتوى)\s*:)",
+            "\n",
+            body,
+            flags=re.IGNORECASE,
+        )
+
         paragraphs = []
         for paragraph in body.split("\n"):
             cleaned = re.sub(r"[ \t]+", " ", paragraph).strip()
