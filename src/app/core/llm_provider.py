@@ -94,20 +94,33 @@ def chat_endpoints(
 def call_time_budget(llm: object, default: float) -> float:
     """Seconds an outer ``asyncio.wait_for`` should allow for one model call.
 
-    Feature-level limits are sized for Groq; a local model (or a Groq attempt
-    followed by the local fallback) needs the endpoints' combined timeouts.
+    Feature-level limits are sized for Groq; a local model (or a primary model
+    followed by its fallback) needs the combined provider timeouts.
     """
+    budget = default
     endpoints = getattr(llm, "endpoints", None)
-    if not endpoints:
-        return default
-    return max(default, sum(e.timeout_seconds for e in endpoints))
+    if endpoints:
+        budget = max(budget, sum(e.timeout_seconds for e in endpoints))
+    else:
+        timeout_seconds = getattr(llm, "timeout_seconds", None)
+        if isinstance(timeout_seconds, (int, float)) and timeout_seconds > 0:
+            budget = max(budget, float(timeout_seconds))
+    fallback = getattr(llm, "fallback", None)
+    if fallback is not None:
+        primary_timeout = getattr(llm, "timeout_seconds", default)
+        budget = max(budget, float(primary_timeout) + call_time_budget(fallback, default))
+    return budget
 
 
 def llm_configured(config: Settings = settings) -> bool:
-    """True when some model provider (Groq or the local server) can answer."""
+    """True when some model provider (Gemini, Groq, or local) can answer."""
     if config.llm_force_local:
         return local_endpoint(config) is not None
-    return _has_key(config.groq_api_key) or local_endpoint(config) is not None
+    return (
+        _has_key(config.gemini_api_key)
+        or _has_key(config.groq_api_key)
+        or local_endpoint(config) is not None
+    )
 
 
 def can_fall_back(error: Exception | httpx.Response) -> bool:

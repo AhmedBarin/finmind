@@ -4,6 +4,7 @@ optional local fallback model (see ``app.core.llm_provider``)."""
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 from typing import Any, TypeVar
 
@@ -19,14 +20,27 @@ from app.core.llm_provider import (
 )
 from app.explanation.interfaces import LLMClient
 
+logger = logging.getLogger(__name__)
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 __all__ = [
     "GROQ_CHAT_COMPLETIONS_URL",
-    "GroqStructuredLLMClient",
     "GeminiStructuredLLMClient",
+    "GroqStructuredLLMClient",
     "StructuredLLMError",
+    "heavy_structured_llm",
 ]
+
+
+def _structured_user_payload(user_prompt: str, output_model: type[BaseModel]) -> str:
+    return json.dumps(
+        {
+            "instruction": "Reply with one JSON object that matches required_output_schema.",
+            "request": user_prompt,
+            "required_output_schema": output_model.model_json_schema(),
+        },
+        ensure_ascii=False,
+    )
 
 
 class StructuredLLMError(RuntimeError):
@@ -66,7 +80,7 @@ class GroqStructuredLLMClient(LLMClient):
         self.transport = transport
 
     @classmethod
-    def from_settings(cls, config: Settings = settings) -> "GroqStructuredLLMClient":
+    def from_settings(cls, config: Settings = settings) -> GroqStructuredLLMClient:
         model = (config.explanation_model or "").strip() or config.groq_default_model
         endpoints = chat_endpoints(model, groq_timeout_seconds=20.0, config=config)
         if not endpoints:
@@ -83,14 +97,7 @@ class GroqStructuredLLMClient(LLMClient):
     ) -> ModelT:
         # Groq rejects json_object mode with HTTP 400 unless a message contains
         # the word "json"; callers' prompts don't all say it, so say it here.
-        user_content = json.dumps(
-            {
-                "instruction": "Reply with one JSON object that matches required_output_schema.",
-                "request": user_prompt,
-                "required_output_schema": output_model.model_json_schema(),
-            },
-            ensure_ascii=False,
-        )
+        user_content = _structured_user_payload(user_prompt, output_model)
         try:
             endpoints = self.endpoints
             if model_name:
@@ -134,7 +141,7 @@ class GroqStructuredLLMClient(LLMClient):
 
 
 class GeminiStructuredLLMClient(LLMClient):
-    """Gemini REST client used for recommendation follow-up explanations."""
+    """Gemini REST client for complex explanations/Q&A with optional fallback."""
 
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -145,6 +152,7 @@ class GeminiStructuredLLMClient(LLMClient):
         model: str = "gemini-3.5-flash-lite",
         timeout_seconds: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        fallback: LLMClient | None = None,
     ) -> None:
         secret = api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
         if not secret.strip() or not model.strip() or timeout_seconds <= 0:
@@ -153,8 +161,24 @@ class GeminiStructuredLLMClient(LLMClient):
         self.model_name = model.strip()
         self.timeout_seconds = timeout_seconds
         self.transport = transport
+        self.fallback = fallback
 
-    async def generate_structured(
+    @classmethod
+    def from_settings(
+        cls,
+        config: Settings = settings,
+        *,
+        fallback: LLMClient | None = None,
+    ) -> GeminiStructuredLLMClient | None:
+        if config.llm_force_local:
+            return None
+        key = config.gemini_api_key
+        if key is None or not key.get_secret_value().strip():
+            return None
+        model = (config.gemini_model or "").strip() or "gemini-3.5-flash-lite"
+        return cls(api_key=key, model=model, fallback=fallback)
+
+    async def _generate_with_gemini(
         self,
         *,
         system_prompt: str,
@@ -164,9 +188,10 @@ class GeminiStructuredLLMClient(LLMClient):
     ) -> ModelT:
         model = model_name or self.model_name
         url = f"{self.BASE_URL}/{model}:generateContent"
+        user_content = _structured_user_payload(user_prompt, output_model)
         body = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "contents": [{"role": "user", "parts": [{"text": user_content}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
             },
@@ -198,3 +223,50 @@ class GeminiStructuredLLMClient(LLMClient):
             return output_model.model_validate_json(content)
         except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
             raise StructuredLLMError("Gemini returned invalid structured output") from exc
+
+    async def generate_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        output_model: type[ModelT],
+        model_name: str | None = None,
+    ) -> ModelT:
+        try:
+            return await self._generate_with_gemini(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                output_model=output_model,
+                model_name=model_name,
+            )
+        except StructuredLLMError as exc:
+            if self.fallback is None:
+                raise
+            logger.warning(
+                "LLM provider gemini (%s) failed (%s); falling back to %s",
+                model_name or self.model_name,
+                exc,
+                getattr(self.fallback, "model_name", type(self.fallback).__name__),
+            )
+            return await self.fallback.generate_structured(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                output_model=output_model,
+                model_name=None,
+            )
+
+
+def heavy_structured_llm(config: Settings = settings) -> LLMClient:
+    """Return Gemini (with Groq/local fallback) for complex tasks, else Groq/local."""
+    groq_fallback: LLMClient | None = None
+    try:
+        groq_fallback = GroqStructuredLLMClient.from_settings(config)
+    except StructuredLLMError:
+        groq_fallback = None
+
+    gemini = GeminiStructuredLLMClient.from_settings(config, fallback=groq_fallback)
+    if gemini is not None:
+        return gemini
+    if groq_fallback is not None:
+        return groq_fallback
+    raise StructuredLLMError("Neither GEMINI_API_KEY nor GROQ_API_KEY is configured")
