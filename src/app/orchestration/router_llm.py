@@ -234,6 +234,12 @@ class SemanticRouter:
                 intents = ["stock_qa"]
             else:
                 intents = ["glossary" if re.search(r"معنى|what is|meaning|يعني", lower) else "stock_qa"]
+        elif re.search(
+            r"investor profile|my profile|ملفي الاستثماري|بروفايلي|ملفك الاستثماري",
+            lower,
+            re.IGNORECASE,
+        ):
+            intents = ["profile_help"]
         elif re.search(r"hello|hi|hey|اهلا|أهلا|مرحبا|مساعدة|help|تقدر", lower):
             intents = ["general_help"]
         else:
