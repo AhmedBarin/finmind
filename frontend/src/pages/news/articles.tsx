@@ -34,7 +34,7 @@ function ArticleDetail({ n }: { n: NewsArticle }) {
         <h3 className="h2" style={{ marginTop: 8 }} dir="auto">{n.title}</h3>
         <div className="meta">{n.source_name} · {fdt(n.published_at)} · {n.language === 'ar' ? t('Arabic') : n.language === 'en' ? t('English') : n.language}</div>
       </div>
-      {n.snippet && <p className="sub" dir="auto">{n.snippet}</p>}
+      {n.snippet && <p className="sub" dir="auto" style={{ whiteSpace: 'pre-line' }}>{n.snippet}</p>}
       <section>
         <h3 className="h3" style={{ marginBottom: 12 }}>{t('Evidence quoted')}</h3>
         {n.evidence.length ? (
