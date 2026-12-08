@@ -10,7 +10,12 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.session import SessionLocal
-from app.market_data.fetcher import PriceFetcher
+from app.market_data.fetcher import (
+    EodhdFetcher,
+    FallbackPriceFetcher,
+    PriceFetcher,
+    YahooFinanceFetcher,
+)
 from app.market_data.jobs import run_daily_market_data_ingestion
 
 logger = logging.getLogger(__name__)
@@ -48,7 +53,12 @@ def start_market_data_scheduler(
         max_instances=1,
         coalesce=True,
         args=[session_factory, tuple(tickers)],
-        kwargs={"fetcher": fetcher} if fetcher is not None else {},
+        kwargs={
+            "fetcher": fetcher
+            or FallbackPriceFetcher(
+                YahooFinanceFetcher(), EodhdFetcher(), prefer_latest=True
+            )
+        },
     )
     scheduler.start()
     logger.info("Market-data ingestion scheduled Sun-Thu at 15:45 Cairo time.")
