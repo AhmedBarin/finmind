@@ -14,8 +14,8 @@ from app.core.llm_provider import (
     GROQ_CHAT_COMPLETIONS_URL,
     ChatEndpoint,
     can_fall_back,
-    chat_endpoints,
     log_fallback,
+    news_analysis_endpoints,
 )
 from app.news.analysis_prompt import SYSTEM_PROMPT
 from app.news.analysis_schemas import StructuredNewsAnalysis
@@ -78,8 +78,7 @@ class GroqAnalysisClient:
     def from_settings(
         cls, config: Settings = settings, *, rate_limit_retries: int = RATE_LIMIT_RETRIES
     ) -> "GroqAnalysisClient":
-        model = (config.news_analysis_model or "").strip()
-        endpoints = chat_endpoints(model, groq_timeout_seconds=30.0, config=config)
+        endpoints = news_analysis_endpoints(config)
         if not endpoints:
             if config.groq_api_key is None or not config.groq_api_key.get_secret_value().strip():
                 raise GroqAnalysisError("GROQ_API_KEY is not configured")
@@ -173,7 +172,11 @@ class GroqAnalysisClient:
 
     def _provider_label(self) -> str:
         endpoint = self.last_endpoint or self.endpoints[0]
-        return "Groq" if endpoint.provider == "groq" else "The local model"
+        if endpoint.provider == "groq":
+            return "Groq"
+        if endpoint.provider == "gemini":
+            return "Gemini"
+        return "The local model"
 
     async def _post(self, client: httpx.AsyncClient, *, body: dict) -> httpx.Response:
         """POST to the first endpoint that answers.

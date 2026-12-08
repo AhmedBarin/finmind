@@ -248,14 +248,12 @@ class NewsService:
         from sqlalchemy import and_, select
 
         from app.core.config import settings
+        from app.core.llm_provider import news_analysis_endpoints
         from app.news.analysis_service import NewsAnalysisService
         from app.news.models import ArticleCompanyLink, NewsAnalysis
 
-        if not (settings.groq_api_key and settings.groq_api_key.get_secret_value().strip()):
-            logger.info("Skipping automatic news analysis: GROQ_API_KEY is not configured.")
-            return 0, 0
-        if not (settings.news_analysis_model and settings.news_analysis_model.strip()):
-            logger.info("Skipping automatic news analysis: NEWS_ANALYSIS_MODEL is not configured.")
+        if not news_analysis_endpoints(settings):
+            logger.info("Skipping automatic news analysis: no LLM analysis provider is configured.")
             return 0, 0
 
         analysis_service = NewsAnalysisService()

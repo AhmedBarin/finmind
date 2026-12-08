@@ -20,6 +20,8 @@ from app.core.config import Settings, settings
 logger = logging.getLogger(__name__)
 
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+GEMINI_CHAT_COMPLETIONS_URL = f"{GEMINI_OPENAI_BASE_URL}/chat/completions"
 # Statuses that say "this provider can't answer right now", not "the request is wrong".
 FALLBACK_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 
@@ -61,6 +63,27 @@ def local_endpoint(config: Settings = settings) -> ChatEndpoint | None:
     )
 
 
+def gemini_endpoint(
+    model: str | None = None,
+    *,
+    timeout_seconds: float = 30.0,
+    config: Settings = settings,
+) -> ChatEndpoint | None:
+    """OpenAI-compatible Gemini endpoint when GEMINI_API_KEY is configured."""
+    if config.llm_force_local or not _has_key(config.gemini_api_key):
+        return None
+    resolved_model = (model if model is not None else config.gemini_model).strip()
+    if not resolved_model:
+        return None
+    return ChatEndpoint(
+        provider="gemini",
+        url=GEMINI_CHAT_COMPLETIONS_URL,
+        model=resolved_model,
+        timeout_seconds=timeout_seconds,
+        api_key=config.gemini_api_key,
+    )
+
+
 def chat_endpoints(
     groq_model: str,
     *,
@@ -68,7 +91,7 @@ def chat_endpoints(
     groq_api_key: str | SecretStr | None = None,
     config: Settings = settings,
 ) -> list[ChatEndpoint]:
-    """Endpoints to try in order. Empty when nothing is configured."""
+    """Interactive user-facing endpoints: Groq first, Gemini fallback, local last."""
     local = local_endpoint(config)
     if config.llm_force_local:
         return [local] if local else []
@@ -84,6 +107,38 @@ def chat_endpoints(
                 model=groq_model.strip(),
                 timeout_seconds=groq_timeout_seconds,
                 api_key=key,
+            )
+        )
+    gemini = gemini_endpoint(timeout_seconds=max(groq_timeout_seconds, 30.0), config=config)
+    if gemini is not None:
+        endpoints.append(gemini)
+    if local:
+        endpoints.append(local)
+    return endpoints
+
+
+def news_analysis_endpoints(config: Settings = settings) -> list[ChatEndpoint]:
+    """Background news-analysis endpoints: Gemini first, Groq fallback, local last."""
+    local = local_endpoint(config)
+    if config.llm_force_local:
+        return [local] if local else []
+    endpoints: list[ChatEndpoint] = []
+    gemini = gemini_endpoint(
+        model=config.gemini_news_model,
+        timeout_seconds=35.0,
+        config=config,
+    )
+    if gemini is not None:
+        endpoints.append(gemini)
+    groq_model = (config.news_analysis_model or "").strip()
+    if _has_key(config.groq_api_key) and groq_model:
+        endpoints.append(
+            ChatEndpoint(
+                provider="groq",
+                url=GROQ_CHAT_COMPLETIONS_URL,
+                model=groq_model,
+                timeout_seconds=30.0,
+                api_key=config.groq_api_key,
             )
         )
     if local:

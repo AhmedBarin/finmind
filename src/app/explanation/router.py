@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.explanation.interfaces import LLMClient
 from app.explanation.intent_splitter import IntentSplit, QuestionIntent, split_question_intent
-from app.explanation.llm import StructuredLLMError, heavy_structured_llm
+from app.explanation.llm import GroqStructuredLLMClient, StructuredLLMError
 from app.explanation.schemas import (
     AlertExplanationRequest,
     ExplanationLanguage,
@@ -80,7 +80,7 @@ def get_explanation_core_service(request: Request) -> ExplanationCoreService:
 
 def get_explanation_llm() -> LLMClient:
     try:
-        return heavy_structured_llm()
+        return GroqStructuredLLMClient.from_settings()
     except StructuredLLMError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

@@ -85,17 +85,18 @@ def get_news_agent(
     news_tools: NewsAgentTools = Depends(get_news_agent_tools),
     retrieval_tools: object = Depends(get_news_retrieval_tools),
 ) -> LangChainNewsAgent:
-    if not settings.news_analysis_model:
-        raise RuntimeError("NEWS_ANALYSIS_MODEL is not configured")
+    model_name = (settings.news_analysis_model or "").strip() or settings.groq_default_model
     api_key = (
         settings.groq_api_key.get_secret_value()
         if settings.groq_api_key
         else None
     )
+    if not model_name and not settings.gemini_api_key:
+        raise RuntimeError("NEWS_ANALYSIS_MODEL is not configured")
     return LangChainNewsAgent(
         session=session,
         news_tools=news_tools,
         retrieval_tools=retrieval_tools,
-        model_name=settings.news_analysis_model,
+        model_name=model_name,
         api_key=api_key,
     )

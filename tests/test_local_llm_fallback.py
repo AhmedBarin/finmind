@@ -252,3 +252,90 @@ def test_local_requests_turn_thinking_off_only_when_asked():
     # Groq requests never carry the local-only field.
     groq = chat_endpoints("groq-model", groq_timeout_seconds=20, config=_settings())[0]
     assert groq.request({"messages": []}) == {"messages": [], "model": "groq-model"}
+
+
+@pytest.mark.asyncio
+async def test_interactive_falls_back_from_groq_to_gemini_on_rate_limit():
+    calls: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append((request.url.host, body["model"]))
+        if request.url.host == "api.groq.com":
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
+        return _answer('{"answer":"from gemini fallback"}')
+
+    config = _settings(
+        gemini_api_key="gemini-key",
+        gemini_model="gemini-3.5-flash-lite",
+        local_llm_base_url=None,
+    )
+    client = GroqStructuredLLMClient.from_settings(config)
+    client.transport = httpx.MockTransport(handler)
+    result = await client.generate_structured(
+        system_prompt="s", user_prompt="u", output_model=Out
+    )
+
+    assert result.answer == "from gemini fallback"
+    assert calls == [
+        ("api.groq.com", "groq-model"),
+        ("generativelanguage.googleapis.com", "gemini-3.5-flash-lite"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_news_analysis_prefers_gemini_with_groq_fallback():
+    hosts: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        hosts.append((request.url.host, body["model"]))
+        if request.url.host == "generativelanguage.googleapis.com":
+            return httpx.Response(503)
+        return _answer(_analysis_json())
+
+    config = _settings(
+        gemini_api_key="gemini-key",
+        gemini_news_model="gemini-3.5-flash",
+        local_llm_base_url=None,
+    )
+    client = GroqAnalysisClient.from_settings(config)
+    client._transport = httpx.MockTransport(handler)
+    result = await client.analyze(
+        article_fields={"title_original": "t", "body_cleaned": "Revenue increased by 12%."},
+        language="en",
+        company_context=None,
+        published_at=None,
+    )
+
+    assert result.direction.value == "positive"
+    assert hosts == [
+        ("generativelanguage.googleapis.com", "gemini-3.5-flash"),
+        ("api.groq.com", "groq-news-model"),
+    ]
+
+
+def test_news_agent_falls_back_from_groq_to_gemini(monkeypatch):
+    from langchain.agents.middleware import ModelFallbackMiddleware
+    from langchain_groq import ChatGroq
+    from langchain_openai import ChatOpenAI
+
+    from app.agents.news_agent import agent as agent_module
+    from app.core import config as config_module
+
+    monkeypatch.setattr(
+        config_module,
+        "settings",
+        _settings(
+            gemini_api_key="gemini-key",
+            gemini_model="gemini-3.5-flash-lite",
+            local_llm_base_url=None,
+        ),
+    )
+    primary, middleware = agent_module._build_chat_models("groq-model", "groq-key", ChatGroq)
+    assert isinstance(primary, ChatGroq)
+    assert primary.max_retries == 0
+    assert len(middleware) == 1 and isinstance(middleware[0], ModelFallbackMiddleware)
+    fb = middleware[0].models[0]
+    assert isinstance(fb, ChatOpenAI)
+    assert fb.model_name == "gemini-3.5-flash-lite"
