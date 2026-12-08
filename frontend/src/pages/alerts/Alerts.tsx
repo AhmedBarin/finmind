@@ -77,7 +77,7 @@ export function Alerts() {
                 const r = ruleById.get(a.rule_id), isNew = !a.acknowledged_at;
                 return (
                   <div key={a.id} className="li clickrow" style={{ alignItems: 'flex-start' }} onClick={() => openAlert(a)}>
-                    <div className="row" style={{ gap: 20, alignItems: 'flex-start', minWidth: 0 }}>
+                    <div className="row alert-row">
                       <span className={`dot${isNew ? ' warn' : ''}`} style={{ marginTop: 9, opacity: isNew ? 1 : 0.3 }} />
                       <div style={{ minWidth: 0 }}>
                         <div className="row wrap" style={{ gap: 10 }}>
@@ -85,7 +85,7 @@ export function Alerts() {
                           <span className={`pill${isNew ? ' warn' : ''}`}>{isNew ? t('New') : t('Read')}</span>
                           <span className={`pill ${a.severity === 'CRITICAL' ? 'neg' : a.severity === 'WARNING' ? 'warn' : ''}`}>{severityText(a.severity)}</span>
                         </div>
-                        <b style={{ display: 'block', marginTop: 8, fontSize: 16 }}>{alertReason(a.reason)}</b>
+                        <b className="alert-title">{alertReason(a.reason)}</b>
                         {a.current_value != null && <div className="meta">{t('Observed {v} · threshold {th}', { v: f2(a.current_value), th: f2(a.threshold_value) })}</div>}
                         <div className="meta">{fdt(a.created_at)} · {r ? ruleText(r) : t('Deleted rule')}</div>
                       </div>
@@ -107,7 +107,7 @@ export function Alerts() {
               <div className="list">
                 {ruleList.map((r) => (
                   <div className="li" key={r.id}>
-                    <div className="row" style={{ gap: 20, minWidth: 0 }}>
+                    <div className="row rule-row">
                       <span className="ticker" style={{ width: 52 }}>{symbolOf(r.ticker)}</span>
                       <div style={{ minWidth: 0 }}><b>{ruleText(r)}</b><div className="meta">{RULE_KINDS[r.rule_type][0]} · {t('repeat after {d}', { d: coolText(r.cooldown_minutes) })} · {t('created {d}', { d: fdy(r.created_at) })}</div></div>
                     </div>

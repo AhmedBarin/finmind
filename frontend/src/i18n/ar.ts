@@ -956,6 +956,14 @@ export const ar = {
   "That alert was not found in your account.": "هذا التنبيه غير موجود في حسابك.",
   "EGX Open": "البورصة مفتوحة",
   "EGX Closed": "البورصة مغلقة",
+  "Watched stocks": "الأسهم المتابَعة",
+  "Click the chart to open the stock page.": "اضغط على الرسم البياني لفتح صفحة السهم.",
+  "Open {sym} stock page": "فتح صفحة سهم {sym}",
+  "{sym} news": "أخبار {sym}",
+  "All {sym} news": "كل أخبار {sym}",
+  "No linked news for {sym} yet.": "لا توجد أخبار مرتبطة بـ {sym} بعد.",
+  "EGX30 official index": "مؤشر EGX30 الرسمي",
+  "Official EGX30 index from EGX · {fresh} of {count} tracked stocks fresh": "مؤشر EGX30 الرسمي من البورصة المصرية · {fresh} من {count} سهمًا محدثة",
 } satisfies Record<string, string | PluralForms>;
 
 export type ArKey = keyof typeof ar;

@@ -42,19 +42,19 @@ export function Markets() {
           <div className="field" style={{ flex: 1, maxWidth: 360 }}><input className="input" id="mk-q" placeholder={t('Search ticker or company')} aria-label={t('Search ticker or company')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="field"><select className="select" aria-label={t('Sector')} style={{ width: 'auto' }} value={sector} onChange={(e) => setSector(e.target.value)}>{sectors.map((x) => <option key={x} value={x}>{x === 'All' ? t('All sectors') : sectorName(x)}</option>)}</select></div>
         </div>
-        <div className="tablewrap"><table className="tbl">
-          <thead><tr><th>{t('Stock')}</th><th className="hide-m">{t('Sector')}</th><th className="r">{t('Last')}</th><th className="r">{t('Change')}</th><th className="hide-m">{t('60 days')}</th><th>{t('Data')}</th><th>{t('Your result')}</th></tr></thead>
+        <div className="tablewrap mk-wrap"><table className="tbl mk-tbl">
+          <thead><tr><th>{t('Stock')}</th><th className="hide-m">{t('Sector')}</th><th className="r">{t('Last')}</th><th className="r hide-m">{t('Change')}</th><th className="hide-m">{t('60 days')}</th><th className="hide-m">{t('Data')}</th><th>{t('Your result')}</th></tr></thead>
           <tbody>
             {rows.map((s) => {
               const [label, tone] = freshness(s), ev = evals.data?.[s.symbol], stale = (s.sessions_behind ?? 0) > 0;
               return (
                 <tr key={s.symbol} className="clickrow" onClick={(e) => go(`/markets/${s.symbol}`, { hero: e.currentTarget })}>
-                  <td><span className="ticker">{s.symbol}</span><div className="meta" data-vt-hero="">{companyName(s)}</div></td>
+                  <td><span className="row" style={{ gap: 6 }}><i className={`dot ${tone} show-m`} title={label} /><span className="ticker">{s.symbol}</span></span><div className="meta" data-vt-hero="">{companyName(s)}</div></td>
                   <td className="hide-m wrap">{s.sector ? sectorName(s.sector) : '—'}</td>
-                  <td className="r">{f2(s.last_close)}</td>
-                  <td className="r"><span className={`delta ${stale ? '' : dcls(s.change_pct)}`}>{stale ? '—' : pct(s.change_pct)}</span></td>
+                  <td className="r"><div>{f2(s.last_close)}</div><div className={`show-m-block delta mk-chg ${stale ? '' : dcls(s.change_pct)}`}>{stale ? '—' : pct(s.change_pct)}</div></td>
+                  <td className="r hide-m"><span className={`delta ${stale ? '' : dcls(s.change_pct)}`}>{stale ? '—' : pct(s.change_pct)}</span></td>
                   <td className="hide-m" style={{ width: 140 }}><Spark data={s.closes ?? []} tone={stale ? '' : dcls(s.change_pct)} height={32} /></td>
-                  <td><span className="row" style={{ gap: 8 }}><i className={`dot ${tone}`} />{label}</span></td>
+                  <td className="hide-m"><span className="row" style={{ gap: 8 }}><i className={`dot ${tone}`} />{label}</span></td>
                   <td>{ev ? <DecisionPill decision={ev.result.decision} /> : '—'}</td>
                 </tr>
               );

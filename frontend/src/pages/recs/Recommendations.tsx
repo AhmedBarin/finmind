@@ -6,7 +6,7 @@ import { keys, useEvaluations, useMarket } from '../../api/hooks';
 import type { Decision, Evaluation } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
-import { DecisionPill, Empty, ErrorBox, GateList, Icon, Notice, PageHead, PageSkeleton, Ring, Spark, Tabs } from '../../components/ui';
+import { DecisionPill, Empty, ErrorBox, GateList, Icon, MarketStatusBadge, Notice, PageHead, PageSkeleton, Ring, Spark, Tabs } from '../../components/ui';
 import { companyName, DEC, DEC_ORDER, enumText, gatesFor, HAS_RESULT, mainReason, notAdvice, reasonText, RISK, sectorName } from '../../lib/domain';
 import { t, tn } from '../../lib/i18n';
 import { dcls, f0, f2, fdt, fdy, symbolOf, tickerOf } from '../../lib/format';
@@ -42,7 +42,7 @@ export function Recommendations() {
     <>
       <PageHead eyebrow={t('Profile v{v} · {risk}', { v: profile!.profile_version, risk: RISK[profile!.risk_profile] })} title={t('Recommendations')}
         lead={t('Every EGX30 stock, checked against data quality, your exclusions, liquidity and risk band, and then its technical families.')}
-        actions={<button className="btn" onClick={run} disabled={refreshing} aria-busy={refreshing}><Icon name="refresh" />{t('Run evaluation')}</button>} />
+        actions={<><MarketStatusBadge status={market.data?.market_status} /><button className="btn" onClick={run} disabled={refreshing} aria-busy={refreshing}><Icon name="refresh" />{t('Run evaluation')}</button></>} />
       <Tabs items={[{ to: '/recommendations', label: t('For you'), count: ok.length }, { to: '/recommendations/evaluate', label: t('Evaluate a stock') }, { to: '/recommendations/history', label: t('History') }]} />
       {tab === 'evaluate' ? <Evaluate /> : tab === 'history' ? <History /> : <ForYou all={all} />}
     </>
@@ -66,11 +66,11 @@ function ForYou({ all }: { all: Evaluation[] }) {
   return (
     <>
       {params.get('first') && (
-        <section className="card lime reveal" style={{ padding: 36 }}>
+        <section className="card lime reveal first-rec-banner">
           <div className="row between wrap" style={{ gap: 24 }}>
             <div className="stack" style={{ gap: 8, maxWidth: 640 }}>
               <div className="eyebrow" style={{ color: 'rgba(31,33,31,.6)' }}>{t('Profile v{v} is active', { v: profile!.profile_version })}</div>
-              <h2 className="h1" style={{ fontSize: 30 }}>{t('Your first recommendations are ready')}</h2>
+              <h2 className="h1">{t('Your first recommendations are ready')}</h2>
               <p>{t('FinMind checked {all} EGX30 stocks against your profile. {ok} have a result, {excluded} are blocked by your filters and {nodata} have no usable data.', { all: all.length, ok: ok.length, excluded: blocked.filter((e) => e.result.decision === 'EXCLUDED').length, nodata: blocked.filter((e) => e.result.decision === 'NO_RECOMMENDATION').length })}</p>
             </div>
             {first && <Link className="btn primary lg" to={`/recommendations/stock/${symbolOf(first.result.ticker)}`}>{t('See why {sym} ranks first', { sym: symbolOf(first.result.ticker) })} <Icon name="arrowR" /></Link>}
@@ -96,7 +96,7 @@ function ForYou({ all }: { all: Evaluation[] }) {
         </div>
       ) : (
         <div className="plain"><div className="tablewrap"><table className="tbl">
-          <thead><tr><th>{t('Stock')}</th><th className="r">{t('Last')}</th><th className="hide-m">{t('60 days')}</th><th>{t('Decision')}</th><th>{t('Confidence')}</th><th className="r">{t('Setup')}</th><th className="hide-m">{t('Regime')}</th><th /></tr></thead>
+          <thead><tr><th>{t('Stock')}</th><th className="r">{t('Last')}</th><th className="hide-m">{t('60 days')}</th><th>{t('Decision')}</th><th className="hide-m">{t('Confidence')}</th><th className="r">{t('Setup')}</th><th className="hide-m">{t('Regime')}</th><th className="hide-m" /></tr></thead>
           <tbody>{shown.map((e) => {
             const sym = symbolOf(e.result.ticker), s = stockOf(sym);
             return (
@@ -104,10 +104,10 @@ function ForYou({ all }: { all: Evaluation[] }) {
                 <td><span className="ticker">{sym}</span><div className="meta">{companyName(s)}</div></td>
                 <td className="r">{f2(s?.last_close)}</td>
                 <td className="hide-m" style={{ width: 130 }}><Spark data={s?.closes ?? []} tone={dcls(s?.change_pct)} height={32} /></td>
-                <td><DecisionPill decision={e.result.decision} /></td><td>{enumText(e.result.confidence)}</td>
+                <td><DecisionPill decision={e.result.decision} /></td><td className="hide-m">{enumText(e.result.confidence)}</td>
                 <td className="r">{e.result.setup_score != null ? f0(e.result.setup_score) : '—'}</td>
                 <td className="hide-m">{enumText(e.result.regime)}</td>
-                <td className="r"><Link className="btn sm" to={`/recommendations/stock/${sym}`} onClick={(ev) => ev.stopPropagation()}>{t('Details')}</Link></td>
+                <td className="r hide-m"><Link className="btn sm" to={`/recommendations/stock/${sym}`} onClick={(ev) => ev.stopPropagation()}>{t('Details')}</Link></td>
               </tr>
             );
           })}</tbody>
@@ -120,7 +120,7 @@ function ForYou({ all }: { all: Evaluation[] }) {
             const sym = symbolOf(e.result.ticker);
             return (
               <div className="li" key={sym}>
-                <div className="row" style={{ gap: 20, minWidth: 0 }}><span className="ticker" style={{ width: 52 }}>{sym}</span><div style={{ minWidth: 0 }}><b>{companyName(stockOf(sym)) || sym}</b><div className="meta">{mainReason(e)}</div></div></div>
+                <div className="row blocked-row"><span className="ticker" style={{ width: 52 }}>{sym}</span><div style={{ minWidth: 0 }}><b>{companyName(stockOf(sym)) || sym}</b><div className="meta">{mainReason(e)}</div></div></div>
                 <div className="row" style={{ flex: 'none' }}><DecisionPill decision={e.result.decision} /><Link className="btn sm hide-m" to={`/recommendations/stock/${sym}`}>{t('Details')}</Link></div>
               </div>
             );

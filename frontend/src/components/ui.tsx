@@ -1,5 +1,5 @@
 /** Small presentational building blocks used across screens. */
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import type { Decision, MarketStatus } from '../api/types';
@@ -13,8 +13,9 @@ export function Icon({ name, className = 'i' }: { name: IconName; className?: st
 }
 
 export function Logo({ ink = false, size = 24 }: { ink?: boolean; size?: number }) {
+  const uid = useId();
   const fill = ink ? 'var(--ink)' : '#f3f2ef';
-  const id = ink ? 'fmc-ink' : 'fmc';
+  const id = `fmc-${uid}`;
   return (
     <svg viewBox="8 4 84 92" width={size} height={(size * 28) / 24} aria-hidden="true" style={{ flex: 'none' }}>
       <clipPath id={id}><rect y="8" width="100" height="84" /></clipPath>

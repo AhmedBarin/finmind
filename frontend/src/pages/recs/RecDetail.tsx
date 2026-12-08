@@ -6,11 +6,13 @@ import { api } from '../../api/endpoints';
 import { keys, useMarket } from '../../api/hooks';
 import type { Evaluation, Explanation } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
-import { DecisionPill, ErrorBox, GateList, Icon, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
+import { useOverlays } from '../../components/overlays';
+import { DecisionPill, ErrorBox, GateList, Icon, MarketStatusBadge, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
 import { companyName, enumText, FAMILIES, gatesFor, HAS_RESULT, limitationText, notAdvice, RISK, sectorName } from '../../lib/domain';
 import { currentLocale, t, tx } from '../../lib/i18n';
 import { f0, f1, f2, fdy, isArabic, symbolOf, tickerOf } from '../../lib/format';
 import { useSession } from '../../lib/session';
+import { useWatchlist } from '../../lib/storage';
 import { useFeedback } from './RecCard';
 
 export function ExplainUnavailable({ error }: { error: unknown }) {
@@ -42,7 +44,10 @@ function ExplanationStatus({ x }: { x: Explanation }) {
 export function RecDetail() {
   const sym = symbolOf(useParams().symbol);
   usePageMeta(['Recommendations', sym]);
-  const { profile } = useSession();
+  const { user, profile } = useSession();
+  const { toast } = useOverlays();
+  const watch = useWatchlist(user?.id ?? 'anon');
+  const watching = watch.has(sym);
   const market = useMarket();
   const qc = useQueryClient();
   const fb = useFeedback(sym);
@@ -79,6 +84,11 @@ export function RecDetail() {
       <PageHead back={['/recommendations', t('Recommendations')]} eyebrow={`${s?.sector ? sectorName(s.sector) : 'EGX'} · data ${fdy(r.trading_date)}`}
         title={companyName(s) || sym} hero lead={has ? t('Why FinMind reached this result, with every input it used.') : t('Why this stock has no recommendation today.')}
         actions={<>
+          <MarketStatusBadge status={market.data?.market_status} />
+          <button className={`btn${watching ? ' on' : ''}`} onClick={() => {
+            const added = watch.toggle(sym);
+            toast(added ? t('{sym} added to your watchlist on this device', { sym }) : t('{sym} removed from your watchlist', { sym }));
+          }}><Icon name="star" />{watching ? t('Watching') : t('Watch')}</button>
           <Link className="btn" to={`/markets/${sym}`}>{t('Stock page')}</Link>
           {has && <>
             <button className={`btn${fb.given === 'good_timing' ? ' on' : ''}`} onClick={() => void fb.send('good_timing')}><Icon name="thumbUp" />{t('Useful')}</button>

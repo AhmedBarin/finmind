@@ -283,8 +283,8 @@ export function Assistant() {
 
   return <>
     <PageHead eyebrow={t('FinMind Copilot')} title={t('Assistant')} lead={t('Ask naturally in Arabic or English about news, technical data, recommendations, and alerts.')} actions={<button className="btn" onClick={newChat}>{t('New chat')}</button>} />
-    <section className="card solid" style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: 600 }}>
-      <div className="chat" ref={box} style={{ flex: 1, maxHeight: 600 }}>
+    <section className="card solid chat-panel">
+      <div className="chat" ref={box}>
         {!log.length && <div className="msg">{t('Ask about a stock, its news, an indicator, a recommendation, or an alert.')}</div>}
         {log.map((item, index) => <div key={index} style={{ display: 'contents' }}>
           <div className="msg me" dir="auto">{item.q}</div>

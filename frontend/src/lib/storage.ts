@@ -1,4 +1,5 @@
 /** Per-user, per-device storage: interview session, transcript and watchlist. */
+import { useEffect, useState } from 'react';
 import { uuid } from './format';
 
 const read = <T,>(k: string, d: T): T => {
@@ -34,6 +35,11 @@ export function interviewStore(userId: string) {
   };
 }
 
+const WATCH_EVENT = 'fm-watch-change';
+const notifyWatch = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(WATCH_EVENT));
+};
+
 export function watchlist(userId: string) {
   const key = `fm-watch-${userId}`;
   return {
@@ -44,8 +50,28 @@ export function watchlist(userId: string) {
       const i = l.indexOf(s);
       if (i < 0) l.push(s); else l.splice(i, 1);
       write(key, l);
+      notifyWatch();
       return i < 0;
     },
+  };
+}
+
+export function useWatchlist(userId: string) {
+  const [items, setItems] = useState<string[]>(() => watchlist(userId).list());
+  useEffect(() => {
+    const sync = () => setItems(watchlist(userId).list());
+    sync();
+    window.addEventListener(WATCH_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(WATCH_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, [userId]);
+  return {
+    items,
+    has: (s: string) => items.includes(s),
+    toggle: (s: string) => watchlist(userId).toggle(s),
   };
 }
 
@@ -53,4 +79,5 @@ export function clearUserStorage(userId: string) {
   write(`fm-interview-id-${userId}`, undefined);
   write(`fm-interview-log-${userId}`, undefined);
   write(`fm-watch-${userId}`, undefined);
+  notifyWatch();
 }
