@@ -53,15 +53,14 @@ class MarketStockRead(BaseModel):
 
 
 class MarketIndexRead(BaseModel):
-    """Equal-weight index of the universe, rebased to ``base`` on the first date.
-
-    This is computed from stored closes. It is not the official EGX30 index.
-    """
+    """Official EGX30 index series, or equal-weight fallback when EGX is unavailable."""
 
     label: str
     base: float
     dates: list[date] = Field(default_factory=list)
     values: list[float] = Field(default_factory=list)
+    is_official: bool = False
+    source: str = "equal_weight"
 
 
 class MarketOverviewRead(BaseModel):

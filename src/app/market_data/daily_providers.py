@@ -206,6 +206,45 @@ class EgxBffClient:
             source=self.source,
         )
 
+    async def fetch_index_series(
+        self,
+        index_name: str = "CASE30",
+        *,
+        interval: int = 400,
+    ) -> list[tuple[date, float]]:
+        """Fetch chronological daily closes for an official EGX index."""
+        body = await self._get_json(
+            "/index-data",
+            params={"interval": interval, "indexName": index_name},
+        )
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise RuntimeError(f"EGX BFF index-data missing data object for {index_name}")
+
+        by_date: dict[date, float] = {}
+        interval_rows = data.get("intervalIndex")
+        if isinstance(interval_rows, list):
+            for item in interval_rows:
+                if not isinstance(item, dict):
+                    continue
+                day = _parse_iso_date_prefix(item.get("indexDay"))
+                close = _positive_float(item.get("indexClose")) or _positive_float(
+                    item.get("indexValue")
+                )
+                if day is not None and close is not None:
+                    by_date[day] = round(close, 2)
+
+        live = data.get("liveIndex")
+        if isinstance(live, dict):
+            live_day = _parse_iso_date_prefix(live.get("indexDay"))
+            live_close = _positive_float(live.get("indexClose")) or _positive_float(
+                live.get("indexValue")
+            )
+            if live_day is not None and live_close is not None:
+                by_date[live_day] = round(live_close, 2)
+
+        return sorted(by_date.items())
+
     async def fetch_batch(
         self,
         tickers: Sequence[str],

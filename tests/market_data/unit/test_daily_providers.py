@@ -162,3 +162,37 @@ async def test_eodhd_fetch_latest_eod_date_makes_single_eod_call() -> None:
 
     assert called_paths == ["/api/eod/COMI.EGX"]
     assert latest == date(2026, 12, 6)
+
+
+@pytest.mark.asyncio
+async def test_egx_bff_client_parses_index_series_and_merges_live_index() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/index-data")
+        assert request.url.params["indexName"] == "CASE30"
+        assert request.url.params["interval"] == "400"
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "liveIndex": {
+                        "indexDay": "2026-12-07T00:00:00",
+                        "indexClose": 51325.31,
+                    },
+                    "intervalIndex": [
+                        {"indexDay": "2026-12-06T00:00:00", "indexClose": 50810.82},
+                        {"indexDay": "bad-date", "indexClose": 50000.0},
+                        {"indexDay": "2026-12-03T00:00:00", "indexClose": 50909.88},
+                    ],
+                },
+                "success": True,
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        points = await EgxBffClient(client=client).fetch_index_series("CASE30", interval=400)
+
+    assert points == [
+        (date(2026, 12, 3), 50909.88),
+        (date(2026, 12, 6), 50810.82),
+        (date(2026, 12, 7), 51325.31),
+    ]

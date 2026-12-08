@@ -1520,6 +1520,10 @@ export interface components {
             dates: string[];
             /** Values */
             values: number[];
+            /** Is Official */
+            is_official?: boolean;
+            /** Source */
+            source?: string;
         };
         /** MarketOverviewRead */
         MarketOverviewRead: {
