@@ -65,7 +65,7 @@ function Search({ symbols }: { symbols: string[] }) {
   return (
     <>
       <section className="card solid">
-        <form className="grid" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto', gap: 16, alignItems: 'end' }} onSubmit={submit}>
+        <form className="grid news-search-form" onSubmit={submit}>
           <div className="field"><label htmlFor="ns-q">{t('Keywords')}</label><input className="input" id="ns-q" required placeholder={t('For example profit, dividend, contract')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="field"><label htmlFor="ns-t">{t('Company')}</label><select className="select" id="ns-t" value={ticker} onChange={(e) => setTicker(e.target.value)}><option value="">{t('Any company')}</option>{symbols.map((s) => <option key={s}>{s}</option>)}</select></div>
           <div className="field"><label htmlFor="ns-p">{t('Period')}</label><select className="select" id="ns-p" value={days} onChange={(e) => setDays(e.target.value)}><option value="7">{t('Last 7 days')}</option><option value="30">{t('Last 30 days')}</option><option value="90">{t('Last 90 days')}</option></select></div>

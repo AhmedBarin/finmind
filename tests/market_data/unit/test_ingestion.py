@@ -91,3 +91,44 @@ async def test_ingestion_empty_history_does_not_query_or_write(monkeypatch) -> N
 
     assert (report.inserted, report.updated, report.unchanged) == (0, 0, 0)
     assert report.changed_dates == ()
+
+
+@pytest.mark.asyncio
+async def test_ingestion_preserve_sources_skips_overwriting_adjusted_rows(monkeypatch) -> None:
+    payloads = build_price_payloads(_history())
+    existing_yahoo = SimpleNamespace(**payloads[0])
+    written: list[dict[str, object]] = []
+
+    async def fake_get_history(_session, _ticker):
+        return [existing_yahoo]
+
+    async def fake_upsert(_session, values):
+        written.append(values)
+        return SimpleNamespace(**values)
+
+    monkeypatch.setattr(ingestion, "get_stock_price_history", fake_get_history)
+    monkeypatch.setattr(ingestion, "upsert_stock_price", fake_upsert)
+
+    tv_frame = pd.DataFrame(
+        {
+            "Open": [99.0],
+            "High": [101.0],
+            "Low": [98.0],
+            "Close": [100.0],
+            "Adj Close": [100.0],
+            "Volume": [500],
+            "Dividends": [0.0],
+            "Stock Splits": [0.0],
+        },
+        index=pd.DatetimeIndex(["2026-01-04"], name="date"),
+    )
+    tv_history = FetchedPriceHistory("COMI.CA", "tradingview", tv_frame)
+
+    report = await ingest_price_history(
+        object(),
+        tv_history,
+        preserve_sources=frozenset({"yahoo_finance", "eodhd"}),
+    )
+
+    assert (report.inserted, report.updated, report.unchanged) == (0, 0, 1)
+    assert written == []

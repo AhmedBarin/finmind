@@ -1,10 +1,10 @@
 /** Small presentational building blocks used across screens. */
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import type { Decision } from '../api/types';
+import type { Decision, MarketStatus } from '../api/types';
 import { DEC, type Gate } from '../lib/domain';
-import { t } from '../lib/i18n';
+import { t, useLocale } from '../lib/i18n';
 import { useCountUp } from '../lib/motion';
 import { ICONS, type IconName } from './icon-paths';
 
@@ -13,8 +13,9 @@ export function Icon({ name, className = 'i' }: { name: IconName; className?: st
 }
 
 export function Logo({ ink = false, size = 24 }: { ink?: boolean; size?: number }) {
+  const uid = useId();
   const fill = ink ? 'var(--ink)' : '#f3f2ef';
-  const id = ink ? 'fmc-ink' : 'fmc';
+  const id = `fmc-${uid}`;
   return (
     <svg viewBox="8 4 84 92" width={size} height={(size * 28) / 24} aria-hidden="true" style={{ flex: 'none' }}>
       <clipPath id={id}><rect y="8" width="100" height="84" /></clipPath>
@@ -59,6 +60,25 @@ export const Pill = ({ tone = '', large, children }: { tone?: string; large?: bo
 export function DecisionPill({ decision, large }: { decision: Decision; large?: boolean }) {
   const [label, tone, glyph] = DEC[decision];
   return <span className={`pill dec ${tone}${large ? ' lg' : ''}`}>{glyph} {label}</span>;
+}
+
+export function MarketStatusBadge({ status }: { status?: MarketStatus | null }) {
+  const { locale } = useLocale();
+  if (!status) return null;
+  const normalized = status.status.trim().toLowerCase();
+  const label = normalized === 'open'
+    ? t('EGX Open')
+    : normalized === 'closed'
+      ? t('EGX Closed')
+      : locale === 'ar' && status.status_ar
+        ? status.status_ar
+        : status.status;
+  return (
+    <span className={`pill ${status.is_open ? 'pos' : ''}`} title={status.status_date ?? undefined}>
+      <i className={`dot ${status.is_open ? 'pos' : ''}`} aria-hidden="true" />
+      {label}
+    </span>
+  );
 }
 
 export function Spark({ data, tone, height = 40 }: { data: (number | null | undefined)[]; tone?: string; height?: number }) {

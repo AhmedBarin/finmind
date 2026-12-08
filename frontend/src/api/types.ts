@@ -28,6 +28,7 @@ export type ReviewStatus = S['ProfileReviewStatus'];
 export type Feedback = S['RecommendationFeedbackRequest']['feedback'];
 
 export type MarketOverview = S['MarketOverviewRead'];
+export type MarketStatus = S['MarketStatusRead'];
 export type MarketStock = S['MarketStockRead'];
 export type MarketIndex = S['MarketIndexRead'];
 

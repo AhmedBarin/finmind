@@ -169,6 +169,9 @@ export function AuthShowcase() {
     const LINES = 11;
     const draw = (time: number) => {
       c.clearRect(0, 0, width, height);
+      const theme = document.documentElement.dataset.theme;
+      const dark = theme === 'dark'
+        || (theme !== 'light' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       // Pointer position in canvas pixels, for the gentle bend under it.
       const pxp = (eased.x * 0.5 + 0.5) * width;
       const pyp = (eased.y * 0.5 + 0.5) * height;
@@ -178,8 +181,12 @@ export function AuthShowcase() {
         const amp = 18 + 22 * Math.sin(k * Math.PI);
         const lime = i === 3 || i === 7;
         const grad = c.createLinearGradient(0, 0, width, 0);
-        const alpha = lime ? 0.22 : 0.09 + 0.07 * Math.sin(k * Math.PI);
-        const rgb = lime ? '220,231,161' : '141,164,208';
+        const alpha = dark
+          ? (lime ? 0.22 : 0.09 + 0.07 * Math.sin(k * Math.PI))
+          : (lime ? 0.14 : 0.07 + 0.06 * Math.sin(k * Math.PI));
+        const rgb = dark
+          ? (lime ? '220,231,161' : '141,164,208')
+          : (lime ? '43,120,73' : '74,104,166');
         grad.addColorStop(0, `rgba(${rgb},0)`);
         grad.addColorStop(0.35, `rgba(${rgb},${alpha.toFixed(3)})`);
         grad.addColorStop(0.7, `rgba(${rgb},${(alpha * 0.8).toFixed(3)})`);
@@ -275,13 +282,13 @@ export function AuthShowcase() {
             <svg viewBox="0 0 360 110" preserveAspectRatio="none">
               <defs>
                 <linearGradient id="authArea" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#8da4d0" stopOpacity="0.40" />
-                  <stop offset="75%" stopColor="#dce7a1" stopOpacity="0.08" />
-                  <stop offset="100%" stopColor="#dce7a1" stopOpacity="0" />
+                  <stop offset="0%" stopColor="#4a68a6" style={{ stopColor: 'var(--auth-area-start)' }} stopOpacity="0.28" />
+                  <stop offset="75%" stopColor="#2b7849" style={{ stopColor: 'var(--auth-area-end)' }} stopOpacity="0.07" />
+                  <stop offset="100%" stopColor="#2b7849" style={{ stopColor: 'var(--auth-area-end)' }} stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id="authLine" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#8da4d0" />
-                  <stop offset="100%" stopColor="#dce7a1" />
+                  <stop offset="0%" stopColor="#4a68a6" style={{ stopColor: 'var(--auth-line-start)' }} />
+                  <stop offset="100%" stopColor="#2b7849" style={{ stopColor: 'var(--auth-line-end)' }} />
                 </linearGradient>
               </defs>
               <line className="gridln" x1="0" y1="28" x2="360" y2="28" />

@@ -28,7 +28,7 @@ class TestMarketDataScheduler:
             self.sched.shutdown(wait=False)
 
     @pytest.mark.asyncio
-    async def test_schedules_daily_at_15_15_cairo_before_monitoring(self) -> None:
+    async def test_schedules_sun_thu_at_15_45_cairo_before_monitoring(self) -> None:
         start_market_data_scheduler(("COMI.CA",))
         job = self.sched.get_job("market_data_daily_ingestion")
         assert job is not None
@@ -36,7 +36,8 @@ class TestMarketDataScheduler:
 
         fields = {f.name: str(f) for f in job.trigger.fields}
         assert fields["hour"] == "15"
-        assert fields["minute"] == "15"
+        assert fields["minute"] == "45"
+        assert fields["day_of_week"] == "sun,mon,tue,wed,thu"
 
         stop_market_data_scheduler()
         await asyncio.sleep(0.05)

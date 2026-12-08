@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Iterable
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,3 +85,62 @@ async def read_verified_egx_calendar(
 ) -> VerifiedEGXCalendar | None:
     """Public repository entry point used by freshness tools."""
     return await get_verified_egx_calendar(session, start_date, end_date)
+
+
+AUTO_HOLIDAY_NAME = "EGX market closure (auto-detected)"
+AUTO_HOLIDAY_REFERENCE_URL = "https://beta.egx.com.eg/api/bff/egx/market-watch"
+
+
+async def record_auto_detected_holiday(
+    session: AsyncSession,
+    holiday_date: date,
+) -> bool:
+    """Record a non-trading EGX closure without overwriting official entries.
+
+    Returns ``True`` when a new holiday row was inserted.
+    """
+    statement = (
+        pg_insert(EGXMarketHoliday)
+        .values(
+            holiday_date=holiday_date,
+            holiday_name=AUTO_HOLIDAY_NAME,
+            announcement_url=AUTO_HOLIDAY_REFERENCE_URL,
+        )
+        .on_conflict_do_nothing(index_elements=[EGXMarketHoliday.holiday_date])
+        .returning(EGXMarketHoliday.holiday_date)
+    )
+    inserted = await session.scalar(statement)
+    return inserted is not None
+
+
+async def remove_auto_detected_holiday(
+    session: AsyncSession,
+    session_dates: Iterable[date],
+) -> int:
+    """Delete auto-detected holiday rows when real prices arrive for those dates."""
+    dates = sorted(set(session_dates))
+    if not dates:
+        return 0
+    statement = delete(EGXMarketHoliday).where(
+        EGXMarketHoliday.holiday_date.in_(dates),
+        EGXMarketHoliday.holiday_name == AUTO_HOLIDAY_NAME,
+    )
+    result = await session.execute(statement)
+    return int(result.rowcount or 0)
+
+
+async def list_holiday_dates(
+    session: AsyncSession,
+    start_date: date,
+    end_date: date,
+) -> set[date]:
+    """Return known EGX holiday dates inside ``[start_date, end_date]``."""
+    if end_date < start_date:
+        return set()
+    rows = await session.scalars(
+        select(EGXMarketHoliday.holiday_date).where(
+            EGXMarketHoliday.holiday_date >= start_date,
+            EGXMarketHoliday.holiday_date <= end_date,
+        )
+    )
+    return set(rows.all())

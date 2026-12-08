@@ -124,13 +124,12 @@ export function Login() {
             <section
               className="auth-brand"
               aria-label={t('About FinMind')}
-              style={{ color: 'var(--side-hi)' }}
             >
               <div className="glow" /><div className="glow2" /><Motif />
-              <div className="row" style={{ gap: 14, position: 'relative' }}><Logo /><Wordmark height={20} /></div>
+              <div className="row auth-logo" style={{ gap: 12, position: 'relative' }}><Logo ink /><Wordmark color="var(--ink)" height={18} /></div>
               <div className="auth-copy" style={{ position: 'relative' }}>
-                <div className="eyebrow" style={{ color: 'var(--accent-2)' }}>{t('For investors on the Egyptian Exchange')}</div>
-                <h1 className="auth-reveal" style={{ marginTop: 16 }}>{wordsOf(t('See the EGX through your own profile.'))}</h1>
+                <div className="eyebrow">{t('For investors on the Egyptian Exchange')}</div>
+                <h1 className="auth-reveal">{wordsOf(t('See the EGX through your own profile.'))}</h1>
                 <p>{t('FinMind interviews you in Arabic, checks every stock against fixed technical and profile rules, and explains each result with the data it used.')}</p>
               </div>
               <AuthShowcase />
@@ -141,13 +140,15 @@ export function Login() {
               </div>
             </section>
             <section className="auth-form"><div className="box" data-switched={switched || undefined}>
-              <div className="row" style={{ justifyContent: 'flex-end', marginBottom: -12 }}><LangSwitch /></div>
-              <div className="stack" style={{ gap: 10 }}>
-                <div className="eyebrow auth-swap" key={`${mode}-e`}>{create ? t('New to FinMind') : t('Welcome back')}</div>
-                <h2 className="h1 auth-swap" key={`${mode}-h`} style={{ fontSize: 36 }}>{create ? t('Create your account') : t('Sign in to FinMind')}</h2>
+              <div className="stack auth-head">
+                <div className="row auth-form-top">
+                  <div className="eyebrow auth-swap" key={`${mode}-e`}>{create ? t('New to FinMind') : t('Welcome back')}</div>
+                  <LangSwitch />
+                </div>
+                <h2 className="h1 auth-title auth-swap" key={`${mode}-h`}>{create ? t('Create your account') : t('Sign in to FinMind')}</h2>
                 <p className="sub auth-swap" key={`${mode}-s`}>{create ? t('It takes about four minutes, including the interview.') : t('Pick up where you left off.')}</p>
               </div>
-              <div className="seg" role="group" aria-label={t('Sign in or create account')} style={{ alignSelf: 'flex-start' }}>
+              <div className="seg auth-seg" role="group" aria-label={t('Sign in or create account')}>
                 <button data-auth="signin" aria-pressed={!create} onClick={() => { setMode('signin'); setSwitched(true); setError(null); }}>{t('Sign in')}</button>
                 <button data-auth="create" aria-pressed={create} onClick={() => { setMode('create'); setSwitched(true); setError(null); }}>{t('Create account')}</button>
               </div>
@@ -157,7 +158,7 @@ export function Login() {
                 </button>
                 <div className="or">{t('or')}</div>
               </>}
-              <form className="stack" style={{ gap: 18 }} noValidate onSubmit={submit}>
+              <form className="stack auth-fields" noValidate onSubmit={submit}>
                 {create && (
                   <div className="auth-unfold"><div className="field"><label htmlFor="au-name">{t('Full name')}</label>
                     <input className="input" id="au-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={touched && bad.name} dir="auto" />
@@ -169,13 +170,13 @@ export function Login() {
                 <div className="field"><label htmlFor="au-pass">{t('Password')}</label>
                   <input className="input" id="au-pass" type="password" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={touched && bad.password} />
                   {touched && bad.password ? <span className="err">{t('Passwords are at least 8 characters.')}</span> : create && <span className="hint">{t('At least 8 characters.')}</span>}</div>
-                <label className="row" style={{ gap: 10, fontSize: 14 }}>
-                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 18, height: 18, accentColor: 'var(--ink)' }} /> {t('Keep me signed in on this device')}
+                <label className="row auth-remember">
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {t('Keep me signed in on this device')}
                 </label>
                 {error && <p className="formerr" role="alert">{error}</p>}
                 <button className="btn primary lg block" type="submit" id="au-submit" disabled={busy || googleBusy} aria-busy={busy}>{create ? t('Create account') : t('Sign in')}</button>
               </form>
-              <p className="meta" style={{ textAlign: 'center', borderTop: '1px solid var(--line)', paddingTop: 20 }}>{t('FinMind gives information, not personal investment advice.')}</p>
+              <p className="meta auth-foot">{t('FinMind gives information, not personal investment advice.')}</p>
             </div></section>
           </div>
         </main></div>

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
+import logging
+import os
+from time import monotonic
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +18,10 @@ from app.market.schemas import (
     MarketIndexRead,
     MarketOverviewRead,
     MarketSnapshotSummary,
+    MarketStatusRead,
     MarketStockRead,
 )
+from app.market_data.daily_providers import EgxBffClient
 from app.market_data.models import StockPrice
 from app.technical_analysis.config import EGX30_TICKERS, EGX30_UNIVERSE_VERSION
 from app.technical_analysis.models import TechnicalSnapshot
@@ -24,10 +30,79 @@ INDEX_SESSIONS = 250
 SPARK_SESSIONS = 60
 INDEX_BASE = 100.0
 INDEX_LABEL = "FinMind EGX30 universe, equal-weight (base 100)"
+OFFICIAL_INDEX_LABEL = "EGX30 official index"
 # Calendar days of prices to read: comfortably more than INDEX_SESSIONS sessions.
 _PRICE_LOOKBACK_DAYS = 420
+_MARKET_STATUS_TTL_SECONDS = 60.0
+_OFFICIAL_INDEX_TTL_SECONDS = 300.0
+
+logger = logging.getLogger(__name__)
+_market_status_cache: tuple[float, MarketStatusRead] | None = None
+_official_index_cache: tuple[float, list[PricePoint]] | None = None
 
 PricePoint = tuple[date, float]
+
+
+async def get_egx_market_status(*, force_refresh: bool = False) -> MarketStatusRead | None:
+    """Return cached live EGX market status (Open/Closed), or None when unavailable."""
+    global _market_status_cache
+
+    if os.environ.get("PYTEST_CURRENT_TEST") and not force_refresh:
+        return None
+
+    now = monotonic()
+    if (
+        not force_refresh
+        and _market_status_cache is not None
+        and now - _market_status_cache[0] < _MARKET_STATUS_TTL_SECONDS
+    ):
+        return _market_status_cache[1]
+
+    try:
+        snapshot = await EgxBffClient(timeout_seconds=4.0).fetch_market_status()
+        status = MarketStatusRead(
+            status=snapshot.status,
+            status_ar=snapshot.status_ar,
+            status_date=snapshot.status_date,
+            is_open=snapshot.is_open,
+            source=snapshot.source,
+        )
+        _market_status_cache = (now, status)
+        return status
+    except Exception as exc:
+        logger.warning("Failed to fetch live EGX market status: %s", exc)
+        return _market_status_cache[1] if _market_status_cache is not None else None
+
+
+async def get_official_egx30_index(
+    *, force_refresh: bool = False
+) -> list[PricePoint] | None:
+    """Return cached official EGX30 daily closes, or None when unavailable."""
+    global _official_index_cache
+
+    if os.environ.get("PYTEST_CURRENT_TEST") and not force_refresh:
+        return None
+
+    now = monotonic()
+    if (
+        not force_refresh
+        and _official_index_cache is not None
+        and now - _official_index_cache[0] < _OFFICIAL_INDEX_TTL_SECONDS
+    ):
+        return _official_index_cache[1]
+
+    try:
+        points = await EgxBffClient(timeout_seconds=6.0).fetch_index_series(
+            "CASE30", interval=400
+        )
+        trimmed = points[-INDEX_SESSIONS:]
+        if len(trimmed) < 2:
+            raise RuntimeError("EGX BFF index-data returned fewer than 2 points")
+        _official_index_cache = (now, trimmed)
+        return trimmed
+    except Exception as exc:
+        logger.warning("Failed to fetch official EGX30 index: %s", exc)
+        return _official_index_cache[1] if _official_index_cache is not None else None
 
 
 def symbol_for(ticker: str) -> str:
@@ -209,14 +284,35 @@ async def build_market_overview(
             )
         )
 
-    index_dates, index_values = equal_weight_index(closes)
+    official_points, market_status = await asyncio.gather(
+        get_official_egx30_index(),
+        get_egx_market_status(),
+    )
+    if official_points:
+        index = MarketIndexRead(
+            label=OFFICIAL_INDEX_LABEL,
+            base=official_points[0][1],
+            dates=[d for d, _ in official_points],
+            values=[v for _, v in official_points],
+            is_official=True,
+            source="egx_bff",
+        )
+    else:
+        index_dates, index_values = equal_weight_index(closes)
+        index = MarketIndexRead(
+            label=INDEX_LABEL,
+            base=INDEX_BASE,
+            dates=index_dates,
+            values=index_values,
+            is_official=False,
+            source="equal_weight",
+        )
     return MarketOverviewRead(
         as_of=newest,
         universe="EGX30",
         universe_version=universe_version,
         count=len(stocks),
         stocks=stocks,
-        index=MarketIndexRead(
-            label=INDEX_LABEL, base=INDEX_BASE, dates=index_dates, values=index_values
-        ),
+        index=index,
+        market_status=market_status,
     )

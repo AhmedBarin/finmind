@@ -7,7 +7,7 @@ import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -259,6 +259,36 @@ class EodhdFetcher:
         return await self._fetch_with_client(
             self._client, ticker, symbol, params, action_params
         )
+
+    async def fetch_latest_eod_date(
+        self,
+        ticker: str,
+        *,
+        lookback_days: int = 10,
+    ) -> date | None:
+        """Probe the latest EOD bar date using a single ``/eod/`` API call."""
+        if lookback_days < 1:
+            raise ValueError("lookback_days must be at least 1")
+        if not self._token:
+            raise RuntimeError(
+                "EODHD fallback requires EODHD_API_TOKEN (or EODHD_TOKEN)."
+            )
+        symbol = self._eodhd_symbol(ticker)
+        start_date = (
+            datetime.now(CAIRO_TZ).date() - timedelta(days=lookback_days)
+        ).isoformat()
+        params = {"period": "d", "order": "a", "from": start_date}
+        if self._client is None:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                payload = await self._request_json(client, "eod", symbol, params=params)
+        else:
+            payload = await self._request_json(self._client, "eod", symbol, params=params)
+        dates = [
+            date.fromisoformat(str(item["date"])[:10])
+            for item in payload
+            if item.get("date")
+        ]
+        return max(dates) if dates else None
 
     async def _fetch_with_client(
         self,
