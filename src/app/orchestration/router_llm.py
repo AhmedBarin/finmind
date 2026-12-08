@@ -19,6 +19,9 @@ _INDICATOR_PATTERNS: tuple[tuple[str, str], ...] = (
     ("SMA200", r"\bsma\s*200\b|متوسط\s*200"),
     ("BOLLINGER", r"\bbollinger\b|\bbb\b|بولينجر"),
     ("VOLUME", r"\bvolume\b|حجم التداول|السيولة"),
+    ("MOMENTUM", r"\bmomentum\b|الزخم"),
+    ("Support/Resistance", r"support\s*(?:and|&)\s*resistance|support|resistance|الدعم|المقاومة"),
+    ("Trend Regime", r"\btrend\b|trend regime|الاتجاه|الترند|حالة السوق"),
     ("SETUP_SCORE", r"\bsetup\s*score\b|درجة الإعداد|التقييم الفني"),
 )
 
@@ -159,6 +162,20 @@ class SemanticRouter:
                     intents = ["stock_qa"]
 
                 needs_clarification = plan.needs_clarification
+                # These are general educational/profile questions and must not
+                # be sent to stock tools merely because a financial word appears.
+                general_glossary = (
+                    not canonical_tickers
+                    and bool(re.search(r"ما معنى|يعني إيه|يعني ايه|what is|what are|meaning of", text, re.IGNORECASE))
+                    and bool(re.search(r"الزخم|المقاومة|الدعم|السيولة|التذبذب|rsi|macd|adx|atr|momentum|support|resistance", text, re.IGNORECASE))
+                )
+                profile_question = bool(
+                    re.search(r"investor profile|my profile|ملفي الاستثماري|بروفايلي|ملفك الاستثماري", text, re.IGNORECASE)
+                )
+                if general_glossary:
+                    intents = ["glossary"]
+                elif profile_question and not canonical_tickers:
+                    intents = ["profile_help"]
                 # alert_explain never needs a ticker: without an alert id the
                 # latest alert is explained.
                 if any(i in {"follow_up", "glossary", "general_help", "profile_help", "alert_explain"} for i in intents):
