@@ -7,6 +7,9 @@ server {
     listen ${PORT};
     server_name _;
 
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    set $backend_upstream "${BACKEND_URL}";
+
     root /usr/share/nginx/html;
     client_max_body_size 10m;
 
@@ -33,7 +36,7 @@ server {
     }
 
     location /api/ {
-        proxy_pass ${BACKEND_URL};
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -45,7 +48,7 @@ server {
     }
 
     location /news/ {
-        proxy_pass ${BACKEND_URL};
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -57,7 +60,7 @@ server {
     }
 
     location = /health {
-        proxy_pass ${BACKEND_URL};
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
@@ -65,7 +68,7 @@ server {
     }
 
     location = /health/ready {
-        proxy_pass ${BACKEND_URL};
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
@@ -73,7 +76,7 @@ server {
     }
 
     location ~ ^/(docs|redoc|openapi\.json)$ {
-        proxy_pass ${BACKEND_URL};
+        proxy_pass $backend_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
