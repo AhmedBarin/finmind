@@ -25,7 +25,7 @@ from app.core.security import jwt_secret_problem
 from app.db.session import engine
 from app.explanation.evidence import NewsToolsEvidenceBackend
 from app.core.llm_provider import chat_endpoints, llm_configured
-from app.explanation.llm import GeminiStructuredLLMClient, GroqStructuredLLMClient
+from app.explanation.llm import GroqStructuredLLMClient
 from app.explanation.router import router as explanation_router
 from app.explanation.service import PreparedExplanationService
 from app.investor.checkpointer import open_postgres_checkpointer
@@ -88,34 +88,32 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.orchestrator_checkpointer = checkpointer
         if llm_configured(settings):
             evidence_backend = NewsToolsEvidenceBackend(get_news_retrieval_tools())
-            followup_llm = (
-                GeminiStructuredLLMClient(
-                    api_key=settings.gemini_api_key,
-                    model=settings.gemini_model,
-                )
-                if settings.gemini_api_key and settings.gemini_api_key.get_secret_value().strip()
-                else None
-            )
+            interactive_llm = GroqStructuredLLMClient.from_settings(settings)
             logger.warning(
-                "Explanation providers: recommendation=%s follow_up=%s",
-                type(followup_llm).__name__ if followup_llm is not None else "Groq/local",
-                type(followup_llm).__name__ if followup_llm is not None else "Groq/local",
+                "LLM routing: interactive=%s (fallback=%s) news_analysis=%s",
+                interactive_llm.model_name,
+                settings.gemini_model if settings.gemini_api_key else "none",
+                settings.gemini_news_model if settings.gemini_api_key else (settings.news_analysis_model or settings.groq_default_model),
             )
             app.state.explanation_core_service = PreparedExplanationService(
-                llm=GroqStructuredLLMClient.from_settings(settings),
-                recommendation_llm=followup_llm,
-                followup_llm=followup_llm,
+                llm=interactive_llm,
+                recommendation_llm=interactive_llm,
+                followup_llm=interactive_llm,
                 evidence_retriever=evidence_backend,
                 checkpointer=checkpointer,
             )
+            orchestrator_llm = interactive_llm
         else:
             logger.warning(
-                "Explanation service disabled: neither GROQ_API_KEY nor LOCAL_LLM_BASE_URL is set"
+                "Explanation service disabled: neither GEMINI_API_KEY, GROQ_API_KEY nor LOCAL_LLM_BASE_URL is set"
             )
             app.state.explanation_core_service = None
+            orchestrator_llm = None
         app.state.chat_orchestrator = UnifiedCopilotService(
             checkpointer=checkpointer,
             explanation_service=app.state.explanation_core_service,
+            llm=orchestrator_llm,
+            router_llm=orchestrator_llm,
         )
         start_scheduler()
         stack.callback(stop_scheduler)

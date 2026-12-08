@@ -328,6 +328,7 @@ class UnifiedCopilotService:
         checkpointer: Any = None,
         explanation_service: PreparedExplanationService | None = None,
         llm: LLMClient | None = None,
+        router_llm: LLMClient | None = None,
     ) -> None:
         self.checkpointer = checkpointer
         resolved_llm = llm
@@ -339,7 +340,7 @@ class UnifiedCopilotService:
                 logger.exception("Failed to initialize GroqStructuredLLMClient for orchestrator")
                 resolved_llm = None
         self.llm = resolved_llm
-        self.router = SemanticRouter(resolved_llm)
+        self.router = SemanticRouter(router_llm or resolved_llm)
         self.resolver = TickerResolver()
         self.explanation_service = explanation_service
         self._memory: dict[str, OrchestratorState] = {}

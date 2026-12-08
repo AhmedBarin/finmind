@@ -12,8 +12,8 @@ import { CountUp, DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSke
 import { companyName, confidenceText, enumText, FAMILIES, HAS_RESULT, mainReason, notAdvice, qualityFlagText, sectorName } from '../../lib/domain';
 import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
 import { currentLocale, t, tx } from '../../lib/i18n';
-import { useSession } from '../../lib/session';
-import { useWatchlist } from '../../lib/storage';
+import { useOptionalUserId, useSession } from '../../lib/session';
+import { usePersistedQaLog, useWatchlist } from '../../lib/storage';
 import { NewsRow } from '../news/articles';
 
 const TABS = ['technicals', 'snapshots', 'news', 'ask'] as const;
@@ -240,7 +240,8 @@ export const explainError = (e: unknown) => e instanceof ApiError && e.status ==
   ? t('This needs the explanation agent, which isn’t configured on this server.') : e instanceof Error ? e.message : t('Failed');
 
 function Ask({ stock: s }: { stock: MarketStock }) {
-  const [log, setLog] = useState<{ q: string; a?: RoutedQuestion; err?: unknown }[]>([]);
+  const userId = useOptionalUserId();
+  const [log, setLog] = usePersistedQaLog<RoutedQuestion>(`fm-stock-ask-${userId}-${s.symbol}`);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);

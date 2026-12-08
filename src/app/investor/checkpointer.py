@@ -8,6 +8,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 
 def postgres_conninfo_from_database_url(database_url: str) -> str:
@@ -50,7 +52,19 @@ async def open_postgres_checkpointer(
     ``checkpoints`` tables if they do not exist yet.
     """
     conninfo = postgres_conninfo_from_database_url(database_url)
-    async with AsyncPostgresSaver.from_conn_string(conninfo) as checkpointer:
+    async with AsyncConnectionPool(
+        conninfo=conninfo,
+        min_size=1,
+        max_size=10,
+        open=False,
+        check=AsyncConnectionPool.check_connection,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+        },
+    ) as pool:
+        checkpointer = AsyncPostgresSaver(conn=pool)
         if setup:
             await checkpointer.setup()
         yield checkpointer

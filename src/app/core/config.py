@@ -22,8 +22,9 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_news_model: str = "gemini-3.5-flash"
     explanation_model: str | None = None
-    groq_default_model: str = "openai/gpt-oss-120b"
+    groq_default_model: str = "qwen/qwen3.8-27b"
     news_analysis_model: str | None = None
     news_agent_api_token: SecretStr | None = None
     news_agent_rate_limit_per_minute: int = 30

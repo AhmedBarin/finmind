@@ -49,8 +49,29 @@ def _local_chat_model():
     )
 
 
+def _gemini_chat_model():
+    """Gemini OpenAI-compatible chat model for News Agent fallback, or None."""
+    from app.core.config import settings
+    from app.core.llm_provider import GEMINI_OPENAI_BASE_URL
+
+    key = settings.gemini_api_key.get_secret_value().strip() if settings.gemini_api_key else ""
+    model = (settings.gemini_model or "").strip()
+    if not key or not model:
+        return None
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
+        model=model,
+        base_url=f"{GEMINI_OPENAI_BASE_URL}/",
+        api_key=key,
+        temperature=0,
+        timeout=30.0,
+        max_retries=0,
+    )
+
+
 def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
-    """Groq first and the local model as fallback, or local only when
+    """Groq first with Gemini and optional local fallback, or local only when
     LLM_FORCE_LOCAL is set. Returns the primary model and agent middleware."""
     from app.core.config import settings
 
@@ -59,19 +80,31 @@ def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
         if local is None:
             raise RuntimeError("LLM_FORCE_LOCAL is set but LOCAL_LLM_BASE_URL is not")
         return local, []
+
+    gemini = _gemini_chat_model()
+    fallbacks = [m for m in (gemini, local) if m is not None]
+
+    resolved_key = (api_key or "").strip()
+    if not resolved_key and gemini is not None:
+        if local is None:
+            return gemini, []
+        from langchain.agents.middleware import ModelFallbackMiddleware
+
+        return gemini, [ModelFallbackMiddleware(local)]
+
     kwargs = {"model": model_name, "temperature": 0}
-    if api_key:
-        kwargs["api_key"] = api_key
+    if resolved_key:
+        kwargs["api_key"] = resolved_key
     # Groq rate limits surface as errors; without retries the fallback model
     # takes over at once instead of after several backoff waits.
-    if local is not None:
+    if fallbacks:
         kwargs["max_retries"] = 0
     primary = chat_groq_cls(**kwargs)
-    if local is None:
+    if not fallbacks:
         return primary, []
     from langchain.agents.middleware import ModelFallbackMiddleware
 
-    return primary, [ModelFallbackMiddleware(local)]
+    return primary, [ModelFallbackMiddleware(*fallbacks)]
 
 
 class LangChainNewsAgent:
