@@ -5,10 +5,8 @@
  * same text, so `t()` only accepts strings that have a translation and a
  * missing one fails the type check. */
 import { Fragment, createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import { ar as arDict, type ArKey, type PluralForms } from '../i18n/ar';
 export type { ArKey };
-import { prefersReducedMotion, type VTDoc } from './motion';
 
 export type Locale = 'en' | 'ar';
 const ar: Record<string, string | PluralForms> = arDict;
@@ -82,17 +80,11 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocale] = useState<Locale>(current);
   useEffect(() => { apply(locale); }, [locale]);
   const set = useCallback((l: Locale) => {
+    if (l === current) return;
     try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
-    const update = () => flushSync(() => { apply(l); setLocale(l); });
-    const doc = document as VTDoc;
-    // Cross-fade the whole page between the two languages where supported.
-    // A hidden page can't run a transition (its promises reject), so it
-    // switches at once.
-    if (doc.startViewTransition && !prefersReducedMotion() && !document.hidden) {
-      const vt = doc.startViewTransition(update) as { finished: Promise<void>; ready?: Promise<void> };
-      vt.ready?.catch(() => {});
-      vt.finished.catch(() => {});
-    } else update();
+    // Remount directly via Fragment key so staggered entrance animations play sequentially.
+    apply(l);
+    setLocale(l);
   }, []);
   // Keyed on the locale: a language switch re-renders every screen, so text
   // read from module-level helpers (labels, formatters) is always current.

@@ -83,14 +83,11 @@ const GATE_AT_MS = [650, 1150, 1650] as const;
 
 const RING_RADIUS = 13;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const PARTICLE_COUNT = 16;
+const PARTICLE_COUNT = 24;
+const HEADER_TICKS = 10;
 
 const areaOf = (path: string) => `${path} L 352 108 L 4 108 Z`;
 const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
-
-function prefersReducedMotion() {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 /** Counts from the previous value to the new one. */
 function useTween(value: number, ms = 1100) {
@@ -98,7 +95,7 @@ function useTween(value: number, ms = 1100) {
   const from = useRef(value);
   useEffect(() => {
     const start = from.current;
-    if (start === value || prefersReducedMotion()) {
+    if (start === value || typeof requestAnimationFrame === 'undefined') {
       from.current = value;
       setShown(value);
       return;
@@ -179,7 +176,6 @@ export function AuthShowcase() {
     }
     if (!ctx) return;
     const c = ctx;
-    const still = prefersReducedMotion();
     const canHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches;
 
     let width = 0;
@@ -197,14 +193,14 @@ export function AuthShowcase() {
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (still) draw(0);
+      draw((performance.now() - t0) / 1000);
     };
 
-    const LINES = 11;
+    const LINES = 13;
     const waveY = (u: number, time: number, lineIdx: number, base: number, amp: number) =>
       base
-      + Math.sin(u * 5.2 + time * 0.22 + lineIdx * 0.55) * amp
-      + Math.sin(u * 11.3 - time * 0.14 + lineIdx * 1.3) * amp * 0.28;
+      + Math.sin(u * 5.0 + time * 0.48 + lineIdx * 0.55) * amp
+      + Math.sin(u * 10.6 - time * 0.30 + lineIdx * 1.25) * amp * 0.32;
 
     const draw = (time: number) => {
       c.clearRect(0, 0, width, height);
@@ -213,29 +209,30 @@ export function AuthShowcase() {
         || (theme !== 'light' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
       // Blend subtle autonomous motion when pointer isn't hovering so mobile feels alive.
-      const orbitX = Math.sin(time * 0.35) * 0.36;
-      const orbitY = Math.cos(time * 0.27) * 0.24;
+      const orbitX = Math.sin(time * 0.45) * 0.42;
+      const orbitY = Math.cos(time * 0.34) * 0.28;
       const blendX = eased.x * eased.active + orbitX * (1 - eased.active);
       const blendY = eased.y * eased.active + orbitY * (1 - eased.active);
       const pxp = (blendX * 0.5 + 0.5) * width;
       const pyp = (blendY * 0.5 + 0.5) * height;
-      const bendStrength = Math.max(0.45, eased.active);
+      const bendStrength = Math.max(0.55, eased.active);
 
       for (let i = 0; i < LINES; i += 1) {
         const k = i / (LINES - 1);
-        const base = height * (0.20 + k * 0.64);
-        const amp = (width < 520 ? 12 : 18) + (width < 520 ? 14 : 22) * Math.sin(k * Math.PI);
-        const lime = i === 3 || i === 7;
+        // Span from upper header backdrop (4%) down to bottom (92%) so the area above the card moves visibly too.
+        const base = height * (0.04 + k * 0.88);
+        const amp = (width < 520 ? 11 : 16) + (width < 520 ? 13 : 20) * Math.sin(k * Math.PI);
+        const lime = i === 1 || i === 4 || i === 9;
         const grad = c.createLinearGradient(0, 0, width, 0);
         const alpha = dark
-          ? (lime ? 0.24 : 0.10 + 0.08 * Math.sin(k * Math.PI))
-          : (lime ? 0.20 : 0.09 + 0.07 * Math.sin(k * Math.PI));
+          ? (lime ? 0.24 : 0.11 + 0.08 * Math.sin(k * Math.PI))
+          : (lime ? 0.21 : 0.095 + 0.07 * Math.sin(k * Math.PI));
         const rgb = dark
           ? (lime ? '220,231,161' : '141,164,208')
           : (lime ? '43,120,73' : '74,104,166');
         grad.addColorStop(0, `rgba(${rgb},0)`);
-        grad.addColorStop(0.28, `rgba(${rgb},${alpha.toFixed(3)})`);
-        grad.addColorStop(0.72, `rgba(${rgb},${(alpha * 0.85).toFixed(3)})`);
+        grad.addColorStop(0.24, `rgba(${rgb},${alpha.toFixed(3)})`);
+        grad.addColorStop(0.76, `rgba(${rgb},${(alpha * 0.88).toFixed(3)})`);
         grad.addColorStop(1, `rgba(${rgb},0)`);
         c.beginPath();
         for (let x = -10; x <= width + 20; x += 12) {
@@ -243,36 +240,86 @@ export function AuthShowcase() {
           let y = waveY(u, time, i, base, amp);
           const dx = x - pxp;
           const dy = y - pyp;
-          const near = Math.exp(-(dx * dx) / (2 * 140 * 140) - (dy * dy) / (2 * 120 * 120));
-          y += near * bendStrength * 16 * (dy >= 0 ? 1 : -1);
+          const near = Math.exp(-(dx * dx) / (2 * 145 * 145) - (dy * dy) / (2 * 125 * 125));
+          y += near * bendStrength * 18 * (dy >= 0 ? 1 : -1);
           if (x === -10) c.moveTo(x, y);
           else c.lineTo(x, y);
         }
         c.strokeStyle = grad;
-        c.lineWidth = lime ? 1.4 : 1;
+        c.lineWidth = lime ? 1.45 : 1;
         c.stroke();
       }
 
-      // Luminous data nodes drifting slowly along the accent contour bands.
+      // Subtle rising telemetry ticks in the upper header zone behind the hero text.
+      for (let m = 0; m < HEADER_TICKS; m += 1) {
+        const u = ((m / HEADER_TICKS) + time * 0.015) % 1;
+        const x = u * width;
+        const driftY = height * (0.08 + ((m * 37) % 32) / 100) + Math.sin(time * 0.75 + m * 1.4) * 10;
+        const barH = 12 + 14 * (0.5 + 0.5 * Math.sin(time * 1.1 + m * 2.1));
+        const fade = Math.sin(u * Math.PI) * (0.55 + 0.45 * Math.sin(time * 0.9 + m));
+        const lime = m % 3 === 0;
+        const rgb = dark
+          ? (lime ? '220,231,161' : '141,164,208')
+          : (lime ? '43,120,73' : '74,104,166');
+        const tickAlpha = (dark ? 0.22 : 0.16) * fade;
+        const tickGrad = c.createLinearGradient(x, driftY - barH, x, driftY);
+        tickGrad.addColorStop(0, `rgba(${rgb},0)`);
+        tickGrad.addColorStop(0.5, `rgba(${rgb},${tickAlpha.toFixed(3)})`);
+        tickGrad.addColorStop(1, `rgba(${rgb},0)`);
+        c.beginPath();
+        c.moveTo(x, driftY - barH);
+        c.lineTo(x, driftY);
+        c.strokeStyle = tickGrad;
+        c.lineWidth = 1.5;
+        c.stroke();
+      }
+
+      // Luminous data nodes with comet tails drifting smoothly along the waves (including top band).
       for (let j = 0; j < PARTICLE_COUNT; j += 1) {
         const lime = j % 3 === 0;
-        const lineIdx = lime ? (j % 2 === 0 ? 3 : 7) : ((j * 2 + 1) % LINES);
+        const lineIdx = lime ? ([1, 4, 9][j % 3] ?? 4) : (j % LINES);
         const k = lineIdx / (LINES - 1);
-        const base = height * (0.20 + k * 0.64);
-        const amp = (width < 520 ? 12 : 18) + (width < 520 ? 14 : 22) * Math.sin(k * Math.PI);
-        const u = ((j / PARTICLE_COUNT) + time * (0.012 + (j % 4) * 0.004)) % 1;
+        const base = height * (0.04 + k * 0.88);
+        const amp = (width < 520 ? 11 : 16) + (width < 520 ? 13 : 20) * Math.sin(k * Math.PI);
+        const u = ((j / PARTICLE_COUNT) + time * (0.022 + (j % 4) * 0.006)) % 1;
         const x = u * width;
         const y = waveY(u, time, lineIdx, base, amp);
+        const tailU = Math.max(0, u - 0.035);
+        const tailX = tailU * width;
+        const tailY = waveY(tailU, time, lineIdx, base, amp);
         const edgeFade = Math.sin(u * Math.PI);
-        const pulse = 0.6 + 0.4 * Math.sin(time * 1.4 + j * 1.7);
+        const pulse = 0.6 + 0.4 * Math.sin(time * 1.9 + j * 1.7);
         const rgb = dark
           ? (lime ? '220,231,161' : '163,184,224')
           : (lime ? '43,120,73' : '74,104,166');
-        const glowAlpha = (dark ? 0.34 : 0.24) * edgeFade * pulse;
-        const coreAlpha = (dark ? 0.72 : 0.56) * edgeFade * pulse;
-        const r = lime ? 2.1 : 1.6;
+        const glowAlpha = (dark ? 0.36 : 0.26) * edgeFade * pulse;
+        const coreAlpha = (dark ? 0.78 : 0.62) * edgeFade * pulse;
+        const r = lime ? 2.2 : 1.7;
+
+        const tailGrad = c.createLinearGradient(tailX, tailY, x, y);
+        tailGrad.addColorStop(0, `rgba(${rgb},0)`);
+        tailGrad.addColorStop(1, `rgba(${rgb},${(coreAlpha * 0.55).toFixed(3)})`);
         c.beginPath();
-        c.arc(x, y, r * 2.8, 0, Math.PI * 2);
+        c.moveTo(tailX, tailY);
+        c.lineTo(x, y);
+        c.strokeStyle = tailGrad;
+        c.lineWidth = r;
+        c.stroke();
+
+        // Subtle radar pulse ring on a few upper/mid nodes
+        if (j % 5 === 0) {
+          const ringPhase = (time * 0.42 + j * 0.25) % 1;
+          const ringR = r * (1.8 + ringPhase * 6.5);
+          const ringAlpha = (1 - ringPhase) * 0.32 * edgeFade;
+          c.beginPath();
+          c.arc(x, y, ringR, 0, Math.PI * 2);
+          c.strokeStyle = `rgba(${rgb},${ringAlpha.toFixed(3)})`;
+          c.lineWidth = 1;
+          c.stroke();
+        }
+
+        c.beginPath();
+        c.arc(x, y, r * 2.9, 0, Math.PI * 2);
         c.fillStyle = `rgba(${rgb},${glowAlpha.toFixed(3)})`;
         c.fill();
         c.beginPath();
@@ -316,7 +363,7 @@ export function AuthShowcase() {
     };
 
     const startLoop = () => {
-      if (!still && !document.hidden && !raf) {
+      if (!document.hidden && !raf) {
         raf = requestAnimationFrame(frame);
       }
     };
@@ -343,11 +390,9 @@ export function AuthShowcase() {
     ro?.observe(host);
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', onVis);
-    if (!still) {
-      host.addEventListener('pointermove', move);
-      host.addEventListener('pointerleave', leave);
-      startLoop();
-    }
+    host.addEventListener('pointermove', move);
+    host.addEventListener('pointerleave', leave);
+    startLoop();
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
