@@ -29,6 +29,29 @@ Formatting rules:
 LANGUAGE_NAMES = {"ar": "Arabic", "en": "English"}
 
 
+def _openai_chat_model(
+    *,
+    base_url: str,
+    model: str,
+    api_key: str,
+    timeout: float,
+    extra_body: dict | None = None,
+):
+    from langchain_openai import ChatOpenAI
+
+    kwargs = {
+        "model": model,
+        "base_url": f"{base_url.rstrip('/')}/",
+        "api_key": api_key,
+        "temperature": 0,
+        "timeout": timeout,
+        "max_retries": 0,
+    }
+    if extra_body is not None:
+        kwargs["extra_body"] = extra_body
+    return ChatOpenAI(**kwargs)
+
+
 def _local_chat_model():
     """The local OpenAI-compatible model (Ollama), or None when not configured."""
     from app.core.config import settings
@@ -49,6 +72,34 @@ def _local_chat_model():
     )
 
 
+def _cerebras_chat_model():
+    from app.core.config import settings
+    from app.core.llm_provider import CEREBRAS_BASE_URL
+
+    key = settings.cerebras_api_key.get_secret_value().strip() if settings.cerebras_api_key else ""
+    model = (settings.cerebras_model or "").strip()
+    if not key or not model:
+        return None
+    return _openai_chat_model(base_url=CEREBRAS_BASE_URL, model=model, api_key=key, timeout=20.0)
+
+
+def _nvidia_chat_model():
+    from app.core.config import settings
+    from app.core.llm_provider import NVIDIA_BASE_URL
+
+    key = settings.nvidia_api_key.get_secret_value().strip() if settings.nvidia_api_key else ""
+    model = (settings.nvidia_model or "").strip()
+    if not key or not model:
+        return None
+    return _openai_chat_model(
+        base_url=NVIDIA_BASE_URL,
+        model=model,
+        api_key=key,
+        timeout=25.0,
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+    )
+
+
 def _gemini_chat_model():
     """Gemini OpenAI-compatible chat model for News Agent fallback, or None."""
     from app.core.config import settings
@@ -58,21 +109,12 @@ def _gemini_chat_model():
     model = (settings.gemini_model or "").strip()
     if not key or not model:
         return None
-    from langchain_openai import ChatOpenAI
-
-    return ChatOpenAI(
-        model=model,
-        base_url=f"{GEMINI_OPENAI_BASE_URL}/",
-        api_key=key,
-        temperature=0,
-        timeout=30.0,
-        max_retries=0,
-    )
+    return _openai_chat_model(base_url=GEMINI_OPENAI_BASE_URL, model=model, api_key=key, timeout=30.0)
 
 
 def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
-    """Groq first with Gemini and optional local fallback, or local only when
-    LLM_FORCE_LOCAL is set. Returns the primary model and agent middleware."""
+    """Build the interactive 4-provider chain (Cerebras -> Groq -> NVIDIA -> Gemini -> local),
+    or local only when LLM_FORCE_LOCAL is set."""
     from app.core.config import settings
 
     local = _local_chat_model()
@@ -81,25 +123,25 @@ def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
             raise RuntimeError("LLM_FORCE_LOCAL is set but LOCAL_LLM_BASE_URL is not")
         return local, []
 
+    cerebras = _cerebras_chat_model()
+    nvidia = _nvidia_chat_model()
     gemini = _gemini_chat_model()
-    fallbacks = [m for m in (gemini, local) if m is not None]
+    has_other_fallbacks = any(m is not None for m in (cerebras, nvidia, gemini, local))
 
+    groq = None
     resolved_key = (api_key or "").strip()
-    if not resolved_key and gemini is not None:
-        if local is None:
-            return gemini, []
-        from langchain.agents.middleware import ModelFallbackMiddleware
+    if resolved_key or not has_other_fallbacks:
+        kwargs = {"model": model_name, "temperature": 0}
+        if resolved_key:
+            kwargs["api_key"] = resolved_key
+        # Rate limits surface as errors; without retries the fallback takes over at once.
+        if has_other_fallbacks:
+            kwargs["max_retries"] = 0
+        groq = chat_groq_cls(**kwargs)
 
-        return gemini, [ModelFallbackMiddleware(local)]
-
-    kwargs = {"model": model_name, "temperature": 0}
-    if resolved_key:
-        kwargs["api_key"] = resolved_key
-    # Groq rate limits surface as errors; without retries the fallback model
-    # takes over at once instead of after several backoff waits.
-    if fallbacks:
-        kwargs["max_retries"] = 0
-    primary = chat_groq_cls(**kwargs)
+    chain = [m for m in (cerebras, groq, nvidia, gemini, local) if m is not None]
+    primary = chain[0]
+    fallbacks = chain[1:]
     if not fallbacks:
         return primary, []
     from langchain.agents.middleware import ModelFallbackMiddleware

@@ -84,7 +84,9 @@ class GroqStructuredLLMClient(LLMClient):
         model = (config.explanation_model or "").strip() or config.groq_default_model
         endpoints = chat_endpoints(model, groq_timeout_seconds=20.0, config=config)
         if not endpoints:
-            raise StructuredLLMError("GROQ_API_KEY is not configured")
+            raise StructuredLLMError(
+                "No LLM provider configured (set CEREBRAS_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, GEMINI_API_KEY, or LOCAL_LLM_BASE_URL)"
+            )
         return cls(endpoints=endpoints)
 
     async def generate_structured(

@@ -107,19 +107,35 @@ async def analyze_pending_articles(
     limit: int,
     summary: NewsPipelineSummary,
     source_ids: Collection[UUID] | None = None,
+    article_delay_seconds: float | None = None,
 ) -> set[UUID]:
     """Analyse pending articles; return the companies that got a new analysis."""
     statement = select(NewsArticle.id).where(NewsArticle.processing_status == "pending")
     if source_ids is not None:
         statement = statement.where(NewsArticle.source_id.in_(list(source_ids)))
+    has_company_link = (
+        select(ArticleCompanyLink.id)
+        .where(
+            ArticleCompanyLink.article_id == NewsArticle.id,
+            ArticleCompanyLink.link_status != "rejected",
+        )
+        .exists()
+    )
     statement = statement.order_by(
-        NewsArticle.published_at.desc().nulls_last(), NewsArticle.retrieved_at.desc()
+        has_company_link.desc(),
+        NewsArticle.published_at.desc().nulls_last(),
+        NewsArticle.retrieved_at.desc(),
     ).limit(limit)
     async with session_factory() as session:
         article_ids = list((await session.scalars(statement)).all())
 
+    delay = (
+        settings.news_analysis_delay_seconds
+        if article_delay_seconds is None
+        else max(0.0, article_delay_seconds)
+    )
     companies: set[UUID] = set()
-    for article_id in article_ids:
+    for idx, article_id in enumerate(article_ids):
         async with session_factory() as session:
             links = (
                 await session.scalars(
@@ -178,6 +194,8 @@ async def analyze_pending_articles(
             await session.commit()
             if upstream_down:
                 break
+            if delay > 0 and idx < len(article_ids) - 1:
+                await asyncio.sleep(delay)
     return companies
 
 

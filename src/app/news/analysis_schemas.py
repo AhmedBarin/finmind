@@ -1,5 +1,6 @@
 """Versioned, validated contract for LLM-produced news analysis."""
 
+import re
 from enum import StrEnum
 from typing import Literal
 
@@ -130,22 +131,27 @@ def validate_evidence_against_article(
             )
 
         if span.start_char is None:
-            if span.quote not in source_text:
+            matches = _find_quote_ranges(source_text, span.quote)
+            if not matches:
                 raise ValueError(
                     "evidence quote does not occur in the referenced article field"
                 )
+            start, end = matches[0]
+            span.quote = source_text[start:end]
         elif source_text[span.start_char : span.end_char] != span.quote:
-            # Models quote real text but often miscount character positions.
-            # The quote is what matters: point the offsets at its occurrence
-            # nearest the claimed one, and reject only text that isn't there.
-            found = _occurrences(source_text, span.quote)
-            if not found:
+            # Models quote real text but often miscount character positions or
+            # normalize whitespace/newlines. Snap offsets and quote to the
+            # matching occurrence nearest the claimed position.
+            matches = _find_quote_ranges(source_text, span.quote)
+            if not matches:
                 raise ValueError(
                     "evidence quote does not match the referenced article offsets"
                 )
             claimed = span.start_char
-            span.start_char = min(found, key=lambda at: abs(at - claimed))
-            span.end_char = span.start_char + len(span.quote)
+            start, end = min(matches, key=lambda pair: abs(pair[0] - claimed))
+            span.start_char = start
+            span.end_char = end
+            span.quote = source_text[start:end]
 
 
 def _occurrences(text: str, quote: str) -> list[int]:
@@ -154,3 +160,14 @@ def _occurrences(text: str, quote: str) -> list[int]:
         found.append(at)
         at = text.find(quote, at + 1)
     return found
+
+
+def _find_quote_ranges(text: str, quote: str) -> list[tuple[int, int]]:
+    exact = _occurrences(text, quote)
+    if exact:
+        return [(at, at + len(quote)) for at in exact]
+    tokens = quote.split()
+    if not tokens:
+        return []
+    pattern = r"\s+".join(re.escape(token) for token in tokens)
+    return [(m.start(), m.end()) for m in re.finditer(pattern, text)]
