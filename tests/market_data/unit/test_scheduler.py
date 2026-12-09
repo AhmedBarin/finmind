@@ -38,7 +38,19 @@ class TestMarketDataScheduler:
         assert fields["hour"] == "15"
         assert fields["minute"] == "45"
         assert fields["day_of_week"] == "sun,mon,tue,wed,thu"
+        assert job.kwargs == {}
 
         stop_market_data_scheduler()
         await asyncio.sleep(0.05)
         assert not self.sched.running
+
+    @pytest.mark.asyncio
+    async def test_forwards_explicit_custom_fetcher_when_provided(self) -> None:
+        custom_fetcher = object()
+        start_market_data_scheduler(("COMI.CA",), fetcher=custom_fetcher)  # type: ignore[arg-type]
+        job = self.sched.get_job("market_data_daily_ingestion")
+        assert job is not None
+        assert job.kwargs == {"fetcher": custom_fetcher}
+
+        stop_market_data_scheduler()
+        await asyncio.sleep(0.05)
