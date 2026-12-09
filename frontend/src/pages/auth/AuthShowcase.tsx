@@ -10,6 +10,7 @@ interface ShowcaseStock {
   setup: string;
   path: string;
   tipY: number;
+  nodes: readonly [number, number][];
   bars: readonly number[];
 }
 
@@ -25,6 +26,7 @@ const SHOWCASE_STOCKS: readonly ShowcaseStock[] = [
     setup: 'Buy setup',
     path: 'M4 88 C 36 84, 52 68, 84 72 C 118 76, 134 46, 168 50 C 202 54, 218 34, 250 38 C 282 42, 304 18, 352 14',
     tipY: 14,
+    nodes: [[84, 72], [168, 50], [250, 38]],
     bars: [38, 52, 44, 68, 61, 79, 72, 88, 95, 84],
   },
   {
@@ -36,6 +38,7 @@ const SHOWCASE_STOCKS: readonly ShowcaseStock[] = [
     setup: 'Momentum',
     path: 'M4 92 C 42 86, 68 80, 96 64 C 128 48, 152 58, 186 44 C 218 30, 244 42, 278 28 C 306 18, 328 24, 352 20',
     tipY: 20,
+    nodes: [[96, 64], [186, 44], [278, 28]],
     bars: [30, 42, 56, 48, 66, 74, 62, 80, 76, 86],
   },
   {
@@ -47,6 +50,7 @@ const SHOWCASE_STOCKS: readonly ShowcaseStock[] = [
     setup: 'Breakout',
     path: 'M4 94 C 38 92, 62 76, 98 78 C 132 80, 156 54, 192 52 C 224 50, 248 26, 284 22 C 314 18, 332 12, 352 10',
     tipY: 10,
+    nodes: [[98, 78], [192, 52], [284, 22]],
     bars: [34, 46, 52, 60, 72, 68, 84, 90, 96, 98],
   },
   {
@@ -58,6 +62,7 @@ const SHOWCASE_STOCKS: readonly ShowcaseStock[] = [
     setup: 'Accumulate',
     path: 'M4 84 C 40 78, 72 86, 108 68 C 142 52, 168 64, 204 48 C 236 34, 268 40, 302 28 C 324 22, 338 26, 352 22',
     tipY: 22,
+    nodes: [[108, 68], [204, 48], [302, 28]],
     bars: [44, 38, 52, 62, 54, 70, 66, 74, 72, 80],
   },
 ];
@@ -72,9 +77,13 @@ const TICKER_STRIP = [
 const GATES = ['Data quality', 'Liquidity gate', 'Risk band'] as const;
 
 /** How long each sample stock stays on screen. */
-const HOLD_MS = 7000;
+const HOLD_MS = 6500;
 /** When each gate turns green after a stock appears. */
-const GATE_AT_MS = [1100, 1650, 2200] as const;
+const GATE_AT_MS = [650, 1150, 1650] as const;
+
+const RING_RADIUS = 13;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const PARTICLE_COUNT = 16;
 
 const areaOf = (path: string) => `${path} L 352 108 L 4 108 Z`;
 const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
@@ -84,7 +93,7 @@ function prefersReducedMotion() {
 }
 
 /** Counts from the previous value to the new one. */
-function useTween(value: number, ms = 1200) {
+function useTween(value: number, ms = 1100) {
   const [shown, setShown] = useState(value);
   const from = useRef(value);
   useEffect(() => {
@@ -109,8 +118,30 @@ function useTween(value: number, ms = 1200) {
   return shown;
 }
 
-/** The sign-in hero: a slow contour field behind a sample signal card that
- *  tilts toward the pointer and morphs from one stock to the next. */
+function ScoreRing({ score, ready }: { score: number; ready: boolean }) {
+  const clamped = Math.max(0, Math.min(100, score));
+  const offset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+  return (
+    <span className={`auth-score-ring${ready ? ' ready' : ''}`}>
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <circle className="track" cx="16" cy="16" r={RING_RADIUS} />
+        <circle
+          className="arc"
+          cx="16"
+          cy="16"
+          r={RING_RADIUS}
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      <span className="num">{Math.round(clamped)}</span>
+    </span>
+  );
+}
+
+/** The sign-in hero: an ambient wave contour + signal particle field behind a
+ *  sample EGX30 pipeline card that responds to the pointer on desktop and stays
+ *  crisp and animated on mobile portrait too. */
 export function AuthShowcase() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -119,6 +150,8 @@ export function AuthShowcase() {
   const stock = SHOWCASE_STOCKS[stockIdx] ?? SHOWCASE_STOCKS[0]!;
   const price = useTween(stock.price);
   const score = useTween(stock.score);
+  const allPassed = gateStep >= GATES.length - 1;
+  const gateProgress = Math.max(0, ((gateStep + 1) / GATES.length) * 100);
 
   useEffect(() => {
     const timer = window.setInterval(() => setStockIdx((prev) => (prev + 1) % SHOWCASE_STOCKS.length), HOLD_MS);
@@ -132,8 +165,8 @@ export function AuthShowcase() {
     return () => timers.forEach((id) => window.clearTimeout(id));
   }, [stockIdx]);
 
-  // Background field and card tilt share one frame loop. The pointer is eased
-  // so nothing snaps; under reduced motion one still frame is drawn.
+  // Background wave contour, floating signal motes, and card spotlight share
+  // one animation loop, pausing automatically when the tab is hidden.
   useEffect(() => {
     const canvas = canvasRef.current;
     const host = canvas?.parentElement;
@@ -147,6 +180,7 @@ export function AuthShowcase() {
     if (!ctx) return;
     const c = ctx;
     const still = prefersReducedMotion();
+    const canHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches;
 
     let width = 0;
     let height = 0;
@@ -167,70 +201,128 @@ export function AuthShowcase() {
     };
 
     const LINES = 11;
+    const waveY = (u: number, time: number, lineIdx: number, base: number, amp: number) =>
+      base
+      + Math.sin(u * 5.2 + time * 0.22 + lineIdx * 0.55) * amp
+      + Math.sin(u * 11.3 - time * 0.14 + lineIdx * 1.3) * amp * 0.28;
+
     const draw = (time: number) => {
       c.clearRect(0, 0, width, height);
       const theme = document.documentElement.dataset.theme;
       const dark = theme === 'dark'
         || (theme !== 'light' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      // Pointer position in canvas pixels, for the gentle bend under it.
-      const pxp = (eased.x * 0.5 + 0.5) * width;
-      const pyp = (eased.y * 0.5 + 0.5) * height;
+
+      // Blend subtle autonomous motion when pointer isn't hovering so mobile feels alive.
+      const orbitX = Math.sin(time * 0.35) * 0.36;
+      const orbitY = Math.cos(time * 0.27) * 0.24;
+      const blendX = eased.x * eased.active + orbitX * (1 - eased.active);
+      const blendY = eased.y * eased.active + orbitY * (1 - eased.active);
+      const pxp = (blendX * 0.5 + 0.5) * width;
+      const pyp = (blendY * 0.5 + 0.5) * height;
+      const bendStrength = Math.max(0.45, eased.active);
+
       for (let i = 0; i < LINES; i += 1) {
         const k = i / (LINES - 1);
-        const base = height * (0.22 + k * 0.62);
-        const amp = 18 + 22 * Math.sin(k * Math.PI);
+        const base = height * (0.20 + k * 0.64);
+        const amp = (width < 520 ? 12 : 18) + (width < 520 ? 14 : 22) * Math.sin(k * Math.PI);
         const lime = i === 3 || i === 7;
         const grad = c.createLinearGradient(0, 0, width, 0);
         const alpha = dark
-          ? (lime ? 0.22 : 0.09 + 0.07 * Math.sin(k * Math.PI))
-          : (lime ? 0.14 : 0.07 + 0.06 * Math.sin(k * Math.PI));
+          ? (lime ? 0.24 : 0.10 + 0.08 * Math.sin(k * Math.PI))
+          : (lime ? 0.20 : 0.09 + 0.07 * Math.sin(k * Math.PI));
         const rgb = dark
           ? (lime ? '220,231,161' : '141,164,208')
           : (lime ? '43,120,73' : '74,104,166');
         grad.addColorStop(0, `rgba(${rgb},0)`);
-        grad.addColorStop(0.35, `rgba(${rgb},${alpha.toFixed(3)})`);
-        grad.addColorStop(0.7, `rgba(${rgb},${(alpha * 0.8).toFixed(3)})`);
+        grad.addColorStop(0.28, `rgba(${rgb},${alpha.toFixed(3)})`);
+        grad.addColorStop(0.72, `rgba(${rgb},${(alpha * 0.85).toFixed(3)})`);
         grad.addColorStop(1, `rgba(${rgb},0)`);
         c.beginPath();
         for (let x = -10; x <= width + 20; x += 12) {
           const u = x / Math.max(width, 1);
-          let y = base
-            + Math.sin(u * 5.2 + time * 0.11 + i * 0.55) * amp
-            + Math.sin(u * 11.3 - time * 0.07 + i * 1.3) * amp * 0.28;
+          let y = waveY(u, time, i, base, amp);
           const dx = x - pxp;
           const dy = y - pyp;
           const near = Math.exp(-(dx * dx) / (2 * 140 * 140) - (dy * dy) / (2 * 120 * 120));
-          y += near * eased.active * 16 * (dy >= 0 ? 1 : -1);
+          y += near * bendStrength * 16 * (dy >= 0 ? 1 : -1);
           if (x === -10) c.moveTo(x, y);
           else c.lineTo(x, y);
         }
         c.strokeStyle = grad;
-        c.lineWidth = lime ? 1.3 : 1;
+        c.lineWidth = lime ? 1.4 : 1;
         c.stroke();
+      }
+
+      // Luminous data nodes drifting slowly along the accent contour bands.
+      for (let j = 0; j < PARTICLE_COUNT; j += 1) {
+        const lime = j % 3 === 0;
+        const lineIdx = lime ? (j % 2 === 0 ? 3 : 7) : ((j * 2 + 1) % LINES);
+        const k = lineIdx / (LINES - 1);
+        const base = height * (0.20 + k * 0.64);
+        const amp = (width < 520 ? 12 : 18) + (width < 520 ? 14 : 22) * Math.sin(k * Math.PI);
+        const u = ((j / PARTICLE_COUNT) + time * (0.012 + (j % 4) * 0.004)) % 1;
+        const x = u * width;
+        const y = waveY(u, time, lineIdx, base, amp);
+        const edgeFade = Math.sin(u * Math.PI);
+        const pulse = 0.6 + 0.4 * Math.sin(time * 1.4 + j * 1.7);
+        const rgb = dark
+          ? (lime ? '220,231,161' : '163,184,224')
+          : (lime ? '43,120,73' : '74,104,166');
+        const glowAlpha = (dark ? 0.34 : 0.24) * edgeFade * pulse;
+        const coreAlpha = (dark ? 0.72 : 0.56) * edgeFade * pulse;
+        const r = lime ? 2.1 : 1.6;
+        c.beginPath();
+        c.arc(x, y, r * 2.8, 0, Math.PI * 2);
+        c.fillStyle = `rgba(${rgb},${glowAlpha.toFixed(3)})`;
+        c.fill();
+        c.beginPath();
+        c.arc(x, y, r, 0, Math.PI * 2);
+        c.fillStyle = `rgba(${rgb},${coreAlpha.toFixed(3)})`;
+        c.fill();
       }
     };
 
     const frame = (now: number) => {
-      const ease = 0.06;
+      if (document.hidden) {
+        raf = 0;
+        return;
+      }
+      const ease = 0.065;
       eased.x += (target.x - eased.x) * ease;
       eased.y += (target.y - eased.y) * ease;
-      eased.active += (target.active - eased.active) * 0.04;
-      draw((now - t0) / 1000);
+      eased.active += (target.active - eased.active) * 0.05;
+      const elapsed = (now - t0) / 1000;
+      draw(elapsed);
       const card = cardRef.current;
       if (card) {
-        card.style.transform = `perspective(1100px) rotateX(${(-eased.y * 3.2).toFixed(3)}deg) rotateY(${(eased.x * 4.2).toFixed(3)}deg)`;
+        if (canHover && width >= 760) {
+          card.style.transform = `perspective(1100px) rotateX(${(-eased.y * 3.2).toFixed(3)}deg) rotateY(${(eased.x * 4.2).toFixed(3)}deg)`;
+        } else {
+          card.style.transform = '';
+        }
         const rect = card.getBoundingClientRect();
         const hostRect = host.getBoundingClientRect();
-        const mx = (eased.x * 0.5 + 0.5) * hostRect.width - (rect.left - hostRect.left);
-        const my = (eased.y * 0.5 + 0.5) * hostRect.height - (rect.top - hostRect.top);
+        const orbitX = Math.sin(elapsed * 0.35) * 0.35;
+        const orbitY = Math.cos(elapsed * 0.27) * 0.25;
+        const spotX = eased.x * eased.active + orbitX * (1 - eased.active);
+        const spotY = eased.y * eased.active + orbitY * (1 - eased.active);
+        const mx = (spotX * 0.5 + 0.5) * hostRect.width - (rect.left - hostRect.left);
+        const my = (spotY * 0.5 + 0.5) * hostRect.height - (rect.top - hostRect.top);
         card.style.setProperty('--mx', `${mx.toFixed(1)}px`);
         card.style.setProperty('--my', `${my.toFixed(1)}px`);
-        card.style.setProperty('--glare', eased.active.toFixed(3));
+        card.style.setProperty('--glare', Math.max(0.28, eased.active).toFixed(3));
       }
       raf = requestAnimationFrame(frame);
     };
 
+    const startLoop = () => {
+      if (!still && !document.hidden && !raf) {
+        raf = requestAnimationFrame(frame);
+      }
+    };
+
     const move = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
       const rect = host.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       target.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -242,19 +334,24 @@ export function AuthShowcase() {
       target.y = 0;
       target.active = 0;
     };
+    const onVis = () => {
+      if (!document.hidden) startLoop();
+    };
 
     resize();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     ro?.observe(host);
     window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', onVis);
     if (!still) {
       host.addEventListener('pointermove', move);
       host.addEventListener('pointerleave', leave);
-      raf = requestAnimationFrame(frame);
+      startLoop();
     }
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVis);
       host.removeEventListener('pointermove', move);
       host.removeEventListener('pointerleave', leave);
       ro?.disconnect();
@@ -269,21 +366,34 @@ export function AuthShowcase() {
     <>
       <canvas ref={canvasRef} className="auth-canvas" aria-hidden="true" />
       <div className="auth-stage" aria-hidden="true">
-        <div className="auth-card" ref={cardRef}>
+        <div className={`auth-card${allPassed ? ' ready' : ''}`} ref={cardRef}>
+          <div className="auth-cycle-bar">
+            <span key={stockIdx} style={{ animationDuration: `${HOLD_MS}ms` }} />
+          </div>
+
           <div className="auth-card-head">
-            <span className="auth-live"><i />{t('Sample')} · <span key={stock.symbol} className="auth-swap">{stock.symbol}</span></span>
+            <div className="auth-live-wrap">
+              <span className="auth-live"><i />{t('Sample')} · <span key={stock.symbol} className="auth-swap">{stock.symbol}</span></span>
+              <span className="auth-dots">
+                {SHOWCASE_STOCKS.map((s, idx) => (
+                  <i key={s.symbol} className={idx === stockIdx ? 'on' : ''} />
+                ))}
+              </span>
+            </div>
             <div className="auth-card-meta">
               <span className="auth-price num">{price.toFixed(2)} {t('EGP')} <em key={stock.change} className="auth-swap">{stock.change}</em></span>
               <span className="auth-tag">{t('Score {v}', { v: Math.round(score) })} · <span key={stock.setup} className="auth-swap">{tx(stock.setup)}</span></span>
+              <ScoreRing score={score} ready={allPassed} />
             </div>
           </div>
 
           <div className="auth-chart" dir="ltr">
+            <div className="auth-scan" />
             <svg viewBox="0 0 360 110" preserveAspectRatio="none">
               <defs>
                 <linearGradient id="authArea" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#4a68a6" style={{ stopColor: 'var(--auth-area-start)' }} stopOpacity="0.28" />
-                  <stop offset="75%" stopColor="#2b7849" style={{ stopColor: 'var(--auth-area-end)' }} stopOpacity="0.07" />
+                  <stop offset="0%" stopColor="#4a68a6" style={{ stopColor: 'var(--auth-area-start)' }} stopOpacity="0.32" />
+                  <stop offset="75%" stopColor="#2b7849" style={{ stopColor: 'var(--auth-area-end)' }} stopOpacity="0.09" />
                   <stop offset="100%" stopColor="#2b7849" style={{ stopColor: 'var(--auth-area-end)' }} stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id="authLine" x1="0" y1="0" x2="1" y2="0">
@@ -294,16 +404,31 @@ export function AuthShowcase() {
               <line className="gridln" x1="0" y1="28" x2="360" y2="28" />
               <line className="gridln" x1="0" y1="58" x2="360" y2="58" />
               <line className="gridln" x1="0" y1="88" x2="360" y2="88" />
+              <line className="targetln" x1="0" y1={stock.tipY} x2="360" y2={stock.tipY} style={{ transform: `translateY(0px)` }} />
               <path className="area" d={areaOf(stock.path)} style={morph(areaOf(stock.path))} fill="url(#authArea)" />
               <path className="ln" pathLength={1} d={stock.path} style={morph(stock.path)} stroke="url(#authLine)" />
+              {stock.nodes.map(([nx, ny], i) => (
+                <circle
+                  key={i}
+                  className="node"
+                  cx={nx}
+                  cy={ny}
+                  r="2.4"
+                  style={{ cx: nx, cy: ny } as CSSProperties}
+                />
+              ))}
               <circle className="halo" cx="352" cy={stock.tipY} r="10" style={{ cy: stock.tipY } as CSSProperties} />
               <circle className="dot" cx="352" cy={stock.tipY} r="4" style={{ cy: stock.tipY } as CSSProperties} />
             </svg>
             <div className="auth-bars">
               {stock.bars.map((h, i) => (
-                <i key={i} style={{ height: `${Math.round(h * 0.28)}px`, transitionDelay: `${i * 45}ms`, animationDelay: `${900 + i * 45}ms` }} />
+                <i key={i} style={{ height: `${Math.round(h * 0.28)}px`, transitionDelay: `${i * 45}ms`, animationDelay: `${450 + i * 40}ms` }} />
               ))}
             </div>
+          </div>
+
+          <div className="auth-gate-rail">
+            <span style={{ width: `${gateProgress}%` }} />
           </div>
 
           <div className="auth-pills">
