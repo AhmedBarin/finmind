@@ -176,7 +176,6 @@ export function AuthShowcase() {
     }
     if (!ctx) return;
     const c = ctx;
-    const canHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches;
 
     let width = 0;
     let height = 0;
@@ -342,11 +341,6 @@ export function AuthShowcase() {
       draw(elapsed);
       const card = cardRef.current;
       if (card) {
-        if (canHover && width >= 760) {
-          card.style.transform = `perspective(1100px) rotateX(${(-eased.y * 3.2).toFixed(3)}deg) rotateY(${(eased.x * 4.2).toFixed(3)}deg)`;
-        } else {
-          card.style.transform = '';
-        }
         const rect = card.getBoundingClientRect();
         const hostRect = host.getBoundingClientRect();
         const orbitX = Math.sin(elapsed * 0.35) * 0.35;
