@@ -1,10 +1,16 @@
 """Which chat-completions endpoints a model call may use, in order.
 
-Groq is the main provider. A local OpenAI-compatible server (Ollama's ``/v1``)
-can be configured as a fallback, used when Groq is rate limited, failing or
-unreachable, or as the only provider (``LLM_FORCE_LOCAL``) so local testing
-never spends the Groq quota. Both speak the same request format, so callers
-build one request body and only the URL, key and model change.
+FinMind distributes load across up to four cloud OpenAI-compatible providers
+(Cerebras, Groq, NVIDIA NIM, Google Gemini) plus an optional local server
+(Ollama's ``/v1``):
+
+- Interactive user-facing tasks (Copilot, Stock Q&A, Explanation, Interview):
+  Cerebras (gpt-oss-120b) -> Groq (openai/gpt-oss-120b) -> NVIDIA NIM -> Gemini -> local.
+- Background news analysis:
+  Gemini (gemini-3.5-flash-lite) -> NVIDIA NIM -> Cerebras -> Groq -> local.
+
+When any provider hits a rate/quota limit, rejects credentials/models, times out,
+or fails at the network layer, the next configured provider answers at once.
 """
 
 from __future__ import annotations
@@ -20,15 +26,19 @@ from app.core.config import Settings, settings
 logger = logging.getLogger(__name__)
 
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1"
+CEREBRAS_CHAT_COMPLETIONS_URL = f"{CEREBRAS_BASE_URL}/chat/completions"
+NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_CHAT_COMPLETIONS_URL = f"{NVIDIA_BASE_URL}/chat/completions"
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 GEMINI_CHAT_COMPLETIONS_URL = f"{GEMINI_OPENAI_BASE_URL}/chat/completions"
-# Statuses that say "this provider can't answer right now", not "the request is wrong".
-FALLBACK_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+# Statuses that say "try the next provider", not "the prompt itself is invalid (400)".
+FALLBACK_STATUSES = frozenset({401, 403, 404, 408, 410, 429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True)
 class ChatEndpoint:
-    provider: str  # "groq" or "local"
+    provider: str  # "cerebras", "groq", "nvidia", "gemini", or "local"
     url: str
     model: str
     timeout_seconds: float
@@ -63,6 +73,49 @@ def local_endpoint(config: Settings = settings) -> ChatEndpoint | None:
     )
 
 
+def cerebras_endpoint(
+    model: str | None = None,
+    *,
+    timeout_seconds: float = 20.0,
+    config: Settings = settings,
+) -> ChatEndpoint | None:
+    """Cerebras endpoint when CEREBRAS_API_KEY is configured."""
+    if config.llm_force_local or not _has_key(config.cerebras_api_key):
+        return None
+    resolved_model = (model if model is not None else config.cerebras_model).strip()
+    if not resolved_model:
+        return None
+    return ChatEndpoint(
+        provider="cerebras",
+        url=CEREBRAS_CHAT_COMPLETIONS_URL,
+        model=resolved_model,
+        timeout_seconds=timeout_seconds,
+        api_key=config.cerebras_api_key,
+    )
+
+
+def nvidia_endpoint(
+    model: str | None = None,
+    *,
+    timeout_seconds: float = 25.0,
+    config: Settings = settings,
+) -> ChatEndpoint | None:
+    """NVIDIA NIM endpoint when NVIDIA_API_KEY is configured."""
+    if config.llm_force_local or not _has_key(config.nvidia_api_key):
+        return None
+    resolved_model = (model if model is not None else config.nvidia_model).strip()
+    if not resolved_model:
+        return None
+    return ChatEndpoint(
+        provider="nvidia",
+        url=NVIDIA_CHAT_COMPLETIONS_URL,
+        model=resolved_model,
+        timeout_seconds=timeout_seconds,
+        api_key=config.nvidia_api_key,
+        extra={"chat_template_kwargs": {"enable_thinking": False}},
+    )
+
+
 def gemini_endpoint(
     model: str | None = None,
     *,
@@ -84,6 +137,27 @@ def gemini_endpoint(
     )
 
 
+def _groq_endpoint(
+    model: str,
+    *,
+    timeout_seconds: float,
+    api_key: str | SecretStr | None = None,
+    config: Settings = settings,
+) -> ChatEndpoint | None:
+    key = api_key if api_key is not None else config.groq_api_key
+    if isinstance(key, str):
+        key = SecretStr(key)
+    if _has_key(key) and model.strip():
+        return ChatEndpoint(
+            provider="groq",
+            url=GROQ_CHAT_COMPLETIONS_URL,
+            model=model.strip(),
+            timeout_seconds=timeout_seconds,
+            api_key=key,
+        )
+    return None
+
+
 def chat_endpoints(
     groq_model: str,
     *,
@@ -91,66 +165,43 @@ def chat_endpoints(
     groq_api_key: str | SecretStr | None = None,
     config: Settings = settings,
 ) -> list[ChatEndpoint]:
-    """Interactive user-facing endpoints: Groq first, Gemini fallback, local last."""
+    """Interactive user-facing endpoints: Cerebras -> Groq -> NVIDIA -> Gemini -> local."""
     local = local_endpoint(config)
     if config.llm_force_local:
         return [local] if local else []
-    key = groq_api_key if groq_api_key is not None else config.groq_api_key
-    if isinstance(key, str):
-        key = SecretStr(key)
-    endpoints: list[ChatEndpoint] = []
-    if _has_key(key) and groq_model.strip():
-        endpoints.append(
-            ChatEndpoint(
-                provider="groq",
-                url=GROQ_CHAT_COMPLETIONS_URL,
-                model=groq_model.strip(),
-                timeout_seconds=groq_timeout_seconds,
-                api_key=key,
-            )
-        )
-    gemini = gemini_endpoint(timeout_seconds=max(groq_timeout_seconds, 30.0), config=config)
-    if gemini is not None:
-        endpoints.append(gemini)
-    if local:
-        endpoints.append(local)
-    return endpoints
+
+    candidates = [
+        cerebras_endpoint(timeout_seconds=min(groq_timeout_seconds, 20.0), config=config),
+        _groq_endpoint(groq_model, timeout_seconds=groq_timeout_seconds, api_key=groq_api_key, config=config),
+        nvidia_endpoint(timeout_seconds=max(groq_timeout_seconds, 25.0), config=config),
+        gemini_endpoint(timeout_seconds=max(groq_timeout_seconds, 30.0), config=config),
+        local,
+    ]
+    return [ep for ep in candidates if ep is not None]
 
 
 def news_analysis_endpoints(config: Settings = settings) -> list[ChatEndpoint]:
-    """Background news-analysis endpoints: Gemini first, Groq fallback, local last."""
+    """Background news endpoints: Gemini -> NVIDIA -> Cerebras -> Groq -> local."""
     local = local_endpoint(config)
     if config.llm_force_local:
         return [local] if local else []
-    endpoints: list[ChatEndpoint] = []
-    gemini = gemini_endpoint(
-        model=config.gemini_news_model,
-        timeout_seconds=35.0,
-        config=config,
-    )
-    if gemini is not None:
-        endpoints.append(gemini)
+
     groq_model = (config.news_analysis_model or "").strip()
-    if _has_key(config.groq_api_key) and groq_model:
-        endpoints.append(
-            ChatEndpoint(
-                provider="groq",
-                url=GROQ_CHAT_COMPLETIONS_URL,
-                model=groq_model,
-                timeout_seconds=30.0,
-                api_key=config.groq_api_key,
-            )
-        )
-    if local:
-        endpoints.append(local)
-    return endpoints
+    candidates = [
+        gemini_endpoint(model=config.gemini_news_model, timeout_seconds=35.0, config=config),
+        nvidia_endpoint(model=config.nvidia_news_model, timeout_seconds=35.0, config=config),
+        cerebras_endpoint(timeout_seconds=30.0, config=config),
+        _groq_endpoint(groq_model, timeout_seconds=30.0, config=config),
+        local,
+    ]
+    return [ep for ep in candidates if ep is not None]
 
 
 def call_time_budget(llm: object, default: float) -> float:
     """Seconds an outer ``asyncio.wait_for`` should allow for one model call.
 
-    Feature-level limits are sized for Groq; a local model (or a primary model
-    followed by its fallback) needs the combined provider timeouts.
+    Feature-level limits are sized for a single cloud call; multi-provider
+    fallback chains or slow local models need the combined endpoint budgets.
     """
     budget = default
     endpoints = getattr(llm, "endpoints", None)
@@ -168,12 +219,14 @@ def call_time_budget(llm: object, default: float) -> float:
 
 
 def llm_configured(config: Settings = settings) -> bool:
-    """True when some model provider (Gemini, Groq, or local) can answer."""
+    """True when at least one model provider (Cerebras, Groq, NVIDIA, Gemini, or local) can answer."""
     if config.llm_force_local:
         return local_endpoint(config) is not None
     return (
-        _has_key(config.gemini_api_key)
+        _has_key(config.cerebras_api_key)
         or _has_key(config.groq_api_key)
+        or _has_key(config.nvidia_api_key)
+        or _has_key(config.gemini_api_key)
         or local_endpoint(config) is not None
     )
 
@@ -185,15 +238,43 @@ def can_fall_back(error: Exception | httpx.Response) -> bool:
     return isinstance(error, (httpx.TimeoutException, httpx.RequestError))
 
 
+def _describe_failure(outcome: Exception | httpx.Response) -> str:
+    if not isinstance(outcome, httpx.Response):
+        return type(outcome).__name__
+    status = outcome.status_code
+    if status == 429:
+        retry_after = outcome.headers.get("retry-after")
+        rem_req = (
+            outcome.headers.get("x-ratelimit-remaining-requests-minute")
+            or outcome.headers.get("x-ratelimit-remaining-requests")
+        )
+        rem_tok = (
+            outcome.headers.get("x-ratelimit-remaining-tokens-minute")
+            or outcome.headers.get("x-ratelimit-remaining-tokens")
+        )
+        parts = ["HTTP 429 rate/quota limit"]
+        if rem_req is not None:
+            parts.append(f"rem_req={rem_req}")
+        if rem_tok is not None:
+            parts.append(f"rem_tok={rem_tok}")
+        if retry_after is not None:
+            parts.append(f"retry_after={retry_after}s")
+        return " ".join(parts)
+    if status in {401, 403}:
+        return f"HTTP {status} invalid/rejected API key"
+    if status in {404, 410}:
+        return f"HTTP {status} model unavailable/deprecated"
+    return f"HTTP {status}"
+
+
 def log_fallback(endpoint: ChatEndpoint, outcome: Exception | httpx.Response, nxt: ChatEndpoint) -> None:
-    reason = (
-        f"HTTP {outcome.status_code}"
-        if isinstance(outcome, httpx.Response)
-        else type(outcome).__name__
-    )
-    logger.warning(
-        "LLM provider %s failed (%s); falling back to %s model %s",
+    reason = _describe_failure(outcome)
+    status = outcome.status_code if isinstance(outcome, httpx.Response) else None
+    log_fn = logger.error if status in {401, 403, 404, 410} else logger.warning
+    log_fn(
+        "LLM provider %s (%s) failed (%s); falling back to %s (%s)",
         endpoint.provider,
+        endpoint.model,
         reason,
         nxt.provider,
         nxt.model,

@@ -339,3 +339,113 @@ def test_news_agent_falls_back_from_groq_to_gemini(monkeypatch):
     fb = middleware[0].models[0]
     assert isinstance(fb, ChatOpenAI)
     assert fb.model_name == "gemini-3.5-flash-lite"
+
+
+@pytest.mark.asyncio
+async def test_interactive_four_provider_chain_fails_over_cleanly():
+    calls: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append((request.url.host, body["model"]))
+        if request.url.host == "api.cerebras.ai":
+            return httpx.Response(429, json={"error": {"message": "rpm limit"}})
+        if request.url.host == "api.groq.com":
+            return httpx.Response(429, json={"error": {"message": "tpm limit"}})
+        if request.url.host == "integrate.api.nvidia.com":
+            assert body.get("chat_template_kwargs") == {"enable_thinking": False}
+            return _answer('{"answer":"from nvidia nim"}')
+        return _answer('{"answer":"from gemini"}')
+
+    config = _settings(
+        cerebras_api_key="cb-key",
+        cerebras_model="gpt-oss-120b",
+        nvidia_api_key="nv-key",
+        nvidia_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        gemini_api_key="gm-key",
+        gemini_model="gemini-3.5-flash-lite",
+        local_llm_base_url=None,
+    )
+    client = GroqStructuredLLMClient.from_settings(config)
+    client.transport = httpx.MockTransport(handler)
+    result = await client.generate_structured(
+        system_prompt="s", user_prompt="u", output_model=Out
+    )
+
+    assert result.answer == "from nvidia nim"
+    assert calls == [
+        ("api.cerebras.ai", "gpt-oss-120b"),
+        ("api.groq.com", "groq-model"),
+        ("integrate.api.nvidia.com", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_news_analysis_four_provider_chain_survives_401_and_429():
+    calls: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        calls.append((request.url.host, body["model"]))
+        if request.url.host == "generativelanguage.googleapis.com":
+            return httpx.Response(401, json={"error": {"message": "invalid key"}})
+        if request.url.host == "integrate.api.nvidia.com":
+            return httpx.Response(503)
+        return _answer(_analysis_json())
+
+    config = _settings(
+        cerebras_api_key="cb-key",
+        cerebras_model="gpt-oss-120b",
+        nvidia_api_key="nv-key",
+        nvidia_news_model="nvidia/nemotron-3-ultra-550b-a55b",
+        gemini_api_key="bad-gm-key",
+        gemini_news_model="gemini-3.5-flash",
+        local_llm_base_url=None,
+    )
+    client = GroqAnalysisClient.from_settings(config)
+    client._transport = httpx.MockTransport(handler)
+    result = await client.analyze(
+        article_fields={"title_original": "t", "body_cleaned": "Revenue increased by 12%."},
+        language="en",
+        company_context=None,
+        published_at=None,
+    )
+
+    assert result.direction.value == "positive"
+    assert calls == [
+        ("generativelanguage.googleapis.com", "gemini-3.5-flash"),
+        ("integrate.api.nvidia.com", "nvidia/nemotron-3-ultra-550b-a55b"),
+        ("api.cerebras.ai", "gpt-oss-120b"),
+    ]
+
+
+def test_news_agent_wires_four_provider_chain(monkeypatch):
+    from langchain.agents.middleware import ModelFallbackMiddleware
+    from langchain_groq import ChatGroq
+    from langchain_openai import ChatOpenAI
+
+    from app.agents.news_agent import agent as agent_module
+    from app.core import config as config_module
+
+    monkeypatch.setattr(
+        config_module,
+        "settings",
+        _settings(
+            cerebras_api_key="cb-key",
+            cerebras_model="gpt-oss-120b",
+            nvidia_api_key="nv-key",
+            nvidia_model="nvidia/nemotron-3.5-super-vl-120b-a12b",
+            gemini_api_key="gm-key",
+            gemini_model="gemini-3.5-flash-lite",
+            local_llm_base_url=None,
+        ),
+    )
+    primary, middleware = agent_module._build_chat_models("openai/gpt-oss-120b", "groq-key", ChatGroq)
+    assert isinstance(primary, ChatOpenAI)
+    assert primary.model_name == "gpt-oss-120b"
+    assert len(middleware) == 1 and isinstance(middleware[0], ModelFallbackMiddleware)
+    fb_models = middleware[0].models
+    assert len(fb_models) == 3
+    assert isinstance(fb_models[0], ChatGroq) and fb_models[0].model_name == "openai/gpt-oss-120b"
+    assert isinstance(fb_models[1], ChatOpenAI) and fb_models[1].model_name == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert isinstance(fb_models[2], ChatOpenAI) and fb_models[2].model_name == "gemini-3.5-flash-lite"

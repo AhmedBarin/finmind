@@ -21,10 +21,10 @@ from app.api.middleware import TraceIdMiddleware
 from app.auth.router import router as auth_router
 from app.core.config import settings
 from app.core.dependencies import get_news_retrieval_tools
+from app.core.llm_provider import chat_endpoints, llm_configured, news_analysis_endpoints
 from app.core.security import jwt_secret_problem
 from app.db.session import engine
 from app.explanation.evidence import NewsToolsEvidenceBackend
-from app.core.llm_provider import chat_endpoints, llm_configured
 from app.explanation.llm import GroqStructuredLLMClient
 from app.explanation.router import router as explanation_router
 from app.explanation.service import PreparedExplanationService
@@ -89,11 +89,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if llm_configured(settings):
             evidence_backend = NewsToolsEvidenceBackend(get_news_retrieval_tools())
             interactive_llm = GroqStructuredLLMClient.from_settings(settings)
+            interactive_chain = " -> ".join(
+                f"{e.provider}:{e.model}" for e in interactive_llm.endpoints
+            )
+            news_chain = " -> ".join(
+                f"{e.provider}:{e.model}" for e in news_analysis_endpoints(settings)
+            ) or "none"
             logger.warning(
-                "LLM routing: interactive=%s (fallback=%s) news_analysis=%s",
-                interactive_llm.model_name,
-                settings.gemini_model if settings.gemini_api_key else "none",
-                settings.gemini_news_model if settings.gemini_api_key else (settings.news_analysis_model or settings.groq_default_model),
+                "LLM routing: interactive=[%s] news_analysis=[%s]",
+                interactive_chain,
+                news_chain,
             )
             app.state.explanation_core_service = PreparedExplanationService(
                 llm=interactive_llm,

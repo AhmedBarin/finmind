@@ -184,3 +184,30 @@ def test_excerpt_can_be_used_as_evidence_when_that_is_the_stored_content():
         body_cleaned=None,
         body_excerpt="Revenue increased by 12%.",
     )
+
+
+def test_whitespace_normalized_quote_snaps_to_article_offsets():
+    analysis = make_valid_analysis(
+        evidence_spans=[
+            {
+                "claim": "Revenue increased.",
+                "quote": "Revenue increased by 12%.",
+                "source_field": "body_cleaned",
+                "start_char": 0,
+                "end_char": 25,
+            }
+        ]
+    )
+    body = "Intro.\n\nRevenue\n\tincreased   by 12%.\nFooter."
+
+    validate_evidence_against_article(
+        analysis,
+        title_original="Quarterly results",
+        body_original=body,
+        body_cleaned=body,
+        body_excerpt=body,
+    )
+
+    span = analysis.evidence_spans[0]
+    assert body[span.start_char : span.end_char] == span.quote
+    assert span.quote == "Revenue\n\tincreased   by 12%."

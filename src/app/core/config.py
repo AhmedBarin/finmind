@@ -21,10 +21,15 @@ class Settings(BaseSettings):
         return cleaned
     groq_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
+    cerebras_api_key: SecretStr | None = None
+    nvidia_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_news_model: str = "gemini-3.5-flash"
+    gemini_news_model: str = "gemini-3.5-flash-lite"
+    cerebras_model: str = "gpt-oss-120b"
+    nvidia_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    nvidia_news_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
     explanation_model: str | None = None
-    groq_default_model: str = "qwen/qwen3.8-27b"
+    groq_default_model: str = "openai/gpt-oss-120b"
     news_analysis_model: str | None = None
     news_agent_api_token: SecretStr | None = None
     news_agent_rate_limit_per_minute: int = 30
@@ -33,8 +38,10 @@ class Settings(BaseSettings):
     interview_rate_limit_per_minute: int = 20
     news_vector_store_path: str = "./data/chroma"
     news_vector_collection: str = "finmind_news"
-    # Pending articles the scheduled news pipeline analyses with Groq per run.
-    news_analysis_batch_limit: int = 25
+    # Pending articles the scheduled news pipeline analyses per run.
+    news_analysis_batch_limit: int = 100
+    # Pacing pause between background news analyses to avoid bursting provider RPM limits.
+    news_analysis_delay_seconds: float = 2.0
 
     # JWT Authentication. No default: the app refuses to start without a secret.
     jwt_secret_key: SecretStr | None = None

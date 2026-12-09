@@ -172,11 +172,13 @@ class GroqAnalysisClient:
 
     def _provider_label(self) -> str:
         endpoint = self.last_endpoint or self.endpoints[0]
-        if endpoint.provider == "groq":
-            return "Groq"
-        if endpoint.provider == "gemini":
-            return "Gemini"
-        return "The local model"
+        labels = {
+            "cerebras": "Cerebras",
+            "nvidia": "NVIDIA",
+            "groq": "Groq",
+            "gemini": "Gemini",
+        }
+        return labels.get(endpoint.provider, "The local model")
 
     async def _post(self, client: httpx.AsyncClient, *, body: dict) -> httpx.Response:
         """POST to the first endpoint that answers.
