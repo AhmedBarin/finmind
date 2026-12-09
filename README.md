@@ -51,7 +51,7 @@ and cites the data snapshot, data date and profile version it came from.
 | **Technical engine** | Trend, momentum, volume, volatility, moving-average and support/resistance indicators; family scores, a setup score, market regime and liquidity ranking, saved as auditable snapshots. |
 | **Recommendation engine** | Deterministic gates and decisions (`BUY`, `WATCH`, `AVOID`, `EXCLUDED`, `NO_RECOMMENDATION`) with stated reasons; batch evaluation across EGX30 with audit reuse. |
 | **Explanation agent** | LLM explanations of recommendations and monitoring alerts, plus read-only Stock Q&A grounded in stored data. |
-| **News agent** | Scrapes Mubasher, Arab Finance and official EGX/FRA sources, analyses articles with an LLM and indexes them in a Chroma vector store for retrieval ("Ask News"). |
+| **News agent** | Scrapes Mubasher, Daily News Egypt, Arab Finance and official EGX/FRA sources, analyses articles with an LLM and indexes them in a Chroma vector store for retrieval ("Ask News"). |
 | **Monitoring** | Rule-based alerts for moving-average crosses, RSI levels, score changes and volatility, evaluated after each trading session. |
 | **Assistant** | A chat router that resolves tickers and routes questions to the right agent. |
 | **Web app** | Bilingual (English / Arabic, full right-to-left) React app with light and dark themes: markets, recommendations, news, assistant, alerts, profile and admin. |
@@ -90,7 +90,7 @@ limited or unreachable. Features that need an LLM degrade cleanly without one.
   Alembic, Pydantic Settings, APScheduler
 - **AI:** LangChain, LangGraph (Postgres checkpointer), Groq, Gemini, Chroma,
   optional Ollama
-- **Data:** pandas, NumPy, yfinance, Playwright and Beautiful Soup for scraping
+- **Data:** pandas, NumPy, TradingView, EGX feed, yfinance, EODHD, Playwright and Beautiful Soup for scraping
 - **Frontend:** React, TypeScript, Vite, React Router, TanStack Query, API
   types generated from the OpenAPI schema
 - **Tooling:** uv, pytest, Vitest, ESLint, Docker Compose, GitHub Actions
@@ -112,6 +112,12 @@ docker compose up --build
 | Web app | <http://localhost:8080> |
 | API and docs | <http://localhost:8000/docs> |
 | PostgreSQL | `localhost:5433` (user `postgres`, database `finmind`) |
+
+On a brand-new empty database, seed EGX30 companies (or load demo prices below) after startup:
+
+```bash
+docker compose exec backend python -m app.companies.seed
+```
 
 ### Option 2: Local development
 
@@ -176,11 +182,11 @@ full list with comments.
 | `DATABASE_URL` | Yes | Async PostgreSQL URL (`postgresql+asyncpg://…`). |
 | `JWT_SECRET_KEY` | Yes | At least 32 random characters. |
 | `TEST_DATABASE_URL` | For tests | Separate database for pytest. |
-| `GROQ_API_KEY` | For AI features | Live chats, explanations, Stock Q&A, interview extraction. |
-| `GEMINI_API_KEY` | For AI features | Background news analysis (Groq is the fallback). |
-| `NEWS_ANALYSIS_MODEL` | For Ask News | Model used to analyse news. |
+| `GROQ_API_KEY` | For AI features | Live chats, explanations, Stock Q&A, interview extraction (`GROQ_DEFAULT_MODEL`, Gemini is the fallback). |
+| `GEMINI_API_KEY` | For AI features | Background news analysis (`GEMINI_NEWS_MODEL`) and chat fallback (`GEMINI_MODEL`). |
+| `GEMINI_NEWS_MODEL` / `NEWS_ANALYSIS_MODEL` | Optional | Models used to analyse news (Gemini primary, Groq fallback). |
 | `EODHD_API_TOKEN` | Optional | Price fallback for tickers Yahoo can't serve (e.g. `VLMR.CA`). |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Optional | Enables "Continue with Google". |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Optional | Enables "Continue with Google". |
 | `LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL` | Optional | Local OpenAI-compatible fallback model; `LLM_FORCE_LOCAL=true` skips Groq. |
 | `ALLOW_NON_VALID_RECOMMENDATION_DATA` | Local only | Evaluate flagged, stale or short-history snapshots. Missing required scores still prevent a BUY. |
 
