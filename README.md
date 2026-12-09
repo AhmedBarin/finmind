@@ -69,19 +69,19 @@ Arabic Interview ──► Investor Profile ──► Suitability Gates ──�
                                         │   • 19:00 Daily    News scrape & analysis   │
                                         └───────┬───────────────┬───────────────┬─────┘
                                                 │               │               │
-                                        ┌───────▼──────┐ ┌──────▼─────┐ ┌───────▼────────┐
-                                        │ PostgreSQL   │ │ ChromaDB   │ │ LLM Providers  │
-                                        │ SQLAlchemy + │ │ Vector     │ │ Groq · Gemini  │
-                                        │ Alembic      │ │ News Store │ │ Local Ollama   │
-                                        └──────────────┘ └────────────┘ └────────────────┘
+                                        ┌───────▼──────┐ ┌──────▼─────┐ ┌───────▼──────────┐
+                                        │ PostgreSQL   │ │ ChromaDB   │ │ LLM Providers    │
+                                        │ SQLAlchemy + │ │ Vector     │ │ Cerebras · Groq  │
+                                        │ Alembic      │ │ News Store │ │ NVIDIA · Gemini  │
+                                        └──────────────┘ └────────────┘ └──────────────────┘
 ```
 
-### Dual-Provider LLM Routing
+### Multi-Provider LLM Routing
 
-| Workload | Primary Provider | Automatic Fallback | Notes |
-| --- | --- | --- | --- |
-| **Live user chats, Stock Q&A, Explanations & Interview** | Groq (`GROQ_DEFAULT_MODEL`) | Gemini (`GEMINI_MODEL`) -> Optional local Ollama | Optimized for low-latency interactive responses. |
-| **Background news analysis & signal extraction** | Gemini (`GEMINI_NEWS_MODEL`) | Groq (`NEWS_ANALYSIS_MODEL`) -> Optional local Ollama | Isolates background batch quota from live users. |
+| Workload | Primary & Failover Chain | Notes |
+| --- | --- | --- |
+| **Live user chats, Stock Q&A, Explanations & Interview** | Cerebras (`gpt-oss-120b`) -> Groq (`openai/gpt-oss-120b`) -> NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`) -> Gemini (`gemini-3.5-flash-lite`) -> Optional local Ollama | Optimized for low-latency interactive responses with automatic failover on `429`/errors. |
+| **Background news analysis & signal extraction** | Gemini (`gemini-3.5-flash-lite`) -> NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`) -> Cerebras (`gpt-oss-120b`) -> Groq (`openai/gpt-oss-120b`) -> Optional local Ollama | Isolates background batch quota from live users. |
 
 Features that use an LLM degrade gracefully without API keys (e.g., the investor interview falls back to its built-in Arabic keyword extractor).
 
@@ -92,7 +92,7 @@ Features that use an LLM degrade gracefully without API keys (e.g., the investor
 | Layer | Technologies |
 | --- | --- |
 | **Backend** | Python 3.12, FastAPI, SQLAlchemy 2 (async) + `asyncpg`, Alembic, Pydantic Settings, APScheduler |
-| **AI & Retrieval** | LangChain, LangGraph (PostgreSQL checkpointer), Groq API, Google Gemini API, ChromaDB (`ONNXMiniLM`), optional Ollama |
+| **AI & Retrieval** | LangChain, LangGraph (PostgreSQL checkpointer), Cerebras, Groq, NVIDIA NIM, Google Gemini, ChromaDB (`ONNXMiniLM`), optional Ollama |
 | **Market & News Data** | `pandas`, `NumPy`, TradingView, official EGX feed, `yfinance`, EODHD, Playwright, Beautiful Soup |
 | **Frontend** | React 19, TypeScript, Vite, React Router, TanStack Query, OpenAPI-generated types (`openapi-typescript`) |
 | **DevOps & Quality** | `uv`, `pytest`, Vitest, ESLint, Docker, Docker Compose, GitHub Actions |
@@ -196,11 +196,12 @@ All settings are loaded from `.env`. See [`.env.example`](.env.example) for the 
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `GROQ_API_KEY` | For AI features | Primary provider for live chats, Stock Q&A, explanations, and interview extraction (`GROQ_DEFAULT_MODEL`). |
-| `GEMINI_API_KEY` | For AI features | Primary provider for background news analysis (`GEMINI_NEWS_MODEL`) and chat fallback (`GEMINI_MODEL`). |
-| `GEMINI_MODEL` / `GROQ_DEFAULT_MODEL` | Optional | Override default chat models (`gemini-3.5-flash-lite` / `qwen/qwen3.8-27b`). |
-| `GEMINI_NEWS_MODEL` / `NEWS_ANALYSIS_MODEL` | Optional | Override models used for news analysis (Gemini primary, Groq fallback). |
-| `LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL` | Optional | Local OpenAI-compatible fallback server (e.g., Ollama); set `LLM_FORCE_LOCAL=true` to bypass Groq. |
+| `CEREBRAS_API_KEY` | For AI features | Primary provider for live chats, Stock Q&A, explanations, and interview extraction (`CEREBRAS_MODEL=gpt-oss-120b`). |
+| `GROQ_API_KEY` | For AI features | Second interactive provider and final cloud fallback (`GROQ_DEFAULT_MODEL=openai/gpt-oss-120b`). |
+| `NVIDIA_API_KEY` | For AI features | Third interactive provider (`NVIDIA_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b`) and second news provider (`NVIDIA_NEWS_MODEL=nvidia/nemotron-3-ultra-550b-a55b`). |
+| `GEMINI_API_KEY` | For AI features | Primary provider for background news analysis (`GEMINI_NEWS_MODEL=gemini-3.5-flash-lite`) and interactive fallback (`GEMINI_MODEL=gemini-3.5-flash-lite`). |
+| `NEWS_ANALYSIS_MODEL` | Optional | Groq fallback model for background news analysis (defaults to `GROQ_DEFAULT_MODEL`, e.g., `openai/gpt-oss-120b`). |
+| `LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL` | Optional | Local OpenAI-compatible fallback server (e.g., Ollama); set `LLM_FORCE_LOCAL=true` to bypass cloud providers. |
 
 ### Market Data, News & Authentication
 
@@ -208,6 +209,7 @@ All settings are loaded from `.env`. See [`.env.example`](.env.example) for the 
 | --- | --- | --- |
 | `EODHD_API_TOKEN` | Optional | Price-provider fallback for tickers unavailable on Yahoo Finance (e.g., `VLMR.CA`). |
 | `NEWS_AGENT_API_TOKEN` | Optional | Bearer token protecting internal news analysis/indexing endpoints. |
+| `NEWS_ANALYSIS_BATCH_LIMIT` / `NEWS_ANALYSIS_DELAY_SECONDS` | Optional | Batch size per scheduled news run (default `100`) and pacing pause in seconds between articles (default `2.0`). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Optional | Enables **"Continue with Google"** OAuth sign-in. |
 | `ALLOW_NON_VALID_RECOMMENDATION_DATA` | Local only | Evaluates flagged, stale, or short-history snapshots (missing required scores still block `BUY`). |
 
@@ -244,7 +246,7 @@ finmind/
 │   ├── orchestration/        # Unified assistant router & ticker resolver
 │   ├── market/               # Market overview endpoints for the web app
 │   ├── companies/            # EGX30 company reference data & seeding
-│   ├── core/                 # Settings, DI, dual-provider LLM fallback routing
+│   ├── core/                 # Settings, DI, 4-provider LLM fallback routing
 │   └── main.py               # FastAPI app & lifespan initialization
 ├── frontend/
 │   └── src/
