@@ -1,306 +1,307 @@
 # FinMind
 
-**Profile-first stock analysis for investors on the Egyptian Exchange (EGX).**
+**Profile-first stock intelligence and decision support for investors on the Egyptian Exchange (EGX).**
 
-FinMind interviews each investor in Arabic, builds a versioned investment
-profile, and checks every EGX30 stock against fixed technical and suitability
-rules before it scores anything. Every result is explained in plain language
-and cites the data snapshot, data date and profile version it came from.
+FinMind interviews each investor in Arabic, builds a versioned investment profile, and evaluates every EGX30 stock against deterministic data-quality, liquidity, and risk rules before scoring technical setups. Every recommendation and Q&A response is grounded in stored snapshots and cites the exact data date and profile version it used.
 
-> FinMind provides information, not personal investment advice.
+> **Disclaimer:** FinMind is a decision-support tool. It does not place trades, and nothing it displays constitutes personal investment advice.
 
 ---
 
-## Contents
+## Table of Contents
 
-- [How it works](#how-it-works)
-- [Features](#features)
-- [Architecture](#architecture)
-- [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-- [Configuration](#configuration)
-- [Market data](#market-data)
-- [Project structure](#project-structure)
-- [Testing and CI](#testing-and-ci)
-- [Operations](#operations)
+- [How It Works](#how-it-works)
+- [Core Features](#core-features)
+- [Architecture & AI Routing](#architecture--ai-routing)
+- [Tech Stack](#tech-stack)
+- [Getting Started](#getting-started)
+- [Configuration Reference](#configuration-reference)
+- [Market Data & Schedules](#market-data--schedules)
+- [Project Structure](#project-structure)
+- [Testing & CI](#testing--ci)
+- [Operations & API Utilities](#operations--api-utilities)
 
-## How it works
+---
+
+## How It Works
 
 ```text
- Arabic interview ─► Investor profile ─► Rule gates ─► Score ─► Explanation
-   (Investor Agent)     (versioned)      data quality    technical   cites snapshot,
-                                         liquidity       families    data date and
-                                         risk band                   profile version
+Arabic Interview ──► Investor Profile ──► Suitability Gates ──► Technical Score ──► Grounded Explanation
+ (Investor Agent)      (versioned)         • Data quality         4 indicator          Cites snapshot,
+                                           • Liquidity rank       families &           data date, and
+                                           • Risk band            market regime        profile version
 ```
 
-1. **Profile first.** A short conversational interview in Arabic captures goals,
-   horizon, risk tolerance and restrictions. Answers are extracted by an LLM,
-   with a keyword extractor as a fallback, and saved as a versioned profile.
-2. **Rules, not hunches.** The deterministic recommendation engine applies
-   suitability filters (data quality, liquidity rank, volatility cap, the
-   investor's risk band) before any technical score counts. Missing or stale
-   inputs block a BUY rather than being assumed to pass.
-3. **Explained.** An explanation agent turns each decision into a grounded,
-   readable answer and links it to the exact snapshot it used.
+1. **Profile first.** A conversational Arabic interview captures investment horizon, goals, risk tolerance, and sector restrictions. Answers are parsed by an LLM (with a deterministic keyword extractor fallback) and saved as a versioned investor profile.
+2. **Rules before scores.** The recommendation engine enforces hard suitability gates (data freshness/quality, liquidity rank, volatility cap, and investor risk band) before any technical setup score counts. Missing or stale inputs block a `BUY` instead of passing optimistically.
+3. **Explained & auditable.** An explanation agent translates deterministic decisions, alerts, and stock comparisons into clear language tied directly to the underlying database snapshot and profile version.
 
-## Features
+---
 
-| Area | What it does |
+## Core Features
+
+| Area | Capabilities |
 | --- | --- |
-| **Investor interview** | Conversational Arabic interview (LangGraph, Postgres checkpointing) that produces a versioned investment profile. |
-| **Technical engine** | Trend, momentum, volume, volatility, moving-average and support/resistance indicators; family scores, a setup score, market regime and liquidity ranking, saved as auditable snapshots. |
-| **Recommendation engine** | Deterministic gates and decisions (`BUY`, `WATCH`, `AVOID`, `EXCLUDED`, `NO_RECOMMENDATION`) with stated reasons; batch evaluation across EGX30 with audit reuse. |
-| **Explanation agent** | LLM explanations of recommendations and monitoring alerts, plus read-only Stock Q&A grounded in stored data. |
-| **News agent** | Scrapes Mubasher, Daily News Egypt, Arab Finance and official EGX/FRA sources, analyses articles with an LLM and indexes them in a Chroma vector store for retrieval ("Ask News"). |
-| **Monitoring** | Rule-based alerts for moving-average crosses, RSI levels, score changes and volatility, evaluated after each trading session. |
-| **Assistant** | A chat router that resolves tickers and routes questions to the right agent. |
-| **Web app** | Bilingual (English / Arabic, full right-to-left) React app with light and dark themes: markets, recommendations, news, assistant, alerts, profile and admin. |
-| **Accounts** | JWT authentication, optional Google sign-in, and an admin role. |
+| **Investor Interview** | Conversational Arabic onboarding powered by LangGraph with PostgreSQL checkpointing to produce versioned profiles. |
+| **Technical Engine** | Computes trend, momentum, volume, volatility, moving-average, and support/resistance indicators, family scores, market regime, and EGX30 liquidity rankings as auditable snapshots. |
+| **Recommendation Engine** | Deterministic suitability gates and decisions (`BUY`, `WATCH`, `AVOID`, `EXCLUDED`, `NO_RECOMMENDATION`) with explicit reasons and batch evaluation audit reuse. |
+| **Explanation & Stock Q&A** | Grounded Arabic/English explanations for recommendations and alerts, plus read-only per-stock Q&A backed by stored market and technical data. |
+| **News Intelligence** | Scrapes Mubasher, Daily News Egypt, Arab Finance, and official EGX/FRA disclosures; analyzes sentiment/impact with LLMs and indexes articles in ChromaDB for *"Ask News"*. |
+| **Monitoring & Alerts** | Configurable rule-based alerts (RSI thresholds, price/MA crosses, score changes, volatility spikes) evaluated automatically after market close. |
+| **Unified Assistant** | Intent & ticker router that dispatches investor questions across profile, recommendation, technical, and news tools. |
+| **Web Application** | Bilingual (`EN` / `AR` with full RTL) React + TypeScript interface with light/dark themes: Markets, Recommendations, News, Assistant, Alerts, Profile, and Admin. |
+| **Authentication** | JWT authentication, persistent sessions, optional Google OAuth 2.0 sign-in, and role-based admin controls. |
 
-## Architecture
+---
+
+## Architecture & AI Routing
 
 ```text
-┌──────────────────────────┐      ┌───────────────────────────────────────────┐
-│  React web app (Vite)    │ HTTP │  FastAPI (async)                          │
-│  frontend/               ├─────►│  /api/v1/auth, investor, technical,       │
-│  served at /app/         │      │  recommendations, explanations, news,     │
-└──────────────────────────┘      │  monitoring, market, chat                 │
-                                  │                                           │
-                                  │  APScheduler jobs (Cairo time)            │
-                                  │   15:45 Sun–Thu  market data refresh      │
-                                  │   16:30 Sun–Thu  monitoring rules         │
-                                  │   19:00 daily    news pipeline            │
-                                  └───────┬───────────────┬───────────────┬───┘
-                                          │               │               │
-                                  ┌───────▼──────┐ ┌──────▼─────┐ ┌───────▼────────┐
-                                  │ PostgreSQL   │ │ Chroma     │ │ LLM providers  │
-                                  │ (SQLAlchemy, │ │ (news      │ │ Groq · Gemini  │
-                                  │  Alembic)    │ │  vectors)  │ │ local Ollama   │
-                                  └──────────────┘ └────────────┘ └────────────────┘
+┌────────────────────────────┐   HTTP   ┌─────────────────────────────────────────────┐
+│  React Web App (Vite)      ├─────────►│  FastAPI Backend (Async)                    │
+│  frontend/                 │          │  /api/v1/{auth,investor,technical,          │
+│  Served at /app/           │          │   recommendations,explanations,news,        │
+└────────────────────────────┘          │   monitoring,market,chat}                   │
+                                        │                                             │
+                                        │  APScheduler Jobs (Africa/Cairo)            │
+                                        │   • 15:45 Sun–Thu  Market data ingestion    │
+                                        │   • 16:30 Sun–Thu  Monitoring rules check   │
+                                        │   • 19:00 Daily    News scrape & analysis   │
+                                        └───────┬───────────────┬───────────────┬─────┘
+                                                │               │               │
+                                        ┌───────▼──────┐ ┌──────▼─────┐ ┌───────▼────────┐
+                                        │ PostgreSQL   │ │ ChromaDB   │ │ LLM Providers  │
+                                        │ SQLAlchemy + │ │ Vector     │ │ Groq · Gemini  │
+                                        │ Alembic      │ │ News Store │ │ Local Ollama   │
+                                        └──────────────┘ └────────────┘ └────────────────┘
 ```
 
-**LLM routing.** Live user chats use Groq and background news analysis uses
-Gemini, each falling back to the other. A local OpenAI-compatible server
-(for example Ollama) can act as a further fallback when a provider is rate
-limited or unreachable. Features that need an LLM degrade cleanly without one.
+### Dual-Provider LLM Routing
 
-## Tech stack
+| Workload | Primary Provider | Automatic Fallback | Notes |
+| --- | --- | --- | --- |
+| **Live user chats, Stock Q&A, Explanations & Interview** | Groq (`GROQ_DEFAULT_MODEL`) | Gemini (`GEMINI_MODEL`) -> Optional local Ollama | Optimized for low-latency interactive responses. |
+| **Background news analysis & signal extraction** | Gemini (`GEMINI_NEWS_MODEL`) | Groq (`NEWS_ANALYSIS_MODEL`) -> Optional local Ollama | Isolates background batch quota from live users. |
 
-- **Backend:** Python 3.12, FastAPI, SQLAlchemy 2 (async) with asyncpg,
-  Alembic, Pydantic Settings, APScheduler
-- **AI:** LangChain, LangGraph (Postgres checkpointer), Groq, Gemini, Chroma,
-  optional Ollama
-- **Data:** pandas, NumPy, TradingView, EGX feed, yfinance, EODHD, Playwright and Beautiful Soup for scraping
-- **Frontend:** React, TypeScript, Vite, React Router, TanStack Query, API
-  types generated from the OpenAPI schema
-- **Tooling:** uv, pytest, Vitest, ESLint, Docker Compose, GitHub Actions
+Features that use an LLM degrade gracefully without API keys (e.g., the investor interview falls back to its built-in Arabic keyword extractor).
 
-## Getting started
+---
 
-### Option 1: Docker Compose
+## Tech Stack
 
-Runs PostgreSQL, the backend (migrations run on start) and the web app behind
-nginx.
+| Layer | Technologies |
+| --- | --- |
+| **Backend** | Python 3.12, FastAPI, SQLAlchemy 2 (async) + `asyncpg`, Alembic, Pydantic Settings, APScheduler |
+| **AI & Retrieval** | LangChain, LangGraph (PostgreSQL checkpointer), Groq API, Google Gemini API, ChromaDB (`ONNXMiniLM`), optional Ollama |
+| **Market & News Data** | `pandas`, `NumPy`, TradingView, official EGX feed, `yfinance`, EODHD, Playwright, Beautiful Soup |
+| **Frontend** | React 19, TypeScript, Vite, React Router, TanStack Query, OpenAPI-generated types (`openapi-typescript`) |
+| **DevOps & Quality** | `uv`, `pytest`, Vitest, ESLint, Docker, Docker Compose, GitHub Actions |
+
+---
+
+## Getting Started
+
+### Option A: Docker Compose (Recommended)
+
+Runs PostgreSQL 16, the FastAPI backend (automatically executing `alembic upgrade head` on startup), and the Nginx-served React frontend:
 
 ```bash
-cp .env.example .env     # set JWT_SECRET_KEY, plus any LLM keys you have
+cp .env.example .env     # Configure JWT_SECRET_KEY and your LLM API keys
 docker compose up --build
 ```
 
-| Service | URL |
+| Service | Address |
 | --- | --- |
-| Web app | <http://localhost:8080> |
-| API and docs | <http://localhost:8000/docs> |
-| PostgreSQL | `localhost:5433` (user `postgres`, database `finmind`) |
+| **Web App** | <http://localhost:8080> |
+| **API & Swagger Docs** | <http://localhost:8000/docs> |
+| **PostgreSQL** | `localhost:5433` (user `postgres`, database `finmind`) |
 
-On a brand-new empty database, seed EGX30 companies (or load demo prices below) after startup:
+On a brand-new empty database, seed EGX30 company metadata (or load demo prices below) after the containers are up:
 
 ```bash
 docker compose exec backend python -m app.companies.seed
 ```
 
-### Option 2: Local development
+---
 
-Prerequisites: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js and a
-running PostgreSQL.
+### Option B: Local Development
 
-```bash
-uv sync
-cp .env.example .env              # set DATABASE_URL and JWT_SECRET_KEY at minimum
-uv run alembic upgrade head
-uv run python -m app.companies.seed
-uv run python -m app.dev_server   # http://127.0.0.1:8000
-```
+**Prerequisites:** Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 22+, and a running PostgreSQL instance.
 
-In a second terminal, start the web app:
+1. **Backend setup:**
 
-```bash
-cd frontend
-npm install
-npm run dev        # http://localhost:5173/app/ (proxies the API to :8000)
-```
+   ```bash
+   uv sync
+   cp .env.example .env              # Set DATABASE_URL and JWT_SECRET_KEY at minimum
+   uv run alembic upgrade head
+   uv run python -m app.companies.seed
+   uv run python -m app.dev_server   # Starts API at http://127.0.0.1:8000
+   ```
 
-`npm run build` writes `frontend/dist`, which FastAPI serves at `/app/`, so
-`uv run python -m app.dev_server` then serves the whole app at
-<http://127.0.0.1:8000/>. Set `FRONTEND_DIST` to serve a build from elsewhere.
+2. **Frontend setup (in a second terminal):**
 
-The Mubasher news source and the browser end-to-end tests drive Chromium
-through Playwright, which `uv sync` doesn't download. Install it once:
+   ```bash
+   cd frontend
+   npm install
+   npm run dev        # Starts Vite at http://localhost:5173/app/ (proxies /api to :8000)
+   ```
 
-```bash
-uv run playwright install chromium
-```
+   > Running `npm run build` outputs to `frontend/dist`, allowing `uv run python -m app.dev_server` to serve both backend and UI together at <http://127.0.0.1:8000/>. Set `FRONTEND_DIST` to serve from a custom directory.
 
-Without it the news pipeline skips Mubasher and logs the failure.
+3. **Playwright browser (required for Mubasher scraping & E2E tests):**
 
-### Try it without real prices
+   ```bash
+   uv run playwright install chromium
+   ```
 
-Seed synthetic prices into an empty database. They pass through the real
-ingestion, snapshot and liquidity-ranking pipeline:
+   > Without Chromium installed, the news pipeline logs the failure on Mubasher and continues with the remaining sources.
 
-```bash
-uv run python scripts/seed_demo_market_data.py --yes
-```
+---
 
-Rows are stored with `source='demo-synthetic'`, and the script refuses to run
-if real price rows exist. JUFO is left stale on purpose to show stale-data
-handling.
+### Helpful Setup Utilities
 
-### Make an admin
+- **Seed synthetic market prices** (only runs on an empty price table; leaves `JUFO` stale intentionally to demonstrate stale-data gates):
 
-```bash
-uv run python scripts/set_user_role.py someone@example.com admin
-```
+  ```bash
+  uv run python scripts/seed_demo_market_data.py --yes
+  ```
 
-## Configuration
+- **Grant admin role to a user:**
 
-All settings are read from `.env`; see [`.env.example`](.env.example) for the
-full list with comments.
+  ```bash
+  uv run python scripts/set_user_role.py someone@example.com admin
+  ```
 
-| Variable | Required | Purpose |
+- **Backfill full EGX30 price history:**
+
+  ```bash
+  uv run python scripts/backfill_market_data.py
+  ```
+
+---
+
+## Configuration Reference
+
+All settings are loaded from `.env`. See [`.env.example`](.env.example) for the full documented template.
+
+### Core & Security
+
+| Variable | Required | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | Async PostgreSQL URL (`postgresql+asyncpg://…`). |
-| `JWT_SECRET_KEY` | Yes | At least 32 random characters. |
-| `TEST_DATABASE_URL` | For tests | Separate database for pytest. |
-| `GROQ_API_KEY` | For AI features | Live chats, explanations, Stock Q&A, interview extraction (`GROQ_DEFAULT_MODEL`, Gemini is the fallback). |
-| `GEMINI_API_KEY` | For AI features | Background news analysis (`GEMINI_NEWS_MODEL`) and chat fallback (`GEMINI_MODEL`). |
-| `GEMINI_NEWS_MODEL` / `NEWS_ANALYSIS_MODEL` | Optional | Models used to analyse news (Gemini primary, Groq fallback). |
-| `EODHD_API_TOKEN` | Optional | Price fallback for tickers Yahoo can't serve (e.g. `VLMR.CA`). |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Optional | Enables "Continue with Google". |
-| `LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL` | Optional | Local OpenAI-compatible fallback model; `LLM_FORCE_LOCAL=true` skips Groq. |
-| `ALLOW_NON_VALID_RECOMMENDATION_DATA` | Local only | Evaluate flagged, stale or short-history snapshots. Missing required scores still prevent a BUY. |
+| `DATABASE_URL` | **Yes** | Async PostgreSQL connection string (`postgresql+asyncpg://...`). |
+| `JWT_SECRET_KEY` | **Yes** | Signing key (at least 32 random characters). |
+| `TEST_DATABASE_URL` | For tests | Isolated PostgreSQL database used exclusively by `pytest`. |
 
-Without an LLM key the explanation agent, Stock Q&A and Ask News are
-unavailable, and the interview falls back to the keyword extractor (its quick
-replies are worded so the extractor understands them).
+### AI Providers & Routing
 
-## Market data
+| Variable | Required | Description |
+| --- | --- | --- |
+| `GROQ_API_KEY` | For AI features | Primary provider for live chats, Stock Q&A, explanations, and interview extraction (`GROQ_DEFAULT_MODEL`). |
+| `GEMINI_API_KEY` | For AI features | Primary provider for background news analysis (`GEMINI_NEWS_MODEL`) and chat fallback (`GEMINI_MODEL`). |
+| `GEMINI_MODEL` / `GROQ_DEFAULT_MODEL` | Optional | Override default chat models (`gemini-3.5-flash-lite` / `qwen/qwen3.8-27b`). |
+| `GEMINI_NEWS_MODEL` / `NEWS_ANALYSIS_MODEL` | Optional | Override models used for news analysis (Gemini primary, Groq fallback). |
+| `LOCAL_LLM_BASE_URL` / `LOCAL_LLM_MODEL` | Optional | Local OpenAI-compatible fallback server (e.g., Ollama); set `LLM_FORCE_LOCAL=true` to bypass Groq. |
 
-While the backend runs, it refreshes EGX30 prices **Sunday–Thursday at 15:45
-Cairo time**:
+### Market Data, News & Authentication
 
-1. Today's close comes from TradingView, with the official EGX feed as an
-   immediate fallback.
-2. The last 7 days are checked against Yahoo Finance for missing sessions and
-   split or dividend adjustments.
-3. EODHD fills any remaining gaps.
+| Variable | Required | Description |
+| --- | --- | --- |
+| `EODHD_API_TOKEN` | Optional | Price-provider fallback for tickers unavailable on Yahoo Finance (e.g., `VLMR.CA`). |
+| `NEWS_AGENT_API_TOKEN` | Optional | Bearer token protecting internal news analysis/indexing endpoints. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Optional | Enables **"Continue with Google"** OAuth sign-in. |
+| `ALLOW_NON_VALID_RECOMMENDATION_DATA` | Local only | Evaluates flagged, stale, or short-history snapshots (missing required scores still block `BUY`). |
 
-If TradingView, the EGX feed and EODHD all agree there was no session on a
-weekday, the date is recorded as an auto-detected EGX closure. A ticker with
-no saved prices loads its full available history. Monitoring rules run at
-**16:30**, so alerts use that day's prices.
+---
 
-To backfill the maximum available history for all EGX30 tickers:
+## Market Data & Schedules
 
-```bash
-uv run python scripts/backfill_market_data.py
-```
+While running, APScheduler executes automated jobs on **Cairo time (`Africa/Cairo`)**:
 
-It prints per-ticker row counts and fails when a provider returns no data.
+| Schedule | Job | Behavior |
+| --- | --- | --- |
+| **15:45 Sun–Thu** | Market Data Ingestion | Fetches daily closes via **TradingView** -> official **EGX feed** fallback, verifies the past 7 days against **Yahoo Finance** (splits/dividends/gaps), and fills remaining gaps with **EODHD**. Records auto-detected EGX holidays when all primary providers confirm no trading session. |
+| **16:30 Sun–Thu** | Monitoring Evaluation | Evaluates user alert rules immediately after daily prices and snapshots settle. |
+| **19:00 Daily** | News Pipeline | Ingests Mubasher, Daily News Egypt, Arab Finance, EGX disclosures, and FRA news; analyzes pending articles; updates company signals and ChromaDB vectors. |
 
-`GET /api/v1/market/overview` returns the latest close, change, freshness and
-newest snapshot for every EGX30 ticker, plus an equal-weight index of the
-universe. That index is computed from stored closes and is **not** the
-official EGX30 index.
+> **Note:** `GET /api/v1/market/overview` returns latest closes, daily changes, freshness status, and newest snapshots across the EGX30 universe, alongside an equal-weight universe index computed from stored closes (this is **not** the official EGX30 index).
 
-## Project structure
+---
+
+## Project Structure
 
 ```text
 finmind/
 ├── src/app/
-│   ├── auth/                 JWT and Google sign-in, roles
-│   ├── investor/             Arabic interview agent and investment profiles
-│   ├── market_data/          Price providers, ingestion, scheduler, calendar
-│   ├── technical_analysis/   Indicators, scoring, regime, risk, snapshots
-│   ├── recommendation/       Deterministic gates and decisions
-│   ├── explanation/          Explanation agent and Stock Q&A
-│   ├── news/                 Sources, processing, vector store, scheduler
-│   ├── agents/news_agent/    News question answering
-│   ├── monitoring/           Alert rules, evaluators, scheduler
-│   ├── orchestration/        Assistant chat router and ticker resolver
-│   ├── market/               Market overview for the web app
-│   ├── companies/            EGX company reference data and seed
-│   ├── core/                 Settings, dependencies, LLM provider routing
-│   ├── db/                   Engine and session setup
-│   └── main.py               FastAPI application
-├── frontend/                 React + TypeScript web app (Vite)
+│   ├── auth/                 # JWT auth, Google OAuth 2.0, roles
+│   ├── investor/             # Arabic interview graph & versioned profiles
+│   ├── market_data/          # Multi-provider ingestion, quality checks, calendar, scheduler
+│   ├── technical_analysis/   # Indicators, family scores, regime, risk, snapshots
+│   ├── recommendation/       # Deterministic gates, scoring, batch evaluation & audit
+│   ├── explanation/          # Grounded explanation graph & read-only Stock Q&A
+│   ├── news/                 # Source adapters, LLM analysis, signals, ChromaDB, scheduler
+│   ├── agents/news_agent/    # Tool-calling "Ask News" agent
+│   ├── monitoring/           # Alert rules, evaluators, cooldowns, scheduler
+│   ├── orchestration/        # Unified assistant router & ticker resolver
+│   ├── market/               # Market overview endpoints for the web app
+│   ├── companies/            # EGX30 company reference data & seeding
+│   ├── core/                 # Settings, DI, dual-provider LLM fallback routing
+│   └── main.py               # FastAPI app & lifespan initialization
+├── frontend/
 │   └── src/
-│       ├── api/              Client, endpoints, query hooks, generated schema
-│       ├── components/       Layout shell, charts, overlays, UI parts
-│       ├── pages/            Auth, interview, home, recs, markets, news,
-│       │                     assistant, alerts, profile, admin
-│       ├── i18n/             Arabic translations
-│       └── styles/           Design system
-├── alembic/                  Database migrations
-├── scripts/                  Seeding, backfill, OpenAPI export, admin tools
-├── tests/                    Backend unit, integration and end-to-end tests
-├── docs/                     Specification, implementation plan, user stories
-├── Dockerfile                Backend image
-└── docker-compose.yml        Database, backend and web app
+│       ├── api/              # HTTP client, TanStack Query hooks, generated OpenAPI types
+│       ├── components/       # Navigation shell, charts, overlays, UI primitives
+│       ├── pages/            # Auth, welcome, interview, home, recs, markets, news, assistant, alerts, profile, admin
+│       ├── i18n/             # Bilingual localization (English / Arabic RTL)
+│       └── styles/           # Editorial design tokens, light/dark themes & motion
+├── alembic/                  # Database schema migrations
+├── scripts/                  # Seeding, backfill, OpenAPI export, admin CLI tools
+├── tests/                    # Backend unit, integration, and Playwright E2E tests
+├── docs/                     # Product specs, implementation plan, user stories
+├── Dockerfile                # Production backend image
+└── docker-compose.yml        # Local stack (PostgreSQL + Backend + Nginx Frontend)
 ```
 
-## Testing and CI
+---
+
+## Testing & CI
+
+### Backend Suite
 
 ```bash
-# Backend
 uv run pytest -q
+```
 
-# Frontend
+### Frontend Checks
+
+```bash
 cd frontend
 npm run typecheck
 npm run lint
 npm test
+npm run build
 ```
 
-Browser end-to-end tests run only when pointed at a running, seeded server
-that serves the built frontend:
+### Browser End-to-End Tests
+
+Runs against a live, seeded server serving the built frontend:
 
 ```bash
 FINMIND_E2E_URL=http://127.0.0.1:8000 uv run pytest tests/e2e -q
-# optional: PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome
+# Optional: PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome
 ```
 
-GitHub Actions runs the backend suite (`.github/workflows/backend.yml`) and
-the frontend type check, lint, tests and build
-(`.github/workflows/frontend.yml`).
-
-## Operations
-
-**API types.** After changing API contracts, regenerate the frontend types:
-
-```bash
-uv run python scripts/export_openapi.py
-cd frontend && npm run api:types
-```
-
-**Batch recommendations.** `POST /api/v1/recommendations/batch` evaluates many
-tickers (EGX30 by default) in one call. An identical earlier result reuses its
-audit row, so reopening the screen doesn't grow the log.
-
-**Health checks.** `/health` reports liveness and `/health/ready` readiness;
-the Docker images use both.
+Continuous integration runs automatically via GitHub Actions on [`.github/workflows/backend.yml`](.github/workflows/backend.yml) and [`.github/workflows/frontend.yml`](.github/workflows/frontend.yml).
 
 ---
 
-FinMind is a decision-support tool. It does not place trades, and nothing it
-shows is personal investment advice.
+## Operations & API Utilities
+
+- **Regenerate frontend API types** after modifying FastAPI schemas:
+
+  ```bash
+  uv run python scripts/export_openapi.py
+  cd frontend && npm run api:types
+  ```
+
+- **Batch recommendations:** `POST /api/v1/recommendations/batch` evaluates EGX30 tickers in one call and reuses identical prior audit rows so reloading the screen does not inflate the audit log.
+- **Health probes:** `/health` reports process liveness and `/health/ready` verifies readiness (used by Docker Compose and container health checks).
