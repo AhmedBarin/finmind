@@ -80,7 +80,7 @@ Arabic Interview ──► Investor Profile ──► Suitability Gates ──�
 
 | Workload | Primary & Failover Chain | Notes |
 | --- | --- | --- |
-| **Live user chats, Stock Q&A, Explanations & Interview** | Cerebras (`gpt-oss-120b`) -> Groq (`openai/gpt-oss-120b`) -> NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`) -> Gemini (`gemini-3.5-flash-lite`) -> Optional local Ollama | Optimized for low-latency interactive responses with automatic failover on `429`/errors. |
+| **Live user chats, Stock Q&A, Explanations & Interview** | Cerebras (`gpt-oss-120b`) -> Groq (`openai/gpt-oss-120b`) -> Gemini (`gemini-3.5-flash-lite`) -> NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b`) -> Optional local Ollama | Optimized for low-latency interactive responses with automatic failover on `429`/errors. |
 | **Background news analysis & signal extraction** | Gemini (`gemini-3.5-flash-lite`) -> NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`) -> Cerebras (`gpt-oss-120b`) -> Groq (`openai/gpt-oss-120b`) -> Optional local Ollama | Isolates background batch quota from live users. |
 
 Features that use an LLM degrade gracefully without API keys (e.g., the investor interview falls back to its built-in Arabic keyword extractor).

@@ -113,7 +113,7 @@ def _gemini_chat_model():
 
 
 def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
-    """Build the interactive 4-provider chain (Cerebras -> Groq -> NVIDIA -> Gemini -> local),
+    """Build the interactive 4-provider chain (Cerebras -> Groq -> Gemini -> NVIDIA -> local),
     or local only when LLM_FORCE_LOCAL is set."""
     from app.core.config import settings
 
@@ -124,9 +124,9 @@ def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
         return local, []
 
     cerebras = _cerebras_chat_model()
-    nvidia = _nvidia_chat_model()
     gemini = _gemini_chat_model()
-    has_other_fallbacks = any(m is not None for m in (cerebras, nvidia, gemini, local))
+    nvidia = _nvidia_chat_model()
+    has_other_fallbacks = any(m is not None for m in (cerebras, gemini, nvidia, local))
 
     groq = None
     resolved_key = (api_key or "").strip()
@@ -139,7 +139,7 @@ def _build_chat_models(model_name: str, api_key: str | None, chat_groq_cls):
             kwargs["max_retries"] = 0
         groq = chat_groq_cls(**kwargs)
 
-    chain = [m for m in (cerebras, groq, nvidia, gemini, local) if m is not None]
+    chain = [m for m in (cerebras, groq, gemini, nvidia, local) if m is not None]
     primary = chain[0]
     fallbacks = chain[1:]
     if not fallbacks:

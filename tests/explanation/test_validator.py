@@ -235,3 +235,31 @@ def test_past_tense_actions_and_buying_pressure() -> None:
     ]
     assert find_recommendation_language("سجل السهم ضغط شراء قوي") == []
     assert find_recommendation_language("Buying pressure increased.") == []
+
+
+def test_prepared_alert_allows_localized_date_and_time_and_recommendation_allows_third_person_framing() -> None:
+    from app.explanation.schemas import (
+        DataAvailability,
+        EvidenceResult,
+        ExplanationLanguage,
+        ExplanationMode,
+    )
+    from app.explanation.validator import validate_prepared_explanation_draft
+    from app.recommendation.schemas import RecommendationDecision as D
+
+    alert_errors = validate_prepared_explanation_draft(
+        _prepared_draft("تم تفعيل التنبيه بتاريخ 9 ديسمبر 2026 الساعة 16:30."),
+        mode=ExplanationMode.ALERT,
+        language=ExplanationLanguage.ENGLISH,
+        input_payload={"alert": {"triggered_at": "2026-12-09T16:30:00+02:00"}},
+        evidence=EvidenceResult(status=DataAvailability.NOT_FOUND),
+        expected_decision=None,
+    )
+    assert alert_errors == []
+
+    rec_errors = _validate_prepared(
+        _prepared_draft("النظام يوصي بمتابعة السهم.", decision=D.WATCH),
+        ExplanationMode.RECOMMENDATION,
+        D.WATCH,
+    )
+    assert rec_errors == []

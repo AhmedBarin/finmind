@@ -104,8 +104,13 @@ class ExplanationGenerator:
             if isinstance(generated, ExplanationDraft)
             else ExplanationDraft.model_validate(generated)
         )
-        # The disclaimer is system-owned (the response always carries the fixed
-        # text), so a model that paraphrases it must not fail validation.
+        # Disclaimer, failure_reason, and decision are system-owned (finalize()
+        # enforces expected_decision anyway), so a non-recommendation draft
+        # repeating an earlier decision in JSON must not fail validation.
         return draft.model_copy(
-            update={"disclaimer": required_disclaimer(language), "failure_reason": None}
+            update={
+                "disclaimer": required_disclaimer(language),
+                "failure_reason": None,
+                "decision": expected_decision,
+            }
         )

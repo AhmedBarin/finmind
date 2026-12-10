@@ -29,6 +29,13 @@ _ARABIC_MARKS = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
 _ISO_DATE_RE = re.compile(
     r"\b\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+\-Z]+)?\b", re.IGNORECASE
 )
+_TIME_OF_DAY_RE = re.compile(r"\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b")
+_NAMED_DATE_RE = re.compile(
+    r"(?<!\d)\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر"
+    r"|january|february|march|april|may|june|july|august|september|october|november|december"
+    r"|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)(?:\s+\d{4})?(?!\d)",
+    re.IGNORECASE,
+)
 _UUID_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     re.IGNORECASE,
@@ -45,7 +52,7 @@ _ARABIC_RECOMMENDATION_WORDS = frozenset(
         "شراء", "الشراء", "بشراء", "بالشراء", "اشتر", "اشترى", "اشتري", "اشتروا", "تشتري", "يشتري",
         "بيع", "البيع", "بع", "يبيع", "تبيع", "بيعوا", "احتفظ", "الاحتفاظ",
         "ببيع", "بالبيع", "احتفظي", "احتفظوا", "تجنب", "تجنبوا", "تجنبي", "تجنبها", "انصح", "انصحك",
-        "اوصي", "اوصيك", "يوصي", "توصية", "التوصية", "نصيحة", "نصيحتي",
+        "اوصي", "اوصيك", "يوصي", "ينصح", "توصية", "التوصية", "نصيحة", "نصيحتي",
     }
 )
 _ENGLISH_RECOMMENDATION_WORDS = frozenset({"recommend", "recommends", "recommended", "recommendation", "recommendations"})
@@ -94,7 +101,7 @@ _AVOID_NEGATED_BUY_RE = re.compile(
 # Gentle framing verbs allowed only when explaining a prepared recommendation
 # (never in Stock Q&A, Alert, or Follow-up modes where allowed_decision is None).
 _RECOMMENDATION_FRAMING_TERMS = frozenset(
-    {"recommend", "انصح", "انصحك", "أنصح بـ", "اوصي", "اوصيك"}
+    {"recommend", "recommends", "انصح", "انصحك", "أنصح بـ", "ينصح", "اوصي", "اوصيك", "يوصي"}
 )
 
 # Terms that tell the reader what to do, grouped by the decision they imply.
@@ -120,8 +127,8 @@ _ACTION_TERM_DECISIONS: dict[str, RecommendationDecision | None] = {
         for term in (
             "sell", "sells", "selling", "sold", "hold", "holds", "holding", "holdings",
             "held", "بيع", "البيع", "بع", "يبيع", "تبيع", "بيعوا", "ببيع", "بالبيع",
-            "احتفظ", "الاحتفاظ", "احتفظي", "احتفظوا", "recommend", "انصح", "انصحك",
-            "اوصي", "اوصيك", "أنصح بـ", "نصيحتي",
+            "احتفظ", "الاحتفاظ", "احتفظي", "احتفظوا", "recommend", "recommends", "انصح", "انصحك",
+            "ينصح", "اوصي", "اوصيك", "يوصي", "أنصح بـ", "نصيحتي",
         )
     },
 }
@@ -196,6 +203,8 @@ def _canonical_number(value: str) -> str | None:
 
 def _numeric_claims(value: str) -> set[str]:
     value = _ISO_DATE_RE.sub(" ", value)
+    value = _TIME_OF_DAY_RE.sub(" ", value)
+    value = _NAMED_DATE_RE.sub(" ", value)
     value = _UUID_RE.sub(" ", value)
     value = value.translate(_ARABIC_NUMERALS).translate(_ARABIC_DIGIT_SEPARATORS)
     claims: set[str] = set()
