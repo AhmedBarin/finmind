@@ -32,6 +32,19 @@ __all__ = [
 ]
 
 
+def _strip_json_fences(content: str) -> str:
+    """Remove optional ```json ... ``` wrappers some models emit around JSON."""
+    stripped = content.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip()
+    return stripped
+
+
 def _structured_user_payload(user_prompt: str, output_model: type[BaseModel]) -> str:
     return json.dumps(
         {
@@ -100,46 +113,64 @@ class GroqStructuredLLMClient(LLMClient):
         # Groq rejects json_object mode with HTTP 400 unless a message contains
         # the word "json"; callers' prompts don't all say it, so say it here.
         user_content = _structured_user_payload(user_prompt, output_model)
-        try:
-            endpoints = self.endpoints
-            if model_name:
-                # An explicit model names a Groq model; the local server always
-                # runs its own configured model.
-                endpoints = [
-                    replace(e, model=model_name) if e.provider == "groq" else e
-                    for e in endpoints
-                ]
-            async with httpx.AsyncClient(
-                timeout=self.timeout_seconds, transport=self.transport
-            ) as client:
-                response, _ = await post_chat(
-                    client,
-                    endpoints,
-                    {
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_content},
-                        ],
-                        "response_format": {"type": "json_object"},
-                    },
-                )
-                response.raise_for_status()
-        except httpx.TimeoutException:
-            raise StructuredLLMError("Structured generation timed out") from None
-        except httpx.HTTPStatusError as exc:
-            raise StructuredLLMError(
-                f"Structured generation provider returned HTTP {exc.response.status_code}"
-            ) from None
-        except httpx.RequestError:
-            raise StructuredLLMError("Could not reach the structured generation provider") from None
+        endpoints = self.endpoints
+        if model_name:
+            # An explicit model names a Groq model; the local server always
+            # runs its own configured model.
+            endpoints = [
+                replace(e, model=model_name) if e.provider == "groq" else e
+                for e in endpoints
+            ]
+        payload = {
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content},
+            ],
+            "response_format": {"type": "json_object"},
+        }
+        last_structured_exc: Exception | None = None
+        for index, endpoint in enumerate(endpoints):
+            try:
+                async with httpx.AsyncClient(
+                    timeout=endpoint.timeout_seconds, transport=self.transport
+                ) as client:
+                    response, _ = await post_chat(client, [endpoint], payload)
+                    response.raise_for_status()
+            except httpx.TimeoutException:
+                if index + 1 < len(endpoints):
+                    continue
+                raise StructuredLLMError("Structured generation timed out") from None
+            except httpx.HTTPStatusError as exc:
+                if index + 1 < len(endpoints) and exc.response.status_code in {
+                    401, 403, 404, 408, 410, 429, 500, 502, 503, 504
+                }:
+                    continue
+                raise StructuredLLMError(
+                    f"Structured generation provider returned HTTP {exc.response.status_code}"
+                ) from None
+            except httpx.RequestError:
+                if index + 1 < len(endpoints):
+                    continue
+                raise StructuredLLMError("Could not reach the structured generation provider") from None
 
-        try:
-            content: Any = response.json()["choices"][0]["message"]["content"]
-            if not isinstance(content, str) or not content.strip():
-                raise ValueError("empty structured response")
-            return output_model.model_validate_json(content)
-        except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
-            raise StructuredLLMError("Provider returned invalid structured output") from exc
+            try:
+                content: Any = response.json()["choices"][0]["message"]["content"]
+                if not isinstance(content, str) or not content.strip():
+                    raise ValueError("empty structured response")
+                cleaned = _strip_json_fences(content)
+                return output_model.model_validate_json(cleaned)
+            except (KeyError, IndexError, TypeError, ValueError, ValidationError) as exc:
+                last_structured_exc = exc
+                if index + 1 < len(endpoints):
+                    logger.warning(
+                        "LLM provider %s (%s) returned invalid structured output; trying next provider",
+                        endpoint.provider,
+                        endpoint.model,
+                    )
+                    continue
+                raise StructuredLLMError("Provider returned invalid structured output") from exc
+
+        raise StructuredLLMError("Provider returned invalid structured output") from last_structured_exc
 
 
 class GeminiStructuredLLMClient(LLMClient):

@@ -13,6 +13,7 @@ from app.core.llm_provider import call_time_budget
 from app.explanation.constants import ARABIC_RISK_DISCLAIMER, ENGLISH_RISK_DISCLAIMER
 from app.explanation.context_builder import ExplanationContext
 from app.explanation.interfaces import LLMClient
+from app.explanation.llm import GroqStructuredLLMClient
 from app.explanation.prompts import PROMPT_VERSION, retry_system_prompt, system_prompt
 from app.explanation.schemas import (
     ExplanationLanguage,
@@ -79,24 +80,32 @@ class ExplanationGenerator:
             sort_keys=True,
         )
         mode_prompt = (
-            retry_system_prompt(mode, language, context.style_hint)
+            retry_system_prompt(
+                mode, language, context.style_hint, validation_errors=validation_errors
+            )
             if retry
             else system_prompt(mode, language, context.style_hint)
         )
         prompt = f"{context.system_instructions}\n{mode_prompt}"
         logger.info("Generating explanation mode=%s prompt_version=%s retry=%s", mode.value, PROMPT_VERSION, retry)
-        try:
-            generated = await asyncio.wait_for(
-                self.llm.generate_structured(
-                    system_prompt=prompt,
-                    user_prompt=payload,
-                    output_model=ExplanationDraft,
-                    model_name=None,
-                ),
-                timeout=call_time_budget(self.llm, self.timeout_seconds),
-            )
-        except asyncio.TimeoutError:
-            raise
+        llm: LLMClient = self.llm
+        if retry and isinstance(llm, GroqStructuredLLMClient) and len(llm.endpoints) > 1:
+            # First pass failed grounding/safety validation; prefer Gemini (highest
+            # schema/constraint adherence) on the retry while keeping full failover.
+            reordered = [e for e in llm.endpoints if e.provider == "gemini"] + [
+                e for e in llm.endpoints if e.provider != "gemini"
+            ]
+            if reordered != list(llm.endpoints):
+                llm = GroqStructuredLLMClient(endpoints=reordered, transport=llm.transport)
+        generated = await asyncio.wait_for(
+            llm.generate_structured(
+                system_prompt=prompt,
+                user_prompt=payload,
+                output_model=ExplanationDraft,
+                model_name=None,
+            ),
+            timeout=call_time_budget(llm, self.timeout_seconds),
+        )
         if isinstance(generated, BaseModel) and not isinstance(generated, ExplanationDraft):
             generated = generated.model_dump(mode="python")
         draft = (
@@ -104,8 +113,13 @@ class ExplanationGenerator:
             if isinstance(generated, ExplanationDraft)
             else ExplanationDraft.model_validate(generated)
         )
-        # The disclaimer is system-owned (the response always carries the fixed
-        # text), so a model that paraphrases it must not fail validation.
+        # Disclaimer, failure_reason, and decision are system-owned (finalize()
+        # enforces expected_decision anyway), so a non-recommendation draft
+        # repeating an earlier decision in JSON must not fail validation.
         return draft.model_copy(
-            update={"disclaimer": required_disclaimer(language), "failure_reason": None}
+            update={
+                "disclaimer": required_disclaimer(language),
+                "failure_reason": None,
+                "decision": expected_decision,
+            }
         )

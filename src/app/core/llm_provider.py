@@ -5,7 +5,7 @@ FinMind distributes load across up to four cloud OpenAI-compatible providers
 (Ollama's ``/v1``):
 
 - Interactive user-facing tasks (Copilot, Stock Q&A, Explanation, Interview):
-  Cerebras (gpt-oss-120b) -> Groq (openai/gpt-oss-120b) -> NVIDIA NIM -> Gemini -> local.
+  Cerebras (gpt-oss-120b) -> Groq (openai/gpt-oss-120b) -> Gemini -> NVIDIA NIM -> local.
 - Background news analysis:
   Gemini (gemini-3.5-flash-lite) -> NVIDIA NIM -> Cerebras -> Groq -> local.
 
@@ -165,7 +165,7 @@ def chat_endpoints(
     groq_api_key: str | SecretStr | None = None,
     config: Settings = settings,
 ) -> list[ChatEndpoint]:
-    """Interactive user-facing endpoints: Cerebras -> Groq -> NVIDIA -> Gemini -> local."""
+    """Interactive user-facing endpoints: Cerebras -> Groq -> Gemini -> NVIDIA -> local."""
     local = local_endpoint(config)
     if config.llm_force_local:
         return [local] if local else []
@@ -173,8 +173,8 @@ def chat_endpoints(
     candidates = [
         cerebras_endpoint(timeout_seconds=min(groq_timeout_seconds, 20.0), config=config),
         _groq_endpoint(groq_model, timeout_seconds=groq_timeout_seconds, api_key=groq_api_key, config=config),
-        nvidia_endpoint(timeout_seconds=max(groq_timeout_seconds, 25.0), config=config),
         gemini_endpoint(timeout_seconds=max(groq_timeout_seconds, 30.0), config=config),
+        nvidia_endpoint(timeout_seconds=max(groq_timeout_seconds, 25.0), config=config),
         local,
     ]
     return [ep for ep in candidates if ep is not None]

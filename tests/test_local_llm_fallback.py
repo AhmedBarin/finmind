@@ -352,10 +352,10 @@ async def test_interactive_four_provider_chain_fails_over_cleanly():
             return httpx.Response(429, json={"error": {"message": "rpm limit"}})
         if request.url.host == "api.groq.com":
             return httpx.Response(429, json={"error": {"message": "tpm limit"}})
-        if request.url.host == "integrate.api.nvidia.com":
-            assert body.get("chat_template_kwargs") == {"enable_thinking": False}
-            return _answer('{"answer":"from nvidia nim"}')
-        return _answer('{"answer":"from gemini"}')
+        if request.url.host == "generativelanguage.googleapis.com":
+            return httpx.Response(503)
+        assert body.get("chat_template_kwargs") == {"enable_thinking": False}
+        return _answer('{"answer":"from nvidia nim"}')
 
     config = _settings(
         cerebras_api_key="cb-key",
@@ -376,8 +376,34 @@ async def test_interactive_four_provider_chain_fails_over_cleanly():
     assert calls == [
         ("api.cerebras.ai", "gpt-oss-120b"),
         ("api.groq.com", "groq-model"),
+        ("generativelanguage.googleapis.com", "gemini-3.5-flash-lite"),
         ("integrate.api.nvidia.com", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_structured_client_fails_over_on_invalid_json_output():
+    calls: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.host)
+        if request.url.host == "api.cerebras.ai":
+            return _answer('{"bad_key": "not matching schema"}')
+        return _answer('```json\n{"answer": "recovered from groq"}\n```')
+
+    config = _settings(
+        cerebras_api_key="cb-key",
+        cerebras_model="gpt-oss-120b",
+        local_llm_base_url=None,
+    )
+    client = GroqStructuredLLMClient.from_settings(config)
+    client.transport = httpx.MockTransport(handler)
+    result = await client.generate_structured(
+        system_prompt="s", user_prompt="u", output_model=Out
+    )
+
+    assert result.answer == "recovered from groq"
+    assert calls == ["api.cerebras.ai", "api.groq.com"]
 
 
 @pytest.mark.asyncio
@@ -447,5 +473,5 @@ def test_news_agent_wires_four_provider_chain(monkeypatch):
     fb_models = middleware[0].models
     assert len(fb_models) == 3
     assert isinstance(fb_models[0], ChatGroq) and fb_models[0].model_name == "openai/gpt-oss-120b"
-    assert isinstance(fb_models[1], ChatOpenAI) and fb_models[1].model_name == "nvidia/nemotron-3.5-super-vl-120b-a12b"
-    assert isinstance(fb_models[2], ChatOpenAI) and fb_models[2].model_name == "gemini-3.5-flash-lite"
+    assert isinstance(fb_models[1], ChatOpenAI) and fb_models[1].model_name == "gemini-3.5-flash-lite"
+    assert isinstance(fb_models[2], ChatOpenAI) and fb_models[2].model_name == "nvidia/nemotron-3.5-super-vl-120b-a12b"
