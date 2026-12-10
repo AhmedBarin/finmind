@@ -6,7 +6,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     HOME=/root \
     PATH="/app/.venv/bin:$PATH"
 
@@ -23,10 +22,6 @@ COPY src ./src
 COPY scripts ./scripts
 
 RUN uv sync --frozen --no-dev --no-editable --no-cache
-
-# Install Chromium for Playwright news scraping (apt lists cleaned in same layer).
-RUN playwright install chromium --with-deps \
-    && rm -rf /var/lib/apt/lists/*
 
 # Pre-warm Chroma's ONNX embedder so vector indexing works offline at runtime.
 RUN i=0; until python -c "from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2; ONNXMiniLM_L6_V2()(['finmind warmup'])"; do \

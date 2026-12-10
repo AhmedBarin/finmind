@@ -93,7 +93,7 @@ Features that use an LLM degrade gracefully without API keys (e.g., the investor
 | --- | --- |
 | **Backend** | Python 3.12, FastAPI, SQLAlchemy 2 (async) + `asyncpg`, Alembic, Pydantic Settings, APScheduler |
 | **AI & Retrieval** | LangChain, LangGraph (PostgreSQL checkpointer), Cerebras, Groq, NVIDIA NIM, Google Gemini, ChromaDB (`ONNXMiniLM`), optional Ollama |
-| **Market & News Data** | `pandas`, `NumPy`, TradingView, official EGX feed, `yfinance`, EODHD, Playwright, Beautiful Soup |
+| **Market & News Data** | `pandas`, `NumPy`, TradingView, official EGX feed, `yfinance`, EODHD, `httpx`, Beautiful Soup |
 | **Frontend** | React 19, TypeScript, Vite, React Router, TanStack Query, OpenAPI-generated types (`openapi-typescript`) |
 | **DevOps & Quality** | `uv`, `pytest`, Vitest, ESLint, Docker, Docker Compose, GitHub Actions |
 
@@ -148,13 +148,13 @@ docker compose exec backend python -m app.companies.seed
 
    > Running `npm run build` outputs to `frontend/dist`, allowing `uv run python -m app.dev_server` to serve both backend and UI together at <http://127.0.0.1:8000/>. Set `FRONTEND_DIST` to serve from a custom directory.
 
-3. **Playwright browser (required for Mubasher scraping & E2E tests):**
+3. **Playwright browser (only for the browser E2E tests):**
 
    ```bash
    uv run playwright install chromium
    ```
 
-   > Without Chromium installed, the news pipeline logs the failure on Mubasher and continues with the remaining sources.
+   > The news pipeline reads its sources over plain HTTP and does not need a browser.
 
 ---
 
@@ -223,7 +223,7 @@ While running, APScheduler executes automated jobs on **Cairo time (`Africa/Cair
 | --- | --- | --- |
 | **15:45 Sun–Thu** | Market Data Ingestion | Fetches daily closes via **TradingView** -> official **EGX feed** fallback, verifies the past 7 days against **Yahoo Finance** (splits/dividends/gaps), and fills remaining gaps with **EODHD**. Records auto-detected EGX holidays when all primary providers confirm no trading session. |
 | **16:30 Sun–Thu** | Monitoring Evaluation | Evaluates user alert rules immediately after daily prices and snapshots settle. |
-| **19:00 Daily** | News Pipeline | Ingests Mubasher, Daily News Egypt, Arab Finance, EGX disclosures, and FRA news; analyzes pending articles; updates company signals and ChromaDB vectors. |
+| **19:00 Daily** | News Pipeline | Ingests Mubasher, Daily News Egypt, Arab Finance, EGX disclosures, and FRA news; analyzes pending articles; updates company signals and ChromaDB vectors. A source that could not be read completely is covered again by the next run (up to 14 days back), and a run cut off by a restart is rerun once. |
 
 > **Note:** `GET /api/v1/market/overview` returns latest closes, daily changes, freshness status, and newest snapshots across the EGX30 universe, alongside an equal-weight universe index computed from stored closes (this is **not** the official EGX30 index).
 
