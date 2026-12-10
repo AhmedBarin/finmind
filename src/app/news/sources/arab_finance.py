@@ -1,26 +1,27 @@
-"""Arab Finance RSS source with read-only browser page enrichment.
+"""Arab Finance RSS source, enriched from each article's public page.
 
-The feed supplies discoverable article links. Playwright opens each public link
-so client-side metadata can be read; only an excerpt is persisted by the source
-policy, never subscription cookies or full page markup.
+The feeds supply links and publication dates. Only recent articles are opened,
+over plain HTTP, to read the title and excerpt from the page's meta tags; only
+an excerpt is persisted by the source policy, never full page markup.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import AsyncIterator
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
-import httpx
 from bs4 import BeautifulSoup
-from playwright.async_api import async_playwright
 
 from app.news.schemas import FetchedArticle
 from app.news.sources.base import NewsSourceAdapter
+from app.news.sources.http import PageFetcher, SourceFetchError
 
 
 RSS_INDEX_URL = "https://admin.arabfinance.com/ar/RSS/RSSList"
@@ -32,6 +33,7 @@ ARABIC_MONTHS = {
     "مايو": 5, "يونيو": 6, "يوليو": 7, "أغسطس": 8, "اغسطس": 8,
     "سبتمبر": 9, "أكتوبر": 10, "اكتوبر": 10, "نوفمبر": 11, "ديسمبر": 12,
 }
+BATCH_SIZE = 10
 ARTICLE_ID_RE = re.compile(r"/news/(?:newdetails/)?(\d+)", re.IGNORECASE)
 
 
@@ -104,6 +106,13 @@ def _feed_items(body: bytes) -> list[dict[str, str]]:
     return items
 
 
+def _feed_date(item: dict[str, str]) -> datetime | None:
+    # Arab Finance dates its items with <a10:updated>, not <pubDate>.
+    return _parse_date(
+        item.get("pubdate") or item.get("published") or item.get("updated")
+    )
+
+
 class ArabFinanceSource(NewsSourceAdapter):
     source_key = "arab_finance"
     name = "Arab Finance"
@@ -113,125 +122,147 @@ class ArabFinanceSource(NewsSourceAdapter):
 
     def __init__(self, *, max_feeds: int | None = None, per_feed: int | None = None) -> None:
         self.max_feeds = max_feeds or int(os.getenv("ARAB_FINANCE_MAX_FEEDS", "10"))
-        self.per_feed = per_feed or int(os.getenv("ARAB_FINANCE_ARTICLES_PER_FEED", "10"))
+        self.per_feed = per_feed or int(os.getenv("ARAB_FINANCE_ARTICLES_PER_FEED", "50"))
 
-    async def _page_article(
-        self, page, url: str, *, feed_url: str, feed_item: dict[str, str]
+    @staticmethod
+    def parse_article(
+        item: dict[str, str], *, html: str | None, page_url: str, page_status: int | None
     ) -> FetchedArticle | None:
-        try:
-            response = await page.goto(url, wait_until="domcontentloaded", timeout=30_000)
-            try:
-                await page.wait_for_load_state("networkidle", timeout=8_000)
-            except Exception:
-                pass
-            title_locator = page.locator("meta[property='og:title']").first
-            title = _clean(await title_locator.get_attribute("content"))
-            title = title or _clean(await page.title()) or feed_item.get("title", "")
-            description_locator = page.locator("meta[property='og:description']").first
-            description = _clean(await description_locator.get_attribute("content"))
-            description = description or feed_item.get("summary", "")
-            published = None
-            for selector in (
-                "meta[property='article:published_time']",
-                "meta[name='date']",
-                "time[datetime]",
-            ):
-                locator = page.locator(selector).first
-                if await locator.count():
-                    published = _parse_date(
-                        await locator.get_attribute("content")
-                        or await locator.get_attribute("datetime")
-                        or await locator.inner_text()
-                    )
-                    if published:
-                        break
-            if published is None:
-                published = _parse_date(description)
-            if published is None:
-                published = _parse_date(feed_item.get("pubdate") or feed_item.get("published"))
-            if title == "":
-                return None
-            match = ARTICLE_ID_RE.search(feed_item.get("link", "")) or ARTICLE_ID_RE.search(url)
-            if " | آراب فاينانس" in title:
-                title = title.split(" | آراب فاينانس", 1)[0].strip()
-            return FetchedArticle(
-                external_article_id=match.group(1) if match else None,
-                source_url=str(page.url),
-                canonical_url=str(page.url),
-                title_original=title,
-                body_original=description or None,
-                language="ar",
-                published_at=published,
-                raw_metadata={
-                    "source_adapter": self.source_key,
-                    "arab_finance_feed_url": feed_url,
-                    "page_status": response.status if response else None,
-                    "discovered_via": "arab_finance_rss",
-                },
-            )
-        except Exception as exc:
-            print(f"Arab Finance article failed: {url} ({exc})")
+        """Build an article from its page, or from the feed alone without one."""
+        title = description = ""
+        if html:
+            soup = BeautifulSoup(html, "html.parser")
+
+            def meta(name: str) -> str:
+                tag = soup.select_one(f"meta[property='{name}']")
+                return _clean(str(tag.get("content") or "")) if tag else ""
+
+            title = meta("og:title")
+            description = meta("og:description")
+        title = (title or item.get("title", "")).split(" | آراب فاينانس", 1)[0].strip()
+        if not title:
             return None
+        description = description or item.get("summary", "")
+        match = ARTICLE_ID_RE.search(item["link"]) or ARTICLE_ID_RE.search(page_url)
+        return FetchedArticle(
+            external_article_id=match.group(1) if match else None,
+            source_url=page_url,
+            canonical_url=page_url,
+            title_original=title,
+            body_original=description or None,
+            language="ar",
+            # The page's own JSON-LD date is when it was rendered, not published.
+            published_at=_feed_date(item) or _parse_date(description),
+            raw_metadata={
+                "source_adapter": ArabFinanceSource.source_key,
+                "arab_finance_feed_url": item["feed_url"],
+                "page_status": page_status,
+                "discovered_via": "arab_finance_rss",
+            },
+        )
+
+    def _fetcher(self) -> PageFetcher:
+        return PageFetcher(self.name, user_agent=USER_AGENT)
+
+    async def _candidates(
+        self, fetcher: PageFetcher, *, cutoff: datetime | None
+    ) -> list[dict[str, str]]:
+        """Feed items that may be new; items dated before the cutoff are dropped."""
+        index = await fetcher.get(RSS_INDEX_URL)
+        feeds = _feed_urls(index.text, RSS_INDEX_URL)[: self.max_feeds] if index else []
+        candidates: dict[str, dict[str, str]] = {}
+        feeds_read = 0
+        for feed_url in feeds:
+            print(f"Reading Arab Finance RSS: {feed_url}")
+            response = await fetcher.get(feed_url)
+            if response is None:
+                continue
+            try:
+                items = _feed_items(response.content)
+            except ET.ParseError:
+                fetcher.record_failure(f"unreadable feed: {feed_url}")
+                continue
+            feeds_read += 1
+            recent = [
+                item
+                for item in items
+                if cutoff is None or (_feed_date(item) or cutoff) >= cutoff
+            ]
+            for item in recent[: self.per_feed]:
+                url = item["link"].replace("http://", "https://")
+                candidates.setdefault(url, {**item, "link": url, "feed_url": feed_url})
+        if not feeds_read:
+            raise SourceFetchError("Arab Finance: no RSS feed could be read")
+        return list(candidates.values())
 
     async def fetch_articles(self, *, since: datetime | None = None) -> list[FetchedArticle]:
+        return [
+            article
+            async for batch in self.iter_batches(since=since)
+            for article in batch
+        ]
+
+    async def iter_batches(
+        self, *, since: datetime | None = None
+    ) -> AsyncIterator[list[FetchedArticle]]:
         cutoff = since
         if cutoff and cutoff.tzinfo is None:
             cutoff = cutoff.replace(tzinfo=CAIRO_TZ)
-        headers = {
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
-        }
-        async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=30) as client:
-            index = await client.get(RSS_INDEX_URL)
-            index.raise_for_status()
-            feeds = _feed_urls(index.text, RSS_INDEX_URL)[: self.max_feeds]
-            candidates: list[tuple[str, dict[str, str]]] = []
-            seen: set[str] = set()
-            for feed_url in feeds:
-                print(f"Reading Arab Finance RSS: {feed_url}")
-                response = await client.get(feed_url)
-                response.raise_for_status()
-                for item in _feed_items(response.content)[: self.per_feed]:
-                    url = item["link"].replace("http://", "https://")
-                    if url not in seen:
-                        seen.add(url)
-                        candidates.append((feed_url, {**item, "link": url}))
-
-        articles: list[FetchedArticle] = []
         now = datetime.now(CAIRO_TZ)
-        skipped_no_page = 0
-        skipped_undated = 0
-        skipped_future = 0
-        skipped_older = 0
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=True)
-            try:
-                context = await browser.new_context(locale="ar-EG", user_agent=USER_AGENT)
-                page = await context.new_page()
-                for feed_url, item in candidates:
-                    article = await self._page_article(page, item["link"], feed_url=feed_url, feed_item=item)
-                    if not article:
-                        skipped_no_page += 1
-                        continue
-                    if cutoff and article.published_at is None:
-                        skipped_undated += 1
-                        print(f"Arab Finance: skipping undated article {article.source_url}")
-                        continue
-                    if article.published_at and article.published_at > now:
-                        skipped_future += 1
-                        print(f"Arab Finance: skipping future-dated article {article.source_url}")
-                        continue
-                    if cutoff and article.published_at < cutoff:
-                        skipped_older += 1
-                        continue
-                    articles.append(article)
-                    print(f"Arab Finance: {article.title_original}")
-            finally:
-                await browser.close()
+        accepted = skipped_undated = skipped_future = skipped_older = feed_only = 0
+        batch: list[FetchedArticle] = []
+        async with self._fetcher() as fetcher:
+            candidates = await self._candidates(fetcher, cutoff=cutoff)
+            # Feeds that failed are lost news; a failed article page is not,
+            # because the feed still has its title and date.
+            feed_failures = list(fetcher.failures)
+            open_pages = True
+            for item in candidates:
+                response = None
+                if open_pages:
+                    try:
+                        response = await fetcher.get(item["link"])
+                    except SourceFetchError as exc:
+                        print(f"{exc}; using feed summaries for the rest")
+                        open_pages = False
+                if response is None:
+                    feed_only += 1
+                article = await asyncio.to_thread(
+                    self.parse_article,
+                    item,
+                    html=response.text if response else None,
+                    page_url=str(response.url) if response else item["link"],
+                    page_status=response.status_code if response else None,
+                )
+                if article is None:
+                    continue
+                if cutoff and article.published_at is None:
+                    skipped_undated += 1
+                    print(f"Arab Finance: skipping undated article {article.source_url}")
+                    continue
+                if article.published_at and article.published_at > now:
+                    skipped_future += 1
+                    print(f"Arab Finance: skipping future-dated article {article.source_url}")
+                    continue
+                if cutoff and article.published_at < cutoff:
+                    skipped_older += 1
+                    continue
+                accepted += 1
+                batch.append(article)
+                print(f"Arab Finance: {article.title_original}")
+                if len(batch) >= BATCH_SIZE:
+                    yield batch
+                    batch = []
+        if batch:
+            yield batch
         print(
             "Arab Finance summary: "
-            f"candidates={len(candidates)} accepted={len(articles)} "
-            f"no_page={skipped_no_page} undated={skipped_undated} "
-            f"future={skipped_future} older_than_cutoff={skipped_older}"
+            f"candidates={len(candidates)} accepted={accepted} feed_only={feed_only} "
+            f"undated={skipped_undated} future={skipped_future} "
+            f"older_than_cutoff={skipped_older}"
         )
-        return articles
+        if feed_failures:
+            raise SourceFetchError(
+                f"Arab Finance: {len(feed_failures)} feed(s) failed; "
+                f"first: {feed_failures[0]}"
+            )
