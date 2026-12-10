@@ -18,6 +18,8 @@ from app.news.models import NewsArticle, NewsSource
 from app.news.processor import NewsProcessor
 from app.news.repository import NewsRepository
 from app.news.retrieval import NewsRetrievalIndexer
+from app.news.schemas import FetchedArticle
+from app.news.sources.http import SourceFetchError
 from app.news.sources.registry import SourceRegistry
 from app.news.tool_repository import NewsToolRepository, ToolArticleRow
 
@@ -32,6 +34,14 @@ class IngestionSummary:
     duplicates: int
     failed: int
     run_id: UUID
+
+
+@dataclass
+class _ItemCounts:
+    seen: int = 0
+    saved: int = 0
+    duplicates: int = 0
+    failed: int = 0
 
 
 class NewsService:
@@ -72,147 +82,36 @@ class NewsService:
             run_id = run.id
             source_id = source.id
 
-        saved = 0
-        duplicates = 0
-        failed = 0
-        articles = []
+        counts = _ItemCounts()
+        incomplete: SourceFetchError | None = None
 
         try:
-            articles = await adapter.fetch_articles(since=since)
-
-            async with self.session_factory() as session:
-                async with session.begin():
-                    source = await session.get(NewsSource, source_id)
-                    if source is None:
-                        raise LookupError(
-                            f"News source not found after creation: {source_key}"
+            try:
+                async for batch in adapter.iter_batches(since=since):
+                    if batch:
+                        await self._store_batch(
+                            source_id=source_id, articles=batch, counts=counts
                         )
+            except SourceFetchError as exc:
+                if not counts.seen:
+                    raise
+                # Keep what was saved. A "partial" run does not move the
+                # starting point, so the next run covers this period again.
+                incomplete = exc
+                logger.warning("News source %s was incomplete: %s", source_key, exc)
 
-                    aliases = await self.repository.list_verified_company_aliases(
-                        session
-                    )
-
-                    for article in articles:
-                        body_cleaned = self.processor.clean_body(article.body_original)
-                        title_normalized = self.processor.normalize_title(
-                            article.title_original
-                        )
-                        body_excerpt = self.processor.make_excerpt(body_cleaned)
-                        content_hash = self.processor.content_hash(body_cleaned)
-
-                        try:
-                            async with session.begin_nested():
-                                inserted = await self.repository.save_article(
-                                    session,
-                                    source=source,
-                                    article=article,
-                                    title_normalized=title_normalized,
-                                    body_cleaned=body_cleaned,
-                                    body_excerpt=body_excerpt,
-                                    content_hash=content_hash,
-                                )
-
-                                article_id = await self.repository.find_article_id(
-                                    session,
-                                    source=source,
-                                    article=article,
-                                    content_hash=content_hash,
-                                )
-                                if article_id is None:
-                                    raise LookupError(
-                                        "Could not find the stored article after save."
-                                    )
-
-                                text_parts = [article.title_original]
-                                if (
-                                    source.content_policy == "full_text"
-                                    and body_cleaned
-                                ):
-                                    text_parts.append(body_cleaned)
-                                elif (
-                                    source.content_policy == "excerpt" and body_excerpt
-                                ):
-                                    text_parts.append(body_excerpt)
-
-                                context_tickers = list(
-                                    dict.fromkeys(
-                                        [
-                                            *article.raw_metadata.get(
-                                                "mubasher_listing_tickers", []
-                                            ),
-                                            *article.raw_metadata.get(
-                                                "daily_news_listing_tickers", []
-                                            ),
-                                        ]
-                                    )
-                                )
-
-                                matches = match_companies(
-                                    "\n".join(text_parts),
-                                    aliases,
-                                    context_tickers=context_tickers,
-                                )
-
-                                await self.repository.upsert_article_company_links(
-                                    session,
-                                    article_id=article_id,
-                                    matches=matches,
-                                )
-
-                                if self.retrieval_indexer is not None:
-                                    stored_article = await session.get(
-                                        NewsArticle, article_id
-                                    )
-                                    confirmed_tickers = [
-                                        match.ticker
-                                        for match in matches
-                                        if match.status == "confirmed"
-                                    ]
-                                    confirmed_company_ids = [
-                                        str(match.company_id)
-                                        for match in matches
-                                        if match.status == "confirmed"
-                                    ]
-                                    if stored_article is not None:
-                                        index_result = (
-                                            self.retrieval_indexer.index_article(
-                                                article=stored_article,
-                                                source_name=source.name,
-                                                ticker_links=confirmed_tickers,
-                                                company_ids=confirmed_company_ids,
-                                            )
-                                        )
-                                        if index_result.status != "ok":
-                                            logger.warning(
-                                                "News article %s was not indexed: %s",
-                                                article_id,
-                                                index_result.error
-                                                or index_result.skipped_reason,
-                                            )
-
-                        except Exception:
-                            failed += 1
-                            logger.exception(
-                                "Could not store or link article from source %s",
-                                source_key,
-                            )
-                            continue
-
-                        if inserted:
-                            saved += 1
-                        else:
-                            duplicates += 1
-
-                    status = "partial" if failed else "success"
-                    await self.repository.finish_ingestion_run(
-                        session,
-                        run_id=run_id,
-                        status=status,
-                        items_seen=len(articles),
-                        items_new=saved,
-                        items_duplicate=duplicates,
-                        items_failed=failed,
-                    )
+            async with self.session_factory() as session, session.begin():
+                await self.repository.finish_ingestion_run(
+                    session,
+                    run_id=run_id,
+                    status="partial" if counts.failed or incomplete else "success",
+                    items_seen=counts.seen,
+                    items_new=counts.saved,
+                    items_duplicate=counts.duplicates,
+                    items_failed=counts.failed,
+                    error_code=type(incomplete).__name__ if incomplete else None,
+                    error_summary=str(incomplete)[:1000] if incomplete else None,
+                )
 
         except Exception as exc:
             async with self.session_factory() as session, session.begin():
@@ -220,10 +119,10 @@ class NewsService:
                     session,
                     run_id=run_id,
                     status="failed",
-                    items_seen=len(articles),
-                    items_new=saved,
-                    items_duplicate=duplicates,
-                    items_failed=failed,
+                    items_seen=counts.seen,
+                    items_new=counts.saved,
+                    items_duplicate=counts.duplicates,
+                    items_failed=counts.failed,
                     error_code=type(exc).__name__,
                     error_summary=str(exc)[:1000],
                 )
@@ -231,12 +130,145 @@ class NewsService:
 
         return IngestionSummary(
             source_key=source_key,
-            fetched=len(articles),
-            saved=saved,
-            duplicates=duplicates,
-            failed=failed,
+            fetched=counts.seen,
+            saved=counts.saved,
+            duplicates=counts.duplicates,
+            failed=counts.failed,
             run_id=run_id,
         )
+
+    async def _store_batch(
+        self,
+        *,
+        source_id: UUID,
+        articles: list[FetchedArticle],
+        counts: _ItemCounts,
+    ) -> None:
+        """Save, link and index one batch of articles in its own transaction."""
+        saved = duplicates = failed = 0
+        async with self.session_factory() as session, session.begin():
+            source = await session.get(NewsSource, source_id)
+            if source is None:
+                raise LookupError(f"News source not found after creation: {source_id}")
+
+            aliases = await self.repository.list_verified_company_aliases(session)
+
+            for article in articles:
+                body_cleaned = self.processor.clean_body(article.body_original)
+                title_normalized = self.processor.normalize_title(
+                    article.title_original
+                )
+                body_excerpt = self.processor.make_excerpt(body_cleaned)
+                content_hash = self.processor.content_hash(body_cleaned)
+
+                try:
+                    async with session.begin_nested():
+                        inserted = await self.repository.save_article(
+                            session,
+                            source=source,
+                            article=article,
+                            title_normalized=title_normalized,
+                            body_cleaned=body_cleaned,
+                            body_excerpt=body_excerpt,
+                            content_hash=content_hash,
+                        )
+
+                        article_id = await self.repository.find_article_id(
+                            session,
+                            source=source,
+                            article=article,
+                            content_hash=content_hash,
+                        )
+                        if article_id is None:
+                            raise LookupError(
+                                "Could not find the stored article after save."
+                            )
+
+                        text_parts = [article.title_original]
+                        if (
+                            source.content_policy == "full_text"
+                            and body_cleaned
+                        ):
+                            text_parts.append(body_cleaned)
+                        elif (
+                            source.content_policy == "excerpt" and body_excerpt
+                        ):
+                            text_parts.append(body_excerpt)
+
+                        context_tickers = list(
+                            dict.fromkeys(
+                                [
+                                    *article.raw_metadata.get(
+                                        "mubasher_listing_tickers", []
+                                    ),
+                                    *article.raw_metadata.get(
+                                        "daily_news_listing_tickers", []
+                                    ),
+                                ]
+                            )
+                        )
+
+                        matches = match_companies(
+                            "\n".join(text_parts),
+                            aliases,
+                            context_tickers=context_tickers,
+                        )
+
+                        await self.repository.upsert_article_company_links(
+                            session,
+                            article_id=article_id,
+                            matches=matches,
+                        )
+
+                        if self.retrieval_indexer is not None:
+                            stored_article = await session.get(
+                                NewsArticle, article_id
+                            )
+                            confirmed_tickers = [
+                                match.ticker
+                                for match in matches
+                                if match.status == "confirmed"
+                            ]
+                            confirmed_company_ids = [
+                                str(match.company_id)
+                                for match in matches
+                                if match.status == "confirmed"
+                            ]
+                            if stored_article is not None:
+                                index_result = (
+                                    self.retrieval_indexer.index_article(
+                                        article=stored_article,
+                                        source_name=source.name,
+                                        ticker_links=confirmed_tickers,
+                                        company_ids=confirmed_company_ids,
+                                    )
+                                )
+                                if index_result.status != "ok":
+                                    logger.warning(
+                                        "News article %s was not indexed: %s",
+                                        article_id,
+                                        index_result.error
+                                        or index_result.skipped_reason,
+                                    )
+
+                except Exception:
+                    failed += 1
+                    logger.exception(
+                        "Could not store or link article from source %s",
+                        source.source_key,
+                    )
+                    continue
+
+                if inserted:
+                    saved += 1
+                else:
+                    duplicates += 1
+
+        # Counted only after the commit, so the run never reports unsaved items.
+        counts.seen += len(articles)
+        counts.saved += saved
+        counts.duplicates += duplicates
+        counts.failed += failed
 
     async def analyze_unanalyzed_articles(
         self,
