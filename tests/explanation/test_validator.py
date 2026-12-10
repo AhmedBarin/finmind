@@ -263,3 +263,27 @@ def test_prepared_alert_allows_localized_date_and_time_and_recommendation_allows
         D.WATCH,
     )
     assert rec_errors == []
+
+
+def test_indicator_window_numbers_are_allowed_when_indicator_key_is_present() -> None:
+    from app.explanation.schemas import (
+        DataAvailability,
+        EvidenceResult,
+        ExplanationLanguage,
+        ExplanationMode,
+    )
+    from app.explanation.validator import validate_prepared_explanation_draft
+    from app.recommendation.schemas import RecommendationDecision as D
+
+    errors = validate_prepared_explanation_draft(
+        _prepared_draft(
+            "Price is below the 20-day SMA and 50-day SMA with 14-day RSI at 57.28.",
+            decision=D.WATCH,
+        ),
+        mode=ExplanationMode.RECOMMENDATION,
+        language=ExplanationLanguage.ENGLISH,
+        input_payload={"snapshot": {"sma20": 26.9, "sma50": 25.8, "rsi14": 57.279}},
+        evidence=EvidenceResult(status=DataAvailability.NOT_FOUND),
+        expected_decision=D.WATCH,
+    )
+    assert errors == []

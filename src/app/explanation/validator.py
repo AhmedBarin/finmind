@@ -29,6 +29,10 @@ _ARABIC_MARKS = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
 _ISO_DATE_RE = re.compile(
     r"\b\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+\-Z]+)?\b", re.IGNORECASE
 )
+_INDICATOR_PERIOD_RE = re.compile(
+    r"\b(?:sma|ema|wma|rsi|adx|atr|cci|mfi|roc|bb|willr|stoch)[_-]?(\d{1,3})\b",
+    re.IGNORECASE,
+)
 _TIME_OF_DAY_RE = re.compile(r"\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b")
 _NAMED_DATE_RE = re.compile(
     r"(?<!\d)\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر"
@@ -215,6 +219,16 @@ def _numeric_claims(value: str) -> set[str]:
     return claims
 
 
+def _source_numeric_claims(value: str) -> set[str]:
+    """Extract numeric claims from source data plus window sizes in indicator keys (e.g. sma20 -> 20)."""
+    claims = _numeric_claims(value)
+    for match in _INDICATOR_PERIOD_RE.finditer(value):
+        canonical = _canonical_number(match.group(1))
+        if canonical is not None:
+            claims.add(canonical)
+    return claims
+
+
 def _claims_supported(claims: set[str], source_claims: set[str]) -> bool:
     """True when every claimed number is in the source, allowing rounding.
 
@@ -346,7 +360,7 @@ def validate_stock_qa_draft(
     for fact in draft.facts:
         all_claims.update(_numeric_claims(fact.label))
         all_claims.update(_numeric_claims(fact.value))
-    evidence_claims = _numeric_claims(_serialize_tool_results(tool_results))
+    evidence_claims = _source_numeric_claims(_serialize_tool_results(tool_results))
     if not _claims_supported(all_claims, evidence_claims):
         errors.append("unsupported_numeric_claim")
 
@@ -355,7 +369,7 @@ def validate_stock_qa_draft(
         source_text = _serialize_tool_results({fact.source_tool: sources})
         if not _fact_label_is_grounded(fact.label, source_text):
             errors.append("fact_label_not_grounded_in_source_tool")
-        source_claims = _numeric_claims(source_text)
+        source_claims = _source_numeric_claims(source_text)
         value_text = _normalize_text(fact.value)
         value_grounded = value_text in _normalize_text(source_text)
         numeric_grounded = _claims_supported(_numeric_claims(fact.value), source_claims)
@@ -404,7 +418,7 @@ def validate_prepared_explanation_draft(
         }
     )
     claims_text = " ".join([draft.summary, draft.explanation, *draft.facts, *draft.limitations])
-    if not _claims_supported(_numeric_claims(claims_text), _numeric_claims(source_text)):
+    if not _claims_supported(_numeric_claims(claims_text), _source_numeric_claims(source_text)):
         errors.append("unsupported_numeric_claim")
 
     # Only a recommendation explanation, or a follow-up about a recorded
