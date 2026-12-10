@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,8 @@ from app.news.models import (
     NewsSource,
 )
 from app.news.schemas import FetchedArticle
+
+INTERRUPTED = "Interrupted"
 
 
 class NewsRepository:
@@ -289,6 +291,33 @@ class NewsRepository:
         session.add(run)
         await session.flush()
         return run
+
+    async def close_interrupted_runs(self, session: AsyncSession) -> int:
+        """Mark runs a dead process left ``running`` as failed; return how many."""
+        result = await session.execute(
+            update(NewsIngestionRun)
+            .where(NewsIngestionRun.status == "running")
+            .values(
+                status="failed",
+                finished_at=datetime.now(UTC),
+                error_code=INTERRUPTED,
+                error_summary="The server stopped during this run.",
+            )
+        )
+        return result.rowcount
+
+    async def interrupted_since(self, session: AsyncSession, since: datetime) -> bool:
+        """Whether a run was already closed as interrupted after ``since``."""
+        return bool(
+            await session.scalar(
+                select(
+                    exists().where(
+                        NewsIngestionRun.error_code == INTERRUPTED,
+                        NewsIngestionRun.finished_at >= since,
+                    )
+                )
+            )
+        )
 
     async def finish_ingestion_run(
         self,
