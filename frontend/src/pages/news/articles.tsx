@@ -8,10 +8,23 @@ import { f0, fdt, sentence, symbolOf } from '../../lib/format';
 import { t, tx } from '../../lib/i18n';
 
 const DIR: Record<string, [string, string, string]> = {
-  positive: ['Positive', 'pos', '▲'], negative: ['Negative', 'neg', '▼'], neutral: ['Neutral', 'warn', '●'], unknown: ['Unknown', '', '?'],
+  positive: ['Positive', 'pos', '▲'],
+  negative: ['Negative', 'neg', '▼'],
+  neutral: ['Neutral', 'warn', '●'],
+  unknown: ['Unknown', '', '?'],
+  not_analyzed: ['Not analysed', '', '○'],
 };
-export function NewsDirection({ direction, large }: { direction?: string | null; large?: boolean }) {
-  const [label, tone, glyph] = DIR[direction ?? 'unknown'] ?? DIR.unknown!;
+export function NewsDirection({
+  direction,
+  analysisStatus,
+  large,
+}: {
+  direction?: string | null;
+  analysisStatus?: string | null;
+  large?: boolean;
+}) {
+  const key = analysisStatus === 'not_analyzed' || !direction ? 'not_analyzed' : direction;
+  const [label, tone, glyph] = DIR[key] ?? DIR.unknown!;
   return <span className={`pill ${tone}${large ? ' lg' : ''}`}>{glyph} {tx(label)}</span>;
 }
 
@@ -27,7 +40,7 @@ function ArticleDetail({ n }: { n: NewsArticle }) {
     <>
       <div className="stack" style={{ gap: 10 }}>
         <div className="row wrap" style={{ gap: 8 }}>
-          <NewsDirection direction={n.direction} large />
+          <NewsDirection direction={n.direction} analysisStatus={n.analysis_status} large />
           {n.ticker_links.map((tk) => <Link key={tk} className="pill acc lg" style={{ textDecoration: 'none' }} to={`/markets/${symbolOf(tk)}`}>{symbolOf(tk)}</Link>)}
           <span className="pill">{analysisLabel(n.analysis_status)}</span>
         </div>
@@ -72,7 +85,7 @@ export function NewsRow({ n }: { n: NewsArticle }) {
     <article className="news">
       <div style={{ minWidth: 0 }}>
         <div className="row wrap" style={{ gap: 8 }}>
-          <NewsDirection direction={n.direction} />
+          <NewsDirection direction={n.direction} analysisStatus={n.analysis_status} />
           {n.ticker_links.slice(0, 3).map((tk) => <Link key={tk} className="pill acc" style={{ textDecoration: 'none' }} to={`/markets/${symbolOf(tk)}`}>{symbolOf(tk)}</Link>)}
           {n.event_type && <span className="meta">{enumText(n.event_type)}</span>}
         </div>

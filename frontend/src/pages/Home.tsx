@@ -134,7 +134,7 @@ function WatchedStocksSection({
             : articles.length ? articles.slice(0, 4).map((n) => (
               <div key={n.article_id} className="li clickrow" onClick={() => openArticle(n)}>
                 <div>
-                  <div className="row" style={{ gap: 10 }}><NewsDirection direction={n.direction} /><span className="ticker">{sym}</span></div>
+                  <div className="row" style={{ gap: 10 }}><NewsDirection direction={n.direction} analysisStatus={n.analysis_status} /><span className="ticker">{sym}</span></div>
                   <b style={{ display: 'block', marginTop: 8 }}>{n.title}</b>
                   <div className="meta">{n.source_name} · {fdt(n.published_at)}</div>
                 </div>
@@ -279,7 +279,7 @@ export function Home() {
               : articles.length ? articles.slice(0, 3).map((n) => (
                 <div key={n.article_id} className="li clickrow" onClick={() => openArticle(n)}>
                   <div>
-                    <div className="row" style={{ gap: 10 }}><NewsDirection direction={n.direction} />{n.ticker_links.slice(0, 2).map((tk) => <span key={tk} className="ticker">{symbolOf(tk)}</span>)}</div>
+                    <div className="row" style={{ gap: 10 }}><NewsDirection direction={n.direction} analysisStatus={n.analysis_status} />{n.ticker_links.slice(0, 2).map((tk) => <span key={tk} className="ticker">{symbolOf(tk)}</span>)}</div>
                     <b style={{ display: 'block', marginTop: 8 }}>{n.title}</b><div className="meta">{n.source_name} · {fdt(n.published_at)}</div>
                   </div><Icon name="arrowR" />
                 </div>
