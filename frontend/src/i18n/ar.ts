@@ -486,6 +486,7 @@ export const ar = {
   // ── News ────────────────────────────────────────────────────────
   "Positive": "إيجابي",
   "Negative": "سلبي",
+  "Not analysed": "لم يُحلَّل",
   "Not analysed yet": "لم يُحلَّل بعد",
   "Analysed": "تم التحليل",
   "Analysed · awaiting review": "تم التحليل · بانتظار المراجعة",
