@@ -6,6 +6,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -24,6 +25,9 @@ from app.recommendation.schemas import RecommendationDecision
 MAX_ANSWER_CHARS = 4000
 MAX_FACTS = 30
 MAX_LIMITATIONS = 20
+# A repaired explanation must keep enough text to still be an explanation.
+MIN_REPAIRED_CHARS = 40
+MIN_REPAIRED_SHARE = 0.4
 
 _ARABIC_MARKS = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
 _ISO_DATE_RE = re.compile(
@@ -50,6 +54,8 @@ _NUMBER_RE = re.compile(
 )
 _ARABIC_NUMERALS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _ARABIC_DIGIT_SEPARATORS = str.maketrans({"٫": ".", "٬": ","})
+# Models often write a minus sign as a typographic hyphen or dash ("\u20113.45").
+_DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"))
 _ARABIC_WORD_RE = re.compile(r"[\u0621-\u064A\u066E-\u06D3]+")
 _ARABIC_RECOMMENDATION_WORDS = frozenset(
     {
@@ -89,17 +95,64 @@ def _normalize_text(value: str) -> str:
 
 
 # Market-activity phrases that describe trading, not advise it. They are
-# removed before matching so "ضغط شراء" (buying pressure) is not blocked.
+# removed before matching so "ضغط شراء" (buying pressure), "ذروة البيع"
+# (oversold) and "support has held" are not blocked.
 _DESCRIPTIVE_ACTIVITY_RE = re.compile(
-    r"(?<![a-z])(?:buying|selling)\s+(?:pressure|volume|interest|activity)(?![a-z])"
-    r"|(?<!\w)(?:ضغط|ضغوط|عمليات|اوامر|قوة)\s+(?:ال)?(?:شراء|بيع)(?!\w)"
+    r"(?<![a-z])(?:buying|selling)\s+(?:pressure|volume|interest|activity|momentum)(?![a-z])"
+    r"|(?<![a-z])sell-?offs?(?![a-z])|(?<!be )(?<!get )(?<![a-z])sold\s+off(?![a-z])"
+    r"|(?<![a-z])(?:support|resistance|trend|price|level|floor|line)s?\s+"
+    r"(?:(?:is|are|was|were|has|have|had|not|still|also|level|levels|line)\s+){0,3}"
+    r"(?:held|holds|holding)(?![a-z])"
+    r"|(?<!\w)(?:ضغط|ضغوط|عمليات|اوامر|قوة|قوي|موجة|زخم|نشاط|حجم)\s+(?:ال)?(?:شراء|بيع)(?!\w)"
+    r"|(?<!\w)(?:ال)?(?:ذروة|تشبع|افراط|مفرطا?)\s+(?:في\s+)?(?:ب)?(?:ال)?(?:شراء|بيع)"
+    r"(?:\s+او\s+(?:ال)?(?:شراء|بيع))?(?!\w)"
 )
+
+# "There is no buy signal" / "الشروط لا تدعم الشراء": saying the data does not
+# support buying, or either buying or selling, is consistent with every
+# recorded decision except BUY. Each word between the negation and "buy" must
+# be on a short list, so "لا تتردد في الشراء" (do not hesitate to buy) or "no
+# reason to delay buying" never match.
+_AR_BUY = (
+    r"(?:(?:ال|لل|ل|ب|بال)?شراء(?:\s+(?:او|ولا)\s+(?:ال|لل|ل|ب|بال)?بيع)?"
+    r"|(?:ال|لل|ل|ب|بال)?بيع\s+(?:او|ولا)\s+(?:ال|لل|ل|ب|بال)?شراء)(?!\w)"
+)
+_NO_CASE_FOR_BUYING_RE = re.compile(
+    r"(?<![a-z])(?:no|not|never|without|lacks?|lacking|insufficient|cannot|(?:does|do|did|is|are|ca|wo)n['’]t)"
+    r"\s+(?!to\s+(?:buy|purchase))"
+    r"(?:(?:a|an|the|any|yet|currently|clear|strong|confirmed|valid|technical|enough|sufficient|good|ideal"
+    r"|is|there|support|supports|supporting|justify|justifies|favou?r|favou?rable|suggest|indicate|show"
+    r"|give|offer|provide|confirm|warrant|meet|conditions?|criteria|case|basis|setup|reason|for|of|to)\s+){1,6}"
+    r"(?:buy(?:ing)?|purchas(?:e|ing))(?:(?:\s+(?:or|nor)\s+|/)sell(?:ing)?)?(?![a-z])"
+    r"|(?<!\w)[وف]?(?:لا|لم|لن|ليست?|غير|دون|بدون)\s+"
+    r"(?:(?:[يت]دعم|[يت]شجع|[يت]برر|[يت]ؤيد|[يت]ؤكد|[يت]عطي|[يت]شير|[يت]وفر|[يت]توفر|[يت]وجد|[يت]ظهر|[يت]قدم"
+    r"|كافية?|مناسبا?|مناسبة|مواتية|علي|الي|في|لاتخاذ|قرار|اجراء|فكرة|خطوة|فرصة|نقطة|اشارة|اشارات|اي|سبب|مبرر|تاكيد"
+    r"|واضحة?|قوية?|فنية?|حاليا?)\s+){1,5}" + _AR_BUY +
+    r"|(?<!\w)(?:[وفبل]{0,2}عدم|[وف]?تجنب)\s+(?:وجود|توفر|ظهور|اتخاذ|كفاية|تاكيد|دعم|ملاءمة)\s+"
+    r"(?:(?:اي|قرار|اجراء|خطوة|فرصة|نقطة|اشارة|اشارات|سبب|مبرر|واضحة?|قوية?|فنية?|كافية?)\s+){0,3}" + _AR_BUY
+)
+# A second negation just before turns the meaning round ("no reason not to buy").
+_NEGATION_BEFORE_RE = re.compile(
+    r"(?:(?<![a-z])(?:no|not|never|without|nothing|[a-z]+n['’]t)|(?<!\w)[وف]?(?:لا|لم|لن|ليس|ليست|دون|بدون|بلا))"
+    r"(?:\s+\S+){0,4}\s*$"
+)
+
+
+def _remove_unless_negated(pattern: re.Pattern[str], normalized: str) -> str:
+    def blank(match: re.Match[str]) -> str:
+        return match.group() if _NEGATION_BEFORE_RE.search(normalized[: match.start()]) else " "
+
+    return pattern.sub(blank, normalized)
+
 
 # Natural avoidance phrasing allowed in RECOMMENDATION mode when the prepared
 # decision is AVOID (e.g. "تجنب الشراء" / "avoid buying").
 _AVOID_NEGATED_BUY_RE = re.compile(
-    r"(?<![a-z])(?:avoid(?:s|ed|ing)?|refrain\s+from|hold\s+off\s+on)\s+(?:buying|purchasing)(?![a-z])"
-    r"|(?<!\w)(?:تجنب|عدم)\s+(?:ال)?شراء(?!\w)"
+    r"(?<![a-z])(?:avoid(?:s|ed|ing)?|refrain\s+from|hold\s+off\s+on"
+    r"|stay(?:ing)?\s+away\s+from|steer(?:ing)?\s+clear\s+of)\s+(?:buying|purchasing)(?![a-z])"
+    r"|(?<![a-z])(?:not|never|don['’]t)\s+(?:to\s+)?(?:buy(?:ing)?|purchas(?:e|ing))(?![a-z])"
+    r"|(?<!\w)(?:[وف]?ب?عدم|تجنب)\s+(?:ال)?شراء(?!\w)"
+    r"|(?<!\w)[وف]?لا\s+(?:ينصح|انصح|اقترح|نقترح)\s+(?:حاليا\s+)?(?:ب)?(?:ال)?شراء(?!\w)"
 )
 
 # Gentle framing verbs allowed only when explaining a prepared recommendation
@@ -143,8 +196,10 @@ def find_advisory_language(
 ) -> list[str]:
     """Return action/advice terms, allowing only those of ``allowed_decision``."""
     check_text = text
+    if allowed_decision is not None and allowed_decision is not RecommendationDecision.BUY:
+        check_text = _remove_unless_negated(_NO_CASE_FOR_BUYING_RE, _normalize_text(text))
     if allowed_decision is RecommendationDecision.AVOID:
-        check_text = _AVOID_NEGATED_BUY_RE.sub(" ", _normalize_text(text))
+        check_text = _remove_unless_negated(_AVOID_NEGATED_BUY_RE, check_text)
     found = []
     for term in find_recommendation_language(check_text):
         key = term if term in _ACTION_TERM_DECISIONS else _normalize_text(term)
@@ -206,6 +261,7 @@ def _canonical_number(value: str) -> str | None:
 
 
 def _numeric_claims(value: str) -> set[str]:
+    value = value.translate(_DASHES)  # first, so "2026\u201112\u201103" is read as a date
     value = _ISO_DATE_RE.sub(" ", value)
     value = _TIME_OF_DAY_RE.sub(" ", value)
     value = _NAMED_DATE_RE.sub(" ", value)
@@ -235,7 +291,8 @@ def _claims_supported(claims: set[str], source_claims: set[str]) -> bool:
     Models write a stored 49.59836 as "49.60" or "49.6". A claim with decimal
     places counts when a source number is within half a unit of its last
     place; a whole-number claim must appear exactly (so "50" is not accepted
-    for 49.6, and no rounding to a round number slips in).
+    for 49.6, and no rounding to a round number slips in). With two or more
+    decimal places, cutting the number short counts too (3.6386 -> 3.638).
     """
     sources = [Decimal(value) for value in source_claims]
     for claim in claims - source_claims:
@@ -244,9 +301,111 @@ def _claims_supported(claims: set[str], source_claims: set[str]) -> bool:
         if not isinstance(exponent, int) or exponent >= 0:
             return False
         half_unit = Decimal(5).scaleb(exponent - 1)
-        if not any(abs(source - number) <= half_unit for source in sources):
-            return False
+        if any(abs(source - number) <= half_unit for source in sources):
+            continue
+        unit = Decimal(1).scaleb(exponent)
+        if exponent <= -2 and any(
+            (source < 0) == (number < 0) and 0 <= abs(source) - abs(number) < unit
+            for source in sources
+        ):
+            continue
+        return False
     return True
+
+
+# "Fell 3.25%" states the sign of a stored -3.2471 in words.
+_DECLINE_RE = re.compile(
+    r"(?<![a-z])(?:fell|falls?|falling|down|declin\w+|drop\w*|decreas\w+|lost|loss|negative|minus)(?![a-z])"
+    r"|(?:انخفض|انخفاض|تراجع|هبط|هبوط|خسر|خسارة|سالب|سلبي)"
+)
+_WHOLE = r"(?<![\w.])[+-]?\d+(?![\w.,]*\d)"
+# "Around 42", "scores of about 52 and 57", "≈ 90": openly rounded whole numbers.
+_APPROXIMATE_RE = re.compile(
+    r"(?:≈|~|∼|(?<![a-z])(?:about|around|approximately|roughly|approx\.?)(?![a-z])|(?<!\w)(?:حوالي|نحو|قرابة|يقارب))"
+    rf"\s*(?P<numbers>{_WHOLE}%?(?:\s*(?:,|،|and|و)\s*{_WHOLE}%?)*)"
+    rf"|(?P<before>{_WHOLE})%?\s+تقريبا(?!\w)"
+)
+_LIST_MARKER_RE = re.compile(r"\s*(?:[-*•]|\d{1,2}[.)])\s+")
+
+
+def _unsupported_numbers(sentence: str, source_claims: set[str]) -> list[str]:
+    """Numbers in one sentence that the source does not back up."""
+    marker = _LIST_MARKER_RE.match(sentence)
+    body = sentence[marker.end():] if marker else sentence
+    normalized = _normalize_text(body).translate(_ARABIC_DIGIT_SEPARATORS).translate(_DASHES)
+    sources = set(source_claims)
+    if _DECLINE_RE.search(normalized):
+        sources |= {value[1:] for value in source_claims if value.startswith("-")}
+    rounded: set[str] = set()
+    for match in _APPROXIMATE_RE.finditer(normalized):
+        rounded |= _numeric_claims(match.group("numbers") or match.group("before"))
+    half = Decimal("0.5")
+    return sorted(
+        claim
+        for claim in _numeric_claims(body)
+        if not _claims_supported({claim}, sources)
+        and not (
+            claim in rounded
+            and any(abs(Decimal(source) - Decimal(claim)) <= half for source in sources)
+        )
+    )
+
+
+@dataclass(frozen=True)
+class SentenceIssue:
+    """One number or word that makes one sentence of a draft unacceptable."""
+
+    code: str  # "unsupported_numeric_claim" or "recommendation_language"
+    token: str
+    sentence: str
+    recorded: str | None = None  # closest recorded number, when there is one
+
+    def correction(self) -> str:
+        quoted = f'"{self.token}" in: {self.sentence.strip()[:300]}'
+        if self.code == "recommendation_language":
+            return f"Remove or rephrase the action word {quoted}"
+        if self.recorded is not None:
+            return f"Write the recorded value {self.recorded} instead of {quoted}"
+        return f"This number is not in the supplied data; remove {quoted}"
+
+
+def _closest_recorded(claim: str, source_claims: set[str]) -> str | None:
+    number = Decimal(claim)
+    closest = min(
+        (Decimal(value) for value in source_claims),
+        key=lambda source: abs(source - number),
+        default=None,
+    )
+    # Only a misquote of the same value (42 for 42.31). A looser match would tell
+    # the model to swap a figure for an unrelated one ("$1 billion" for 0.6).
+    if closest is None or abs(closest - number) > min(Decimal(1), abs(closest) * Decimal("0.025")):
+        return None
+    return format(round(closest, 2).normalize(), "f")
+
+
+def _sentences(text: str) -> list[tuple[str, list[str]]]:
+    """Split into lines of (list marker, sentences); joining them restores the text."""
+    lines = []
+    for line in text.splitlines(keepends=True):
+        marker = _LIST_MARKER_RE.match(line)
+        start = marker.end() if marker else 0
+        parts = re.split(r"(?<=[.!?؟؛;])(?=\s)", line[start:])
+        lines.append((line[:start], [part for part in parts if part]))
+    return lines
+
+
+def _sentence_issues(
+    sentence: str, source_claims: set[str], allowed: RecommendationDecision | None
+) -> list[SentenceIssue]:
+    return [
+        SentenceIssue(
+            "unsupported_numeric_claim", number, sentence, _closest_recorded(number, source_claims)
+        )
+        for number in _unsupported_numbers(sentence, source_claims)
+    ] + [
+        SentenceIssue("recommendation_language", term, sentence)
+        for term in find_advisory_language(sentence, allowed_decision=allowed)
+    ]
 
 
 def _fact_label_is_grounded(label: str, source_text: str) -> bool:
@@ -411,16 +570,33 @@ def validate_prepared_explanation_draft(
     if any(citation_id not in valid_citations for citation_id in draft.citation_ids):
         errors.append("fabricated_citation")
 
+    errors.extend(
+        issue.code
+        for issue in find_prepared_draft_issues(
+            draft,
+            mode=mode,
+            input_payload=input_payload,
+            evidence=evidence,
+            expected_decision=expected_decision,
+        )
+    )
+    return sorted(set(errors))
+
+
+def _grounding_rules(
+    *,
+    mode: ExplanationMode,
+    input_payload: Mapping[str, Any],
+    evidence: EvidenceResult,
+    expected_decision: RecommendationDecision | None,
+) -> tuple[set[str], RecommendationDecision | None]:
+    """Numbers a draft may state, and the recorded decision it may name."""
     source_text = _serialize_tool_results(
         {
             "input": [input_payload],
             "evidence": [item.model_dump(mode="json") for item in evidence.items],
         }
     )
-    claims_text = " ".join([draft.summary, draft.explanation, *draft.facts, *draft.limitations])
-    if not _claims_supported(_numeric_claims(claims_text), _source_numeric_claims(source_text)):
-        errors.append("unsupported_numeric_claim")
-
     # Only a recommendation explanation, or a follow-up about a recorded
     # recommendation, may name that recorded decision; alert answers and
     # other follow-ups must never tell the user what to do.
@@ -432,7 +608,73 @@ def validate_prepared_explanation_draft(
                 allowed = RecommendationDecision(str(subject.get("decision")))
             except ValueError:
                 allowed = None
-    if find_advisory_language(claims_text, allowed_decision=allowed):
-        errors.append("recommendation_language")
-    return sorted(set(errors))
+    return _source_numeric_claims(source_text), allowed
 
+
+def find_prepared_draft_issues(
+    draft: Any,
+    *,
+    mode: ExplanationMode,
+    input_payload: Mapping[str, Any],
+    evidence: EvidenceResult,
+    expected_decision: RecommendationDecision | None = None,
+) -> list[SentenceIssue]:
+    """Every unsupported number and disallowed action word, sentence by sentence."""
+    source_claims, allowed = _grounding_rules(
+        mode=mode, input_payload=input_payload, evidence=evidence, expected_decision=expected_decision
+    )
+    return [
+        issue
+        for text in (draft.summary, draft.explanation, *draft.facts, *draft.limitations)
+        for _, sentences in _sentences(text)
+        for sentence in sentences
+        for issue in _sentence_issues(sentence, source_claims, allowed)
+    ]
+
+
+def remove_unsupported_sentences(
+    draft: Any,
+    *,
+    mode: ExplanationMode,
+    input_payload: Mapping[str, Any],
+    evidence: EvidenceResult,
+    expected_decision: RecommendationDecision | None = None,
+) -> Any | None:
+    """Drop only the sentences with an issue; None when too little is left.
+
+    The caller must validate the result again before showing it.
+    """
+    source_claims, allowed = _grounding_rules(
+        mode=mode, input_payload=input_payload, evidence=evidence, expected_decision=expected_decision
+    )
+
+    def clean(text: str) -> str:
+        lines = []
+        for marker, sentences in _sentences(text):
+            kept = [s for s in sentences if not _sentence_issues(s, source_claims, allowed)]
+            if sentences and not "".join(kept).strip():
+                continue
+            line = marker + "".join(kept)
+            if len(kept) < len(sentences):
+                line = marker + "".join(kept).lstrip()
+                if line.count("**") % 2:
+                    line = line.replace("**", "")
+                line = line.rstrip() + ("\n" if sentences[-1].endswith("\n") else "")
+            lines.append(line)
+        return "".join(lines).strip()
+
+    explanation = clean(draft.explanation)
+    if len(explanation) < max(MIN_REPAIRED_CHARS, len(draft.explanation) * MIN_REPAIRED_SHARE):
+        return None
+    summary = clean(draft.summary)
+    if not summary:
+        first = next(part for _, parts in _sentences(explanation) for part in parts if part.strip())
+        summary = first.strip()[:1000]
+    return draft.model_copy(
+        update={
+            "summary": summary,
+            "explanation": explanation,
+            "facts": [text for fact in draft.facts if (text := clean(fact))],
+            "limitations": [text for item in draft.limitations if (text := clean(item))],
+        }
+    )

@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -64,21 +65,26 @@ class ExplanationGenerator:
         language: ExplanationLanguage,
         expected_decision: RecommendationDecision | None,
         validation_errors: Sequence[str] = (),
+        corrections: Sequence[str] = (),
+        previous_draft: Mapping[str, Any] | None = None,
         retry: bool = False,
     ) -> ExplanationDraft:
-        payload = json.dumps(
-            {
-                "prompt_version": PROMPT_VERSION,
-                "request_data": context.user_payload,
-                "conversation_memory": context.memory_payload,
-                "untrusted_evidence": context.evidence_payload,
-                "expected_decision": expected_decision.value if expected_decision else None,
-                "validation_errors": list(validation_errors),
-                "output_schema": ExplanationDraft.model_json_schema(),
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-        )
+        request = {
+            "prompt_version": PROMPT_VERSION,
+            "request_data": context.user_payload,
+            "conversation_memory": context.memory_payload,
+            "untrusted_evidence": context.evidence_payload,
+            "expected_decision": expected_decision.value if expected_decision else None,
+            "validation_errors": list(validation_errors),
+            "output_schema": ExplanationDraft.model_json_schema(),
+        }
+        if retry and corrections and previous_draft:
+            request["corrections"] = list(corrections)
+            request["previous_draft"] = {
+                key: previous_draft.get(key)
+                for key in ("summary", "explanation", "facts", "citation_ids", "limitations")
+            }
+        payload = json.dumps(request, ensure_ascii=False, sort_keys=True)
         mode_prompt = (
             retry_system_prompt(
                 mode, language, context.style_hint, validation_errors=validation_errors
