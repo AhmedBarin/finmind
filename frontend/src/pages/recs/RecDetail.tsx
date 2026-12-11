@@ -7,6 +7,7 @@ import { keys, useMarket } from '../../api/hooks';
 import type { Evaluation, Explanation } from '../../api/types';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
+import { RichLine, RichText } from '../../components/RichText';
 import { DecisionPill, ErrorBox, GateList, Icon, MarketStatusBadge, Motif, Notice, PageHead, PageSkeleton, Ring, Skeleton, Typing } from '../../components/ui';
 import { companyName, enumText, FAMILIES, gatesFor, HAS_RESULT, limitationText, notAdvice, RISK, sectorName } from '../../lib/domain';
 import { currentLocale, t, tx } from '../../lib/i18n';
@@ -154,8 +155,8 @@ export function ExplanationText({ x }: { x: Explanation }) {
   const body = x.explanation || x.summary;
   return (
     <>
-      <p className={ar(body)} style={{ fontSize: 17 }}>{body}</p>
-      {x.facts.length > 0 && <ul className={ar(x.facts.join(' '), 'why')}>{x.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
+      <RichText text={body} className={ar(body)} style={{ fontSize: 17 }} />
+      {x.facts.length > 0 && <ul className={ar(x.facts.join(' '), 'why')}>{x.facts.map((f) => <li key={f}><RichLine text={f} /></li>)}</ul>}
       {x.limitations.length > 0 && <p className="meta">{x.limitations.map(limitationText).join(' ')}</p>}
       <p className={ar(x.disclaimer, 'meta')}>{x.disclaimer}</p>
     </>
@@ -189,7 +190,7 @@ export function FollowUps({ ev, thread }: { ev: Evaluation; thread: string }) {
         {log.map((m, i) => (
           <div key={i} style={{ display: 'contents' }}>
             <div className="msg me">{m.q}</div>
-            {m.a && <div className={ar(m.a.explanation || m.a.summary, 'msg')}>{m.a.status === 'unavailable' && <b>{currentLocale() === 'ar' ? 'شرح حتمي: ' : 'Fallback explanation: '}</b>}{m.a.explanation || m.a.summary}<span className="disc">{m.a.disclaimer}</span></div>}
+            {m.a && <div className={ar(m.a.explanation || m.a.summary, 'msg')}>{m.a.status === 'unavailable' && <b>{currentLocale() === 'ar' ? 'شرح حتمي: ' : 'Fallback explanation: '}</b>}<RichText text={m.a.explanation || m.a.summary} /><span className="disc">{m.a.disclaimer}</span></div>}
             {m.err !== undefined && <div className="msg">{m.err instanceof ApiError && m.err.status === 503 ? t('Follow-ups need the explanation agent, which isn’t configured on this server.') : m.err instanceof Error ? m.err.message : t('Failed')}</div>}
           </div>
         ))}

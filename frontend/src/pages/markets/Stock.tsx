@@ -8,6 +8,7 @@ import type { MarketStock, RoutedQuestion, Snapshot } from '../../api/types';
 import { Chart, RangeButtons, RangeChange, useChartRange } from '../../components/Chart';
 import { usePageMeta } from '../../components/Layout';
 import { useOverlays } from '../../components/overlays';
+import { RichText } from '../../components/RichText';
 import { CountUp, DecisionPill, Empty, ErrorBox, Icon, Notice, PageHead, PageSkeleton, Skeleton, Tabs, Typing } from '../../components/ui';
 import { companyName, confidenceText, enumText, FAMILIES, HAS_RESULT, mainReason, notAdvice, qualityFlagText, sectorName } from '../../lib/domain';
 import { daysAgoIso, dcls, f0, f1, f2, fd, fdt, fdy, isArabic, ord, pct, sentence, symbolOf, tickerOf } from '../../lib/format';
@@ -223,7 +224,7 @@ export function RoutedAnswer({ x, sym }: { x: RoutedQuestion; sym?: string }) {
       {x.clarification && <div className="msg">{x.clarification}</div>}
       {x.stock_qa && (
         <div className={`msg${isArabic(x.stock_qa.answer) ? ' ar' : ''}`}>
-          {x.stock_qa.answer}
+          <RichText text={x.stock_qa.answer} />
           {x.stock_qa.facts.length > 0 && <div className="cites">{x.stock_qa.facts.slice(0, 6).map((f) => <span key={f.label}>{f.label}: {f.value}</span>)}</div>}
           {x.stock_qa.data_date && <span className="disc">{t('Data as of {date}', { date: fdy(x.stock_qa.data_date) })}</span>}
         </div>

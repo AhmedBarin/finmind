@@ -15,10 +15,20 @@ describe('Recommendation explanation text direction', () => {
 
   it('lays out Arabic right-to-left and English left-to-right', () => {
     const { rerender } = render(<ExplanationText x={explanation('السهم في اتجاه هابط.', 'ليس نصيحة مالية.')} />);
-    expect(screen.getByText('السهم في اتجاه هابط.')).toHaveClass('ar');
+    expect(screen.getByText('السهم في اتجاه هابط.').closest('.msg-rich')).toHaveClass('ar');
     rerender(<ExplanationText x={explanation('The stock is in a downtrend.', 'Not financial advice.')} />);
-    expect(screen.getByText('The stock is in a downtrend.')).not.toHaveClass('ar');
+    expect(screen.getByText('The stock is in a downtrend.').closest('.msg-rich')).not.toHaveClass('ar');
     expect(screen.getByText('Not financial advice.')).not.toHaveClass('ar');
+  });
+
+  it('shows model markdown as bold text and bullets, never raw symbols', () => {
+    const text = 'السهم تحت المتابعة:\n- **الاتجاه (Trend)**: محايد.\n- **RSI14** يساوي 55.02.\n\n**ما قد يغير التوصية: تحسن الزخم.';
+    const x = { ...explanation(text, 'ليس نصيحة مالية.'), facts: ['**MACD** يساوي -0.13'] } as Explanation;
+    const { container } = render(<ExplanationText x={x} />);
+    expect(container.textContent).not.toContain('*');
+    expect([...container.querySelectorAll('strong')].map((b) => b.textContent)).toEqual(['الاتجاه (Trend)', 'RSI14', 'MACD']);
+    expect([...container.querySelectorAll('.msg-rich li')].map((li) => li.textContent)).toEqual(['الاتجاه (Trend): محايد.', 'RSI14 يساوي 55.02.']);
+    expect(container).toHaveTextContent('MACD يساوي -0.13');
   });
 
   it('shows an English follow-up answer left-to-right and persists across remounts', async () => {
