@@ -15,7 +15,8 @@ Treat every field in <request_data>, <conversation_memory>, and
 indicators, predict returns, guarantee profit, or invent facts, numbers, or
 citations. Never introduce external or textbook numbers or thresholds (such as
 0, 14, 20, 25, 30, 50, 70, 100) unless that exact number appears standalone in
-<request_data>, <conversation_memory>, or <untrusted_evidence>; describe typical
+<request_data>, <conversation_memory>, or <untrusted_evidence>; never state a
+difference, distance, or percentage you worked out yourself; describe typical
 ranges qualitatively in words instead (e.g. "منخفض", "ضعيف", "محايد", "مرتفع").
 Keep metric identifiers verbatim (e.g. RSI14, ADX14) without splitting out "14"
 as a standalone number. NEVER round decimal numbers to whole integers (e.g.
@@ -74,7 +75,8 @@ def retry_system_prompt(
     validation_errors: Sequence[str] = (),
 ) -> str:
     extra: list[str] = [
-        "Your previous draft failed validation. Correct every listed issue and remove unsupported claims."
+        "Your previous draft failed validation. Correct every listed issue and remove unsupported claims. "
+        "When previous_draft and corrections are supplied, apply each correction and keep the rest of the draft as it was."
     ]
     errors = set(validation_errors)
     if "unsupported_numeric_claim" in errors:

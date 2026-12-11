@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from datetime import datetime
 
 from app.news.schemas import FetchedArticle
@@ -21,3 +22,15 @@ class NewsSourceAdapter(ABC):
     ) -> list[FetchedArticle]:
         """Fetch and normalize articles published after the given timestamp."""
         raise NotImplementedError
+
+    async def iter_batches(
+        self,
+        *,
+        since: datetime | None = None,
+    ) -> AsyncIterator[list[FetchedArticle]]:
+        """Yield articles in groups that are saved as soon as they arrive.
+
+        Sources that open many pages override this, so a crash or a failure
+        part-way through only loses the group in progress.
+        """
+        yield await self.fetch_articles(since=since)

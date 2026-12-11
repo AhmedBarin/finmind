@@ -24,12 +24,17 @@ from app.explanation.schemas import (
     ExplanationResponse,
     ExplanationFailureReason,
 )
-from app.explanation.validator import validate_prepared_explanation_draft
+from app.explanation.validator import (
+    find_prepared_draft_issues,
+    remove_unsupported_sentences,
+    validate_prepared_explanation_draft,
+)
 from app.recommendation.schemas import RecommendationDecision
 
 
 logger = logging.getLogger(__name__)
-MAX_GRAPH_STEPS = 12
+MAX_GRAPH_STEPS = 14
+MAX_CORRECTIONS = 20
 MAX_EVIDENCE_ITEMS = 30
 
 
@@ -42,6 +47,8 @@ class ExplanationState(TypedDict, total=False):
     expected_decision: str | None
     draft: dict[str, Any]
     validation_errors: list[str]
+    corrections: list[str]
+    rejected_drafts: list[dict[str, Any]]
     retry_count: int
     response: dict[str, Any]
 
@@ -378,6 +385,8 @@ class ExplanationGraph:
                     language=language,
                     expected_decision=expected_decision,
                     validation_errors=state.get("validation_errors", []),
+                    corrections=state.get("corrections", []),
+                    previous_draft=next(reversed(state.get("rejected_drafts") or []), None),
                     retry=bool(state.get("retry_count")),
                 )
                 return {"draft": draft.model_dump(mode="json"), "validation_errors": []}
@@ -415,10 +424,64 @@ class ExplanationGraph:
                 evidence=_evidence(state),
                 expected_decision=expected,
             )
-            return {"validation_errors": errors}
+            if not errors:
+                return {"validation_errors": []}
+            issues = find_prepared_draft_issues(
+                draft,
+                mode=adapted.mode,
+                input_payload=adapted.payload,
+                evidence=_evidence(state),
+                expected_decision=expected,
+            )
+            # Log the number or word only: the sentence may describe the user's profile.
+            logger.warning(
+                "Explanation draft rejected mode=%s language=%s retry=%s errors=%s found=%s",
+                adapted.mode.value,
+                language.value,
+                bool(state.get("retry_count")),
+                ",".join(errors),
+                [f"{issue.code}:{issue.token}" for issue in issues],
+            )
+            return {
+                "validation_errors": errors,
+                "corrections": [issue.correction() for issue in issues][:MAX_CORRECTIONS],
+                "rejected_drafts": [*state.get("rejected_drafts", []), state["draft"]],
+            }
 
         async def retry(state: ExplanationState) -> dict[str, Any]:
             return {"retry_count": 1}
+
+        async def repair(state: ExplanationState) -> dict[str, Any]:
+            """Keep the sound sentences of a rejected draft, newest draft first.
+
+            Also covers a retry that never got an answer (e.g. a rate limit):
+            the first draft is still there.
+            """
+            adapted = _adapted(state)
+            expected = (
+                RecommendationDecision(state["expected_decision"])
+                if state.get("expected_decision")
+                else None
+            )
+            rules = {
+                "mode": adapted.mode,
+                "input_payload": adapted.payload,
+                "evidence": _evidence(state),
+                "expected_decision": expected,
+            }
+            language = ExplanationLanguage(
+                adapted.payload.get("language", ExplanationLanguage.ARABIC.value)
+            )
+            for rejected in reversed(state.get("rejected_drafts", [])):
+                draft = remove_unsupported_sentences(
+                    ExplanationDraft.model_validate(rejected), **rules
+                )
+                if draft is not None and not validate_prepared_explanation_draft(
+                    draft, language=language, **rules
+                ):
+                    logger.info("Explanation repaired mode=%s", adapted.mode.value)
+                    return {"draft": draft.model_dump(mode="json"), "validation_errors": []}
+            return {}
 
         async def fallback(state: ExplanationState) -> dict[str, Any]:
             adapted = _adapted(state)
@@ -473,7 +536,12 @@ class ExplanationGraph:
                 ),
                 generated_at=datetime.now(UTC),
             )
-            return {"response": response.model_dump(mode="json")}
+            return {
+                "response": response.model_dump(mode="json"),
+                # Rejected text must not stay in the saved thread.
+                "corrections": [],
+                "rejected_drafts": [],
+            }
 
         async def save_memory(state: ExplanationState) -> dict[str, Any]:
             adapted = _adapted(state)
@@ -504,6 +572,9 @@ class ExplanationGraph:
             return "finalize" if not errors else "retry"
 
         def after_retry(state: ExplanationState) -> str:
+            return "repair" if state.get("validation_errors") else "finalize"
+
+        def after_repair(state: ExplanationState) -> str:
             return "fallback" if state.get("validation_errors") else "finalize"
 
         workflow = StateGraph(ExplanationState)
@@ -513,6 +584,7 @@ class ExplanationGraph:
         workflow.add_node("generate", generate)
         workflow.add_node("validate", validate)
         workflow.add_node("retry", retry)
+        workflow.add_node("repair", repair)
         workflow.add_node("fallback", fallback)
         workflow.add_node("finalize", finalize)
         workflow.add_node("save_memory", save_memory)
@@ -530,10 +602,13 @@ class ExplanationGraph:
             {"finalize": "finalize", "retry": "retry", "fallback": "fallback"},
         )
         workflow.add_edge("retry", "generate")
-        # Route the retry pass through its own validator before choosing fallback.
+        # Route the retry pass through its own validator, then repair, before fallback.
         workflow.add_node("validate_retry", validate)
         workflow.add_conditional_edges(
-            "validate_retry", after_retry, {"finalize": "finalize", "fallback": "fallback"}
+            "validate_retry", after_retry, {"finalize": "finalize", "repair": "repair"}
+        )
+        workflow.add_conditional_edges(
+            "repair", after_repair, {"finalize": "finalize", "fallback": "fallback"}
         )
         workflow.add_edge("fallback", "finalize")
         workflow.add_edge("finalize", "save_memory")
@@ -562,8 +637,10 @@ class ExplanationGraph:
                 },
                 "expected_decision": expected_decision.value if expected_decision else None,
                 "retry_count": 0,
-                # Do not carry the previous run's errors into this run's prompt.
+                # Do not carry the previous run's errors or drafts into this run.
                 "validation_errors": [],
+                "corrections": [],
+                "rejected_drafts": [],
             },
             config={
                 "configurable": {

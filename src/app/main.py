@@ -48,7 +48,11 @@ from app.monitoring.scheduler import (
 )
 from app.news.router import router as news_router
 from app.news.scheduler import scheduler as news_scheduler
-from app.news.scheduler import start_scheduler, stop_scheduler
+from app.news.scheduler import (
+    recover_interrupted_run,
+    start_scheduler,
+    stop_scheduler,
+)
 from app.recommendation.router import router as recommendation_router
 from app.technical_analysis.router import router as technical_router
 from app.technical_analysis.config import EGX30_TICKERS
@@ -122,6 +126,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         start_scheduler()
         stack.callback(stop_scheduler)
+        await recover_interrupted_run()
         start_monitoring_scheduler()
         stack.callback(stop_monitoring_scheduler)
         start_market_data_scheduler(EGX30_TICKERS)

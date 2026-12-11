@@ -1,7 +1,7 @@
 """Scheduled news pipeline: ingest, analyse a bounded batch, refresh signals.
 
 1. Ingest every registered source since its last successful run (fallback:
-   the last 26 hours).
+   the last 26 hours), looking back 14 days at most.
 2. Analyse up to ``NEWS_ANALYSIS_BATCH_LIMIT`` pending articles with Groq,
    one analysis per non-rejected company link (at most three per article),
    and set ``processing_status`` to ``processed``, ``partial`` or ``failed``.
@@ -38,6 +38,8 @@ from app.news.signal_service import NewsSignalService
 logger = logging.getLogger(__name__)
 
 SINCE_FALLBACK = timedelta(hours=26)
+# A source that has been failing for weeks must not trigger a huge crawl.
+MAX_LOOKBACK = timedelta(days=14)
 MAX_ANALYSES_PER_ARTICLE = 3
 
 # One pipeline at a time per process (scheduler and internal trigger share it).
@@ -82,7 +84,7 @@ async def ingest_all_sources(
         if since is None:
             async with session_factory() as session:
                 since = await last_successful_ingestion(session, source.source_key)
-            since = since or now - SINCE_FALLBACK
+            since = max(since or now - SINCE_FALLBACK, now - MAX_LOOKBACK)
         try:
             result = await news_service.ingest_source(source.source_key, since=since)
         except Exception:

@@ -3,16 +3,17 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
+from collections.abc import AsyncIterator
+from datetime import UTC, date, datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
-from playwright.async_api import async_playwright
 
 from app.companies.catalog import EGX_COMPANIES
 from app.news.schemas import FetchedArticle
 from app.news.sources.base import NewsSourceAdapter
+from app.news.sources.http import PageFetcher, SourceFetchError
 
 if hasattr(sys.stdout, "reconfigure"):
     # Mubasher titles can contain Arabic punctuation/zero-width characters;
@@ -31,6 +32,7 @@ PREMIUM_PHRASES = (
     "يمكنك الانتظار",
 )
 
+ARTICLE_TEXT_SELECTOR = ".article__content-text"
 CONTENT_SELECTORS = (
     "[class*='article-content']",
     "[class*='article-body']",
@@ -262,6 +264,14 @@ class MubasherSource(NewsSourceAdapter):
             except ValueError:
                 pass
 
+            # Mubasher's own <time datetime="Fri Dec 04 19:50:27 UTC 2026">.
+            try:
+                return datetime.strptime(value, "%a %b %d %H:%M:%S UTC %Y").replace(
+                    tzinfo=UTC
+                )
+            except ValueError:
+                pass
+
             for date_format in date_formats:
                 try:
                     return datetime.strptime(value, date_format).replace(
@@ -296,6 +306,17 @@ class MubasherSource(NewsSourceAdapter):
 
     @classmethod
     def extract_body(cls, soup: BeautifulSoup) -> str:
+        # The article text alone; the wider elements below also contain related
+        # headlines, which would be matched and analysed as this article's news.
+        text = cls.clean_text(
+            " ".join(
+                element.get_text(" ", strip=True)
+                for element in soup.select(ARTICLE_TEXT_SELECTOR)
+            )
+        )
+        if len(text) > 150 and not cls.is_premium_locked(text):
+            return text
+
         candidates: list[str] = []
 
         for selector in CONTENT_SELECTORS:
@@ -332,109 +353,78 @@ class MubasherSource(NewsSourceAdapter):
 
         return max(candidates, key=len, default="")
 
-    async def collect_page_links(
-        self, page, ticker: str, page_number: int
-    ) -> list[str]:
-        listing_url = (
-            f"{self.base_url}/markets/EGX/stocks/{ticker}/news?page={page_number}"
-        )
-
-        try:
-            response = await page.goto(
-                listing_url,
-                wait_until="domcontentloaded",
-                timeout=60000,
-            )
-            if response and response.status >= 400:
-                print(f"Listing returned HTTP {response.status}: {listing_url}")
-                return []
-
-            await page.wait_for_timeout(2000)
-        except Exception as exc:
-            print(f"Could not load listing page {listing_url}: {exc}")
-            return []
-
-        hrefs = await page.locator("a").evaluate_all(
-            "elements => elements.map(element => element.href)"
-        )
-
+    @classmethod
+    def parse_listing(cls, html: str, page_url: str) -> list[str]:
+        """Article links on a stock's news page, newest first."""
+        soup = BeautifulSoup(html, "html.parser")
         links: list[str] = []
-        seen: set[str] = set()
-
-        for href in hrefs:
-            if not href:
-                continue
-
-            full_url = urljoin(self.base_url, href)
-            if self.is_article_url(full_url) and full_url not in seen:
-                seen.add(full_url)
-                links.append(full_url)
-
+        for anchor in soup.select("a[href]"):
+            url = urljoin(page_url, str(anchor["href"]))
+            if cls.is_article_url(url) and url not in links:
+                links.append(url)
         return links
 
-    async def scrape_article(
-        self,
-        page,
-        url: str,
-        *,
-        listing_ticker: str | None = None,
+    @classmethod
+    def parse_article(
+        cls, html: str, url: str, *, listing_ticker: str | None = None
     ) -> FetchedArticle | None:
-        try:
-            response = await page.goto(
-                url,
-                wait_until="domcontentloaded",
-                timeout=60000,
-            )
-            if response and response.status >= 400:
-                print(f"Article returned HTTP {response.status}: {url}")
-                return None
-
-            await page.wait_for_timeout(2500)
-            html = await page.content()
-        except Exception as exc:
-            print(f"Could not load article {url}: {exc}")
-            return None
-
         soup = BeautifulSoup(html, "html.parser")
-        page_text = self.clean_text(soup.get_text(" ", strip=True))
-        title = self.extract_title(soup)
+        # The page carries an unfilled template for the next article, with the
+        # paywall notice in it. It says nothing about this article.
+        for template in soup.select("article[id*='{{']"):
+            template.decompose()
+        page_text = cls.clean_text(soup.get_text(" ", strip=True))
+        title = cls.extract_title(soup)
 
         if not title:
             print(f"Skipping article without a readable title: {url}")
             return None
 
-        locked = self.is_premium_locked(page_text)
-        body = "" if locked else self.extract_body(soup)
+        locked = cls.is_premium_locked(page_text)
+        body = "" if locked else cls.extract_body(soup)
 
         if locked:
             print(f"Paywalled article; keeping metadata only: {url}")
         elif not body:
             print(f"No readable article body found: {url}")
 
-        raw_metadata = self.extract_raw_metadata(soup)
+        raw_metadata: dict[str, object] = dict(cls.extract_raw_metadata(soup))
         if listing_ticker:
             raw_metadata["mubasher_listing_tickers"] = [listing_ticker]
         return FetchedArticle(
-            external_article_id=self.article_id_from_url(url),
+            external_article_id=cls.article_id_from_url(url),
             source_url=url,
             canonical_url=url,
             title_original=title,
             body_original=body or None,
-            published_at=self.extract_published_at(soup),
+            published_at=cls.extract_published_at(soup),
             language="ar",
-            author=self.extract_author(soup),
-            updated_at_source=self.extract_updated_at(soup),
+            author=cls.extract_author(soup),
+            updated_at_source=cls.extract_updated_at(soup),
             raw_metadata=raw_metadata,
         )
+
+    def _fetcher(self) -> PageFetcher:
+        return PageFetcher(self.name)
 
     async def fetch_articles(
         self,
         *,
         since: datetime | None = None,
     ) -> list[FetchedArticle]:
-        now = datetime.now(CAIRO_TZ)
-        today = now.date()
+        return [
+            article
+            async for batch in self.iter_batches(since=since)
+            for article in batch
+        ]
 
+    async def iter_batches(
+        self,
+        *,
+        since: datetime | None = None,
+    ) -> AsyncIterator[list[FetchedArticle]]:
+        """Yield the new articles of one stock at a time."""
+        now = datetime.now(CAIRO_TZ)
         if since is None:
             cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
         elif since.tzinfo is None:
@@ -444,74 +434,104 @@ class MubasherSource(NewsSourceAdapter):
 
         print(f"Fetching Mubasher articles since {cutoff.isoformat()}.")
 
-        articles: list[FetchedArticle] = []
         seen_ids: set[str] = set()
+        total = 0
+        stocks_read = 0
+        async with self._fetcher() as fetcher:
+            for ticker, company in STOCKS.items():
+                print(f"Checking {ticker}: {company}")
+                articles: list[FetchedArticle] = []
+                refused: SourceFetchError | None = None
+                try:
+                    if await self._collect_stock(
+                        fetcher,
+                        ticker,
+                        cutoff=cutoff,
+                        today=now.date(),
+                        seen_ids=seen_ids,
+                        articles=articles,
+                    ):
+                        stocks_read += 1
+                except SourceFetchError as exc:
+                    refused = exc
+                if articles:
+                    total += len(articles)
+                    yield articles
+                if refused is not None:
+                    raise refused
 
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=True)
-            try:
-                context = await browser.new_context(locale="ar-EG")
-                page = await context.new_page()
+            print(f"Fetched {total} articles from Mubasher.")
+            if not stocks_read:
+                raise SourceFetchError("Mubasher: no stock news page could be read")
+            fetcher.raise_if_incomplete()
 
-                for ticker, company in STOCKS.items():
-                    print(f"\nChecking {ticker}: {company}")
-                    stop_ticker = False
+    async def _collect_stock(
+        self,
+        fetcher: PageFetcher,
+        ticker: str,
+        *,
+        cutoff: datetime,
+        today: date,
+        seen_ids: set[str],
+        articles: list[FetchedArticle],
+    ) -> bool:
+        """Append a stock's new articles; return whether its listing was readable."""
+        listed: set[str] = set()
+        for page_number in range(1, self.max_pages + 1):
+            listing_url = (
+                f"{self.base_url}/markets/EGX/stocks/{ticker}/news?page={page_number}"
+            )
+            response = await fetcher.get(listing_url)
+            await asyncio.sleep(self.article_delay_seconds)
+            if response is None:
+                return page_number > 1
+            links = await asyncio.to_thread(
+                self.parse_listing, response.text, str(response.url)
+            )
+            if page_number == 1 and not links:
+                # A login, block or redesigned page, not a stock without news.
+                fetcher.record_failure(f"no article links: {response.url}")
+                return False
 
-                    for page_number in range(1, self.max_pages + 1):
-                        print(f"Checking listing page {page_number}...")
-                        links = await self.collect_page_links(
-                            page,
-                            ticker,
-                            page_number,
-                        )
+            # The site may ignore ?page= and repeat the same list.
+            new_links = [url for url in links if url not in listed]
+            if not new_links:
+                return True
+            listed.update(new_links)
 
-                        if not links:
-                            print(f"No article links found; stopping {ticker}.")
-                            break
+            for url in new_links:
+                article_id = self.article_id_from_url(url)
+                if not article_id or article_id in seen_ids:
+                    continue
 
-                        for url in links:
-                            article_id = self.article_id_from_url(url)
-                            if not article_id or article_id in seen_ids:
-                                continue
+                page = await fetcher.get(url)
+                await asyncio.sleep(self.article_delay_seconds)
+                if page is None:
+                    continue
+                article = await asyncio.to_thread(
+                    self.parse_article, page.text, url, listing_ticker=ticker
+                )
+                if article is None:
+                    continue
 
-                            article = await self.scrape_article(
-                                page, url, listing_ticker=ticker
-                            )
-                            if article is None:
-                                continue
+                if article.published_at is None:
+                    print(f"Skipping article without a date: {url}")
+                    continue
 
-                            if article.published_at is None:
-                                print(f"Skipping article without a date: {url}")
-                                continue
+                published_at = article.published_at
+                if published_at.tzinfo is None:
+                    published_at = published_at.replace(tzinfo=CAIRO_TZ)
+                published_at = published_at.astimezone(CAIRO_TZ)
 
-                            published_at = article.published_at
-                            if published_at.tzinfo is None:
-                                published_at = published_at.replace(tzinfo=CAIRO_TZ)
-                            published_at = published_at.astimezone(CAIRO_TZ)
+                if published_at.date() > today:
+                    print(f"Skipping future-dated article: {url}")
+                    continue
 
-                            if published_at.date() > today:
-                                print(f"Skipping future-dated article: {url}")
-                                continue
+                if published_at < cutoff:
+                    # Newest first, so everything after this is older too.
+                    return True
 
-                            if published_at < cutoff:
-                                print(
-                                    f"Reached an older article for {ticker}; "
-                                    "stopping this ticker's pagination."
-                                )
-                                stop_ticker = True
-                                break
-
-                            seen_ids.add(article_id)
-                            articles.append(article)
-                            print(f"Fetched {article_id}: {article.title_original}")
-
-                            await asyncio.sleep(self.article_delay_seconds)
-
-                        if stop_ticker:
-                            break
-
-            finally:
-                await browser.close()
-
-        print(f"\nFetched {len(articles)} articles from Mubasher.")
-        return articles
+                seen_ids.add(article_id)
+                articles.append(article)
+                print(f"Fetched {article_id}: {article.title_original}")
+        return True
