@@ -18,6 +18,7 @@ from app.explanation.graph import ExplanationGraph
 from app.explanation.llm import StructuredLLMError
 from app.explanation.schemas import (
     DataAvailability,
+    EvidenceItem,
     EvidenceResult,
     ExplanationLanguage,
     ExplanationMode,
@@ -26,6 +27,7 @@ from app.explanation.schemas import (
 from app.explanation.validator import (
     _closest_recorded,
     _sentences,
+    remove_unsupported_sentences,
     find_advisory_language,
     validate_prepared_explanation_draft,
 )
@@ -273,3 +275,119 @@ async def test_rejected_text_is_not_kept_in_the_saved_thread() -> None:
     )
     latest = [item async for item in checkpointer.alist(None)][0]
     assert latest.checkpoint["channel_values"]["rejected_drafts"] == []
+
+
+# --- Company names ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("decision", [None, D.AVOID, D.WATCH, D.BUY])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "EFG Holding closed higher.",
+        "EFG Holding's revenue rose.",
+        "سهم EFG Holding تحت المتابعة.",
+        "Beltone Holding, Raya Holding and Qalaa Holdings were active.",
+        "TMG Holding announced a project.",
+    ],
+)
+def test_a_holding_company_name_is_not_advice(text: str, decision: D | None) -> None:
+    assert find_advisory_language(text, allowed_decision=decision) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Keep holding EFG Holding.",
+        "We suggest holding the stock.",
+        "EFG Holding is worth holding.",
+        "Sell EFG Holding.",
+        "Hold EFG Holding.",
+        "Arabia Investments Holding rose.",  # not in the catalog or the supplied news
+    ],
+)
+def test_advice_about_a_holding_company_is_still_caught(text: str) -> None:
+    assert find_advisory_language(text, allowed_decision=D.WATCH)
+
+
+def _news(title: str) -> EvidenceResult:
+    return EvidenceResult(
+        status=DataAvailability.AVAILABLE, items=[EvidenceItem(evidence_id="a1", title=title)]
+    )
+
+
+def _news_errors(text: str, title: str) -> list[str]:
+    return validate_prepared_explanation_draft(
+        _draft(text, decision=D.WATCH),
+        mode=ExplanationMode.RECOMMENDATION,
+        language=ExplanationLanguage.ARABIC,
+        input_payload={"indicators": INDICATORS},
+        evidence=_news(title),
+        expected_decision=D.WATCH,
+    )
+
+
+def test_a_holding_company_named_in_the_news_may_be_repeated() -> None:
+    title = "Arabia Investments Holding invites its stakeholders"
+    assert _news_errors("Arabia Investments Holding called a meeting.", title) == []
+    assert _news_errors("Arabia Investments Holding is worth holding.", title)
+    # A headline cannot smuggle advice in as a name.
+    assert _news_errors("Keep Holding the stock.", "Analysts say Keep Holding the stock")
+
+
+# --- Wording left behind by a removed sentence ------------------------------
+
+
+def _repaired(text: str) -> str:
+    result = remove_unsupported_sentences(
+        _draft(text, decision=D.AVOID),
+        mode=ExplanationMode.RECOMMENDATION,
+        input_payload={"indicators": INDICATORS},
+        evidence=EvidenceResult(status=DataAvailability.NOT_FOUND),
+        expected_decision=D.AVOID,
+    )
+    assert result is not None
+    return result.explanation
+
+
+@pytest.mark.parametrize(
+    ("after", "expected"),
+    [
+        # Refers to what was removed, so it goes too.
+        ("رغم هذه الأخبار الإيجابية، فهي لا تغير الإشارات الفنية.", ""),
+        ("وهذا يعني أن الزخم ضعيف.", ""),
+        ("Despite this positive news, the signals are unchanged.", ""),
+        ("This suggests weak momentum.", ""),
+        ("The engine still outweighs this news.", ""),
+        # Only the linking words go.
+        ("لذلك، من الأفضل متابعة السهم.", " من الأفضل متابعة السهم."),
+        ("بالإضافة إلى ذلك، التقلب مرتفع.", " التقلب مرتفع."),
+        ("However, the trend is weak.", " The trend is weak."),
+        # Stands on its own already.
+        ("هذا السهم تحت المتابعة.", " هذا السهم تحت المتابعة."),
+        ("These indicators are weak.", " These indicators are weak."),
+        ("Both the trend and momentum are weak.", " Both the trend and momentum are weak."),
+    ],
+)
+def test_wording_that_hung_on_a_removed_sentence_is_tidied(after: str, expected: str) -> None:
+    assert _repaired(f"{GOOD} {MORE} {BAD} {after}") == f"{GOOD} {MORE}{expected}"
+
+
+def test_references_stay_when_what_they_refer_to_stays() -> None:
+    text = f"{GOOD} أعلنت الشركة خبرًا عن توسعها، وهو خبر جيد. رغم هذه الأخبار الإيجابية، الاتجاه ضعيف."
+    assert _repaired(f"{text} {BAD}") == text
+
+
+def test_an_introduction_goes_with_its_whole_list_only() -> None:
+    head = f"{GOOD} {MORE}"
+    assert _repaired(f"{head}\n**المستويات**:\n- {BAD}\n- الحد هو 70.\n\nالاتجاه ضعيف.") == (
+        f"{head}\n\nالاتجاه ضعيف."
+    )
+    assert _repaired(f"{head}\nالمستويات:\n- {BAD}\n- الزخم ضعيف.") == (
+        f"{head}\nالمستويات:\n- الزخم ضعيف."
+    )
+
+
+def test_tidying_never_costs_the_reader_the_explanation() -> None:
+    long = "وهذا يعني أن الزخم ضعيف وأن الاتجاه العام للسهم ما زال هابطًا في الفترة الأخيرة دون تغيير."
+    assert _repaired(f"{BAD} {long}") == long

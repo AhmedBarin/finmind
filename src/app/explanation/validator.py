@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.companies.catalog import EGX_COMPANY_ALIAS_TEXTS, all_seed_companies
 from app.explanation.constants import (
     ARABIC_RISK_DISCLAIMER,
     ENGLISH_RISK_DISCLAIMER,
@@ -92,6 +93,42 @@ def _normalize_text(value: str) -> str:
     value = value.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
     value = value.replace("ى", "ي")
     return re.sub(r"\s+", " ", value).strip().casefold()
+
+
+# "EFG Holding" is a name, not advice to hold. Names are matched with their
+# capital letters, so "keep holding" is never taken for one.
+_HOLDING_NAME = r"[A-Z][\w&.'’-]*\s+Holdings?(?![\w])"
+_NOT_A_NAME_RE = re.compile(
+    r"(?:Keep|Consider|Continue|Recommend\w*|Suggest\w*|Advis\w*|Start|Stop|Stay|Try|Prefer|Worth|Better"
+    r"|By|On|Of|For|To|And|Or|Not|No|Is|Are|While|When|Without|Investors?|Analysts?|Traders?)\s",
+    re.IGNORECASE,
+)
+
+
+def _holding_names(text: str) -> frozenset[str]:
+    """Company names ending in "Holding(s)", as the last two words ("Investments Holding")."""
+    return frozenset(
+        re.sub(r"\s+", " ", name)
+        for name in re.findall(_HOLDING_NAME, text)
+        if not _NOT_A_NAME_RE.match(name)
+    )
+
+
+_CATALOG_HOLDING_NAMES = _holding_names(
+    " | ".join(
+        [*all_seed_companies().values(), *(alias for group in EGX_COMPANY_ALIAS_TEXTS.values() for alias in group)]
+    )
+)
+
+
+def _hide_company_names(text: str, names: frozenset[str] = frozenset()) -> str:
+    """Replace known "... Holding" names with a neutral word before looking for advice."""
+    known = _CATALOG_HOLDING_NAMES | names
+
+    def hide(match: re.Match[str]) -> str:
+        return "company" if re.sub(r"\s+", " ", match.group()) in known else match.group()
+
+    return re.sub(_HOLDING_NAME, hide, text)
 
 
 # Market-activity phrases that describe trading, not advise it. They are
@@ -192,9 +229,13 @@ _ACTION_TERM_DECISIONS: dict[str, RecommendationDecision | None] = {
 
 
 def find_advisory_language(
-    text: str, *, allowed_decision: RecommendationDecision | None = None
+    text: str,
+    *,
+    allowed_decision: RecommendationDecision | None = None,
+    company_names: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Return action/advice terms, allowing only those of ``allowed_decision``."""
+    text = _hide_company_names(text, company_names)
     check_text = text
     if allowed_decision is not None and allowed_decision is not RecommendationDecision.BUY:
         check_text = _remove_unless_negated(_NO_CASE_FOR_BUYING_RE, _normalize_text(text))
@@ -216,7 +257,7 @@ def find_advisory_language(
 
 def find_recommendation_language(text: str) -> list[str]:
     """Return blocked terms using whole-word/phrase matching, not substrings."""
-    normalized = _DESCRIPTIVE_ACTIVITY_RE.sub(" ", _normalize_text(text))
+    normalized = _DESCRIPTIVE_ACTIVITY_RE.sub(" ", _normalize_text(_hide_company_names(text)))
     found: set[str] = set()
     for term in RECOMMENDATION_TERMS:
         normalized_term = _normalize_text(term)
@@ -394,18 +435,140 @@ def _sentences(text: str) -> list[tuple[str, list[str]]]:
     return lines
 
 
-def _sentence_issues(
-    sentence: str, source_claims: set[str], allowed: RecommendationDecision | None
-) -> list[SentenceIssue]:
-    return [
-        SentenceIssue(
-            "unsupported_numeric_claim", number, sentence, _closest_recorded(number, source_claims)
-        )
-        for number in _unsupported_numbers(sentence, source_claims)
-    ] + [
-        SentenceIssue("recommendation_language", term, sentence)
-        for term in find_advisory_language(sentence, allowed_decision=allowed)
-    ]
+@dataclass(frozen=True)
+class _GroundingRules:
+    """What a draft may say: the numbers, decision and company names it was given."""
+
+    source_claims: set[str]
+    allowed_decision: RecommendationDecision | None
+    company_names: frozenset[str]
+
+    def issues(self, sentence: str) -> list[SentenceIssue]:
+        return [
+            SentenceIssue(
+                "unsupported_numeric_claim",
+                number,
+                sentence,
+                _closest_recorded(number, self.source_claims),
+            )
+            for number in _unsupported_numbers(sentence, self.source_claims)
+        ] + [
+            SentenceIssue("recommendation_language", term, sentence)
+            for term in find_advisory_language(
+                sentence, allowed_decision=self.allowed_decision, company_names=self.company_names
+            )
+        ]
+
+
+# --- Wording that only makes sense after the sentence before it -------------
+
+_AR_TANWEEN = "[\u064B-\u065F]*"
+# "However," / "لذلك،": the rest of the sentence stands on its own.
+_CONNECTIVE_RE = re.compile(
+    r"\s*(?:(?:however|therefore|thus|hence|consequently|nevertheless|nonetheless|additionally|moreover"
+    r"|furthermore|similarly|conversely|still|also|in addition|in contrast|by contrast|as a result|that said"
+    r"|even so|on the other hand|on top of that|for (?:this|that) reason|(?:despite|because of|in spite of) (?:this|that))"
+    r"\s*,\s*"
+    r"|[وف]?(?:لذلك|لذا|بالتالي|مع ذلك|(?:على ال|بال)?رغم (?:من )?ذلك|لكن|أيض[اً]+|كذلك|نتيجة" + _AR_TANWEEN + r" لذلك"
+    r"|بناء" + _AR_TANWEEN + r"[اً]* على (?:ذلك|هذا|ما سبق)|(?:بال[إا]ضافة|[إا]ضافة" + _AR_TANWEEN + r") [إا]لى ذلك"
+    r"|علاوة" + _AR_TANWEEN + r" على ذلك|[إا]لى جانب ذلك|في المقابل|بالمقابل|من (?:ناحية|جهة) [أا]خرى|لهذا السبب)"
+    r"(?:\s*[،,]\s*|(?<=لذلك)\s+|(?<=لذا)\s+)(?!ف[إا]ن|فهو|فهي|فلا|فقد))",
+    re.IGNORECASE,
+)
+# "Despite this positive news" / "وهذا يعني": meaningless without it. Words the
+# page itself explains ("this stock", "هذه المؤشرات") are not a reference back.
+_BACK_REFERENCE_RE = re.compile(
+    r"\W*(?:(?:and|but|so|yet|still)\s+)?"
+    r"(?:(?:despite|given|because\s+of|due\s+to|in\s+spite\s+of|based\s+on|as\s+a\s+result\s+of|with|although|while"
+    r"|even\s+with|regardless\s+of|notwithstanding)\s+)?(?:all\s+)?"
+    r"(?:(?:this|that|these|those|such)(?!\s+(?:(?:technical|current|overall)\s+)?(?:stocks?|shares?|company|recommendation"
+    r"|result|explanation|decision|analysis|indicators?|signals?|factors?|conditions?|triggers?|data|levels?|week|month|session)\b)"
+    r"|it|they|its|their|which|both(?!\s+(?:the|its)\b)|the\s+(?:former|latter))\b"
+    r"|\W*(?:[وف]?(?:لكن|الا\s+ان)\s+)?"
+    r"(?:[وف]?(?:(?:علي\s+ال|بال)?رغم(?:\s+من)?|نظرا|بسبب|بناء\s+علي|نتيجة|مع|في\s+ظل|في\s+ضوء|بعد|وفقا?)\s+)?(?:كل\s+)?"
+    r"(?:[وف]?ل?(?:هذا|هذه|هذان|هذين|ذلك|تلك)(?!\s+(?:السهم|الشركة|التوصية|النتيجة|الشرح|القرار|التحليل"
+    r"|المؤشرات?|الاشارات|العوامل|البيانات|المعطيات|الشروط|الظروف|المستويات|الاسبوع|الشهر|الجلسة)(?!\w))"
+    r"|[وف]?(?:هو|هي|هما)|[وف]?مما|[وف]?كلاهما|[وف]?كلتاهما)(?!\w)"
+)
+
+_NEWS = r"(?:(?<![a-z])(?:news|headlines?|articles?|reports?)(?![a-z])|(?<!\w)[وفبل]?(?:ال|لل)?(?:خبر|اخبار)(?!\w))"
+_NEWS_RE = re.compile(_NEWS)
+_THIS_NEWS_RE = re.compile(
+    r"(?:(?<![a-z])(?:this|that|these|those|such)|(?<!\w)[وفبل]?(?:هذا|هذه|ذلك|تلك))\s+(?:\w+\s+)?" + _NEWS
+)
+
+
+def _refers_to_missing_news(sentence: str, kept_before: str) -> bool:
+    """True for "this news" when no remaining text has mentioned any."""
+    normalized = _normalize_text(sentence)
+    match = _THIS_NEWS_RE.search(normalized)
+    return match is not None and not _NEWS_RE.search(
+        _normalize_text(kept_before) + " | " + normalized[: match.start()]
+    )
+
+
+def _after_a_removal(sentence: str) -> str:
+    """The sentence as it can stand once the one before it is gone; "" if it cannot."""
+    connective = _CONNECTIVE_RE.match(sentence)
+    if connective:
+        space = re.match(r"\s*", sentence).group()  # type: ignore[union-attr]
+        rest = sentence[connective.end():]
+        sentence = space + rest[:1].upper() + rest[1:]
+    return "" if _BACK_REFERENCE_RE.match(_normalize_text(sentence)) else sentence
+
+
+def _drop_empty_introductions(lines: list[tuple[str, str, bool]]) -> list[str]:
+    """Lines to keep from (marker, text, removed); "The reasons are:" goes with its whole list."""
+    kept = []
+    for index, (marker, text, removed) in enumerate(lines):
+        if removed:
+            continue
+        if text.rstrip(" *\n").endswith((":", "：")):
+            following = [line for line in lines[index + 1:] if line[2] or line[1].strip()]
+            introduced = following[:1]
+            if introduced and introduced[0][0].strip():  # a list: every item up to the next plain line
+                end = next((i for i, line in enumerate(following) if not line[0].strip()), len(following))
+                introduced = following[:end]
+            if introduced and all(line[2] for line in introduced):
+                continue
+        kept.append(marker + text)
+    return kept
+
+
+def _remove_sentences(text: str, rules: _GroundingRules, *, tidy: bool) -> str:
+    """``text`` without its unsupported sentences and, if ``tidy``, what hung on them."""
+    lines: list[tuple[str, str, bool]] = []
+    previous_removed = any_removed = False
+    kept_text = ""
+    for marker, sentences in _sentences(text):
+        if marker.strip():
+            previous_removed = False  # a list item does not continue the one above
+        kept = []
+        for sentence in sentences:
+            if not sentence.strip():
+                kept.append(sentence)
+                continue
+            result = "" if rules.issues(sentence) else sentence
+            if result and tidy and previous_removed:
+                result = _after_a_removal(sentence)
+            if result and tidy and any_removed and _refers_to_missing_news(result, kept_text):
+                result = ""
+            previous_removed = not result
+            any_removed = any_removed or previous_removed
+            kept_text += result
+            kept.append(result)
+        line = "".join(kept)
+        if line != "".join(sentences):
+            line = line.strip()
+            if line.count("**") % 2:
+                line = line.replace("**", "")
+            if line.endswith((";", "؛")):
+                line = line[:-1] + "."
+            line += "\n" if sentences[-1].endswith("\n") else ""
+        lines.append((marker, line, bool("".join(sentences).strip()) and not line.strip()))
+    if tidy:
+        return "".join(_drop_empty_introductions(lines)).strip()
+    return "".join(marker + line for marker, line, removed in lines if not removed).strip()
 
 
 def _fact_label_is_grounded(label: str, source_text: str) -> bool:
@@ -589,8 +752,8 @@ def _grounding_rules(
     input_payload: Mapping[str, Any],
     evidence: EvidenceResult,
     expected_decision: RecommendationDecision | None,
-) -> tuple[set[str], RecommendationDecision | None]:
-    """Numbers a draft may state, and the recorded decision it may name."""
+) -> _GroundingRules:
+    """Numbers and company names a draft may state, and the decision it may name."""
     source_text = _serialize_tool_results(
         {
             "input": [input_payload],
@@ -608,7 +771,11 @@ def _grounding_rules(
                 allowed = RecommendationDecision(str(subject.get("decision")))
             except ValueError:
                 allowed = None
-    return _source_numeric_claims(source_text), allowed
+    return _GroundingRules(
+        source_claims=_source_numeric_claims(source_text),
+        allowed_decision=allowed,
+        company_names=_holding_names(source_text.replace("\\n", " ")),
+    )
 
 
 def find_prepared_draft_issues(
@@ -620,7 +787,7 @@ def find_prepared_draft_issues(
     expected_decision: RecommendationDecision | None = None,
 ) -> list[SentenceIssue]:
     """Every unsupported number and disallowed action word, sentence by sentence."""
-    source_claims, allowed = _grounding_rules(
+    rules = _grounding_rules(
         mode=mode, input_payload=input_payload, evidence=evidence, expected_decision=expected_decision
     )
     return [
@@ -628,7 +795,7 @@ def find_prepared_draft_issues(
         for text in (draft.summary, draft.explanation, *draft.facts, *draft.limitations)
         for _, sentences in _sentences(text)
         for sentence in sentences
-        for issue in _sentence_issues(sentence, source_claims, allowed)
+        for issue in rules.issues(sentence)
     ]
 
 
@@ -644,28 +811,23 @@ def remove_unsupported_sentences(
 
     The caller must validate the result again before showing it.
     """
-    source_claims, allowed = _grounding_rules(
+    rules = _grounding_rules(
         mode=mode, input_payload=input_payload, evidence=evidence, expected_decision=expected_decision
     )
 
-    def clean(text: str) -> str:
-        lines = []
-        for marker, sentences in _sentences(text):
-            kept = [s for s in sentences if not _sentence_issues(s, source_claims, allowed)]
-            if sentences and not "".join(kept).strip():
-                continue
-            line = marker + "".join(kept)
-            if len(kept) < len(sentences):
-                line = marker + "".join(kept).lstrip()
-                if line.count("**") % 2:
-                    line = line.replace("**", "")
-                line = line.rstrip() + ("\n" if sentences[-1].endswith("\n") else "")
-            lines.append(line)
-        return "".join(lines).strip()
+    def long_enough(text: str) -> bool:
+        return len(text) >= max(MIN_REPAIRED_CHARS, len(draft.explanation) * MIN_REPAIRED_SHARE)
 
-    explanation = clean(draft.explanation)
-    if len(explanation) < max(MIN_REPAIRED_CHARS, len(draft.explanation) * MIN_REPAIRED_SHARE):
-        return None
+    explanation = _remove_sentences(draft.explanation, rules, tidy=True)
+    if not long_enough(explanation):
+        # A loose "this" is still better than no explanation at all.
+        explanation = _remove_sentences(draft.explanation, rules, tidy=False)
+        if not long_enough(explanation):
+            return None
+
+    def clean(text: str) -> str:
+        return _remove_sentences(text, rules, tidy=True)
+
     summary = clean(draft.summary)
     if not summary:
         first = next(part for _, parts in _sentences(explanation) for part in parts if part.strip())
